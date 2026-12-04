@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Open Climb 3D — Home Gym Route Setter</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css?v=6">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <main class="stage-wrap" aria-label="Interactive 3D and 2D climbing wall canvas">
+      <!-- Non-blocking loading overlay during WebP texture load -->
+      <div class="loader-overlay" id="loader-overlay" aria-live="polite">
+        <div class="loader-card">
+          <div class="loader-title">Open Climb 3D</div>
+          <div class="loader-sub" id="loader-status">Loading calibrated gym geometry…</div>
+          <div class="loader-track"><div class="loader-fill" id="loader-fill"></div></div>
+        </div>
+      </div>
+
+      <!-- 3D WebGL Stage -->
+      <div id="gl-host" role="application" aria-label="Interactive 3D bouldering wall. Drag to orbit, pinch to zoom, tap holds to paint."></div>
+
+      <!-- 2D Unfolded Wall Strip -->
+      <div id="flat-host" hidden tabindex="0" role="region" aria-label="Unfolded 2D wall panels from Wall A to Wall F"></div>
+
+      <!-- Compact Floating Top Bar (< 12% viewport height) -->
+      <header class="top-hud">
+        <div class="top-bar">
+          <div class="top-group">
+            <button type="button" id="drawer-open" class="icon-btn glass-pill mobile-only" aria-label="Open routes and settings" aria-expanded="false" aria-controls="mobile-drawer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
+              </svg>
+            </button>
+            <button type="button" id="route-banner-btn" class="route-banner-btn" aria-label="Edit or share current route">
+              <span class="route-banner-name" id="top-route-name">D-Prow Lip Break</span>
+              <span class="grade-chip" id="top-route-grade">V6</span>
+            </button>
+          </div>
+
+          <div class="top-group">
+            <div class="seg-control glass-pill" role="group" aria-label="View mode">
+              <button type="button" id="view-3d-btn" aria-pressed="true">3D</button>
+              <button type="button" id="view-flat-btn" aria-pressed="false">2D</button>
+            </div>
+            <button type="button" id="top-share-btn" class="icon-btn glass-pill" aria-label="Share route link">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+              </svg>
+            </button>
+            <button type="button" id="help-open-btn" class="icon-btn glass-pill" aria-label="Controls and tips">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 .8c0 1.7-2.5 2.2-2.5 3.7"/><circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Horizontal Scrollable Wall Jump Strip -->
+        <nav class="wall-strip-scroll" id="wall-jump-bar" aria-label="Jump to wall section"></nav>
+      </header>
+
+      <!-- Floating Top-Down Overhang Minimap -->
+      <section class="minimap-card glass-pill" id="minimap-card" aria-label="Top-down gym map">
+        <div class="minimap-head">
+          <span>Top-Down Map</span>
+          <span id="focused-wall-tag">Overview</span>
+        </div>
+        <svg id="gym-minimap" viewBox="0 0 260 112" role="img" aria-label="Top-down floorplan of Walls A through F. Tap a wall to fly camera there.">
+          <title>Top-down floorplan of Walls A through F</title>
+        </svg>
+      </section>
+
+      <!-- Thumb-Zone Bottom Dock -->
+      <div class="bottom-hud">
+        <div class="toast-pill" id="toast-pill" aria-hidden="true"></div>
+
+        <!-- 2D Zoom Controls (only visible in 2D strip mode) -->
+        <div class="zoom-pill glass-pill" id="flat-zoom-bar" hidden>
+          <button type="button" id="flat-zoom-out" aria-label="Zoom out 2D wall">−</button>
+          <button type="button" id="flat-zoom-reset" aria-label="Reset 2D zoom">100%</button>
+          <button type="button" id="flat-zoom-in" aria-label="Zoom in 2D wall">+</button>
+        </div>
+
+        <!-- Hold Brush Bar (visible while setting a route) -->
+        <div class="brush-dock glass-pill" id="brush-dock" hidden role="toolbar" aria-label="Hold role brush"></div>
+
+        <!-- Primary Thumb Action Dock -->
+        <div class="action-dock glass-pill" role="toolbar" aria-label="Gym actions">
+          <button type="button" id="toggle-map-btn" class="icon-btn ghost mobile-only" aria-label="Toggle floorplan map" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/>
+            </svg>
+          </button>
+
+          <button type="button" id="mode-toggle-btn" class="mode-pill-btn primary" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+            </svg>
+            <span id="mode-toggle-label">Set Route</span>
+          </button>
+
+          <button type="button" id="lock-cam-btn" class="lock-cam-btn ghost" hidden aria-pressed="false" aria-label="Lock camera while tapping holds">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            </svg>
+            <span id="lock-cam-label">Lock Cam</span>
+          </button>
+
+          <button type="button" id="undo-btn" class="icon-btn ghost" hidden aria-label="Undo last hold change">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>
+            </svg>
+          </button>
+
+          <button type="button" id="dock-save-btn" class="primary" hidden>Save</button>
+
+          <button type="button" id="reset-cam-btn" class="icon-btn ghost" aria-label="Reset camera to overview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Desktop Persistent Side Rail (hosts #panel-stack on >= 960px) -->
+    <aside class="desktop-rail" id="desktop-rail-slot" aria-label="Route library and display controls"></aside>
+  </div>
+
+  <!-- Native Mobile Swipe-to-Dismiss Navigation Drawer (<dialog>) -->
+  <dialog class="Drawer" id="mobile-drawer" aria-label="Routes and settings">
+    <div class="Drawer-scroller" id="drawer-scroller">
+      <div class="Drawer-sheet" id="drawer-sheet">
+        <div class="Drawer-header">
+          <div class="brand-mark">
+            <img src="./icon.svg" alt="" width="28" height="28" aria-hidden="true">
+            <div>
+              <div class="brand-title">Open Climb 3D</div>
+              <div class="brand-sub" id="drawer-totals-sub">10 Panels · 1,701 Holds</div>
+            </div>
+          </div>
+          <button type="button" id="drawer-close" class="icon-btn ghost" aria-label="Close drawer" autofocus>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <div id="mobile-drawer-slot"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Single Source of Truth Panel Stack (mounted in desktop rail OR mobile drawer) -->
+  <div class="panel-stack" id="panel-stack">
+    <div class="brand-row" id="desktop-brand-row">
+      <div class="brand-mark">
+        <img src="./icon.svg" alt="" width="28" height="28" aria-hidden="true">
+        <div>
+          <div class="brand-title">Open Climb 3D</div>
+          <div class="brand-sub" id="gym-totals-pill">Loading gym…</div>
+        </div>
+      </div>
+      <span class="grade-chip">BETA</span>
+    </div>
+
+    <!-- Active Route Card -->
+    <section class="card-section" aria-label="Active boulder route">
+      <div class="card-header">
+        <span class="card-title">Active Route</span>
+        <button type="button" id="new-route-btn" class="ghost" style="padding:0.2rem 0.55rem;font-size:0.76rem;">+ New Route</button>
+      </div>
+      <div class="active-route-summary">
+        <div class="active-route-title-row">
+          <div class="active-route-title" id="active-route-title">D-Prow Lip Break</div>
+          <span class="grade-chip" id="active-route-grade">V6</span>
+        </div>
+        <p class="active-route-notes" id="active-route-notes"></p>
+      </div>
+      <div class="mini-stats-row">
+        <div class="mini-stat"><div class="mini-stat-val" id="stat-route-holds">0</div><div class="mini-stat-lbl">Holds</div></div>
+        <div class="mini-stat"><div class="mini-stat-val" id="stat-route-panels">0</div><div class="mini-stat-lbl">Walls</div></div>
+        <div class="mini-stat"><div class="mini-stat-val" id="stat-route-sends">0</div><div class="mini-stat-lbl">Sends</div></div>
+      </div>
+      <div class="btn-row">
+        <button type="button" id="card-send-btn" class="send-btn">+ Log Send</button>
+        <button type="button" id="card-edit-btn">Save / Edit</button>
+        <button type="button" id="card-share-btn" class="primary">Share Link</button>
+      </div>
+    </section>
+
+    <!-- Route Library -->
+    <section class="card-section" aria-label="Saved and demo routes">
+      <div class="card-header">
+        <span class="card-title">Route Library</span>
+        <span class="brand-sub" id="route-count-lbl">3 routes</span>
+      </div>
+      <div class="filter-row" id="grade-filter-bar" role="group" aria-label="Filter routes by grade">
+        <button type="button" class="filter-chip" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="filter-chip" data-filter="easy" aria-pressed="false">V0–V3</button>
+        <button type="button" class="filter-chip" data-filter="mid" aria-pressed="false">V4–V6</button>
+        <button type="button" class="filter-chip" data-filter="hard" aria-pressed="false">V7+</button>
+      </div>
+      <ul class="route-list" id="route-list" role="list"></ul>
+    </section>
+
+    <!-- Collapsible Display & Cleanup Controls -->
+    <details class="settings-fold">
+      <summary>Display &amp; Data Tools</summary>
+      <div class="settings-body">
+        <label class="toggle-label">
+          <span>Spotlight dim unselected wall</span>
+          <input id="toggle-spotlight" type="checkbox" checked>
+        </label>
+        <label class="toggle-label">
+          <span>Show all 1,701 hold outlines</span>
+          <input id="toggle-outlines" type="checkbox">
+        </label>
+        <label class="toggle-label">
+          <span>Show 3D wall seam lines</span>
+          <input id="toggle-seams" type="checkbox" checked>
+        </label>
+        <label class="toggle-label">
+          <span>Show gym roof rafters &amp; shell</span>
+          <input id="toggle-shell" type="checkbox" checked>
+        </label>
+        <div class="btn-row">
+          <button type="button" id="restore-fp-btn">Restore Hidden FPs</button>
+          <button type="button" id="export-btn">Export JSON</button>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <!-- Light-Dismiss Save & Share Route Modal (`light-dismiss-a-dialog` + `copy-button`) -->
+  <dialog class="modal-sheet" id="route-modal" closedby="any" aria-labelledby="route-modal-title">
+    <div class="modal-inner">
+      <div class="modal-top">
+        <h2 id="route-modal-title">Save &amp; Share Route</h2>
+        <button type="button" id="route-modal-close" class="icon-btn ghost" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="field-grid">
+        <div class="field">
+          <label for="route-name">Route Name</label>
+          <input id="route-name" type="text" placeholder="e.g. D-Prow Lip Match" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="route-grade">Grade</label>
+          <select id="route-grade">
+            <option>V0</option><option>V1</option><option>V2</option><option>V3</option>
+            <option selected>V4</option><option>V5</option><option>V6</option><option>V7</option>
+            <option>V8</option><option>V9</option><option>V10</option><option>V11</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="route-notes">Beta / Notes</label>
+        <textarea id="route-notes" rows="2" placeholder="Start matched on green jug, feet follow…"></textarea>
+      </div>
+
+      <!-- Instant Serverless Route Share Link -->
+      <div class="share-box">
+        <span class="card-title" style="color:#7dd3fc;">Send Route to a Friend (No Login Needed)</span>
+        <div class="share-row">
+          <input id="share-url-input" type="text" readonly aria-label="Shareable route link">
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="share-url-input" aria-label="Copy route share link">
+              <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+              <span>Copy</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <button type="button" id="native-share-btn" hidden>Share via Messages / AirDrop…</button>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" id="save-route-btn" class="primary">Save Route</button>
+        <button type="button" id="clear-route-btn">Clear Holds</button>
+        <button type="button" id="delete-route-btn" class="danger" hidden>Delete</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Quick Mobile & Desktop Controls Guide Modal -->
+  <dialog class="modal-sheet" id="help-modal" closedby="any" aria-labelledby="help-modal-title">
+    <div class="modal-inner">
+      <div class="modal-top">
+        <h2 id="help-modal-title">How to Use Open Climb 3D</h2>
+        <button type="button" id="help-modal-close" class="icon-btn ghost" aria-label="Close guide">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <ul class="help-list">
+        <li><strong>Move in 3D:</strong> 1-finger drag to orbit, 2-finger pinch to zoom &amp; pan, or tap any wall pill (<strong>B · 30°</strong>, <strong>C · 41.5°</strong>, <strong>D</strong>, etc.) to fly straight there. Double-tap a wall to zoom in.</li>
+        <li><strong>Set a Route:</strong> Tap <strong>Set Route</strong> in the bottom dock, then tap holds on any wall (in 3D or <strong>2D</strong> unfolded view) to cycle Start / Hand / Foot / Zone / Top. Toggle <strong>Lock Cam</strong> when rapidly tapping small holds on a phone!</li>
+        <li><strong>Share with Friends:</strong> Tap the Share icon anytime to copy a self-contained link — your friend opens the exact boulder right on their phone with zero sign-up.</li>
+        <li><strong>Install on Phone:</strong> Use Safari's <em>Share → Add to Home Screen</em> or Chrome's <em>Install App</em> for full-screen gym use.</li>
+      </ul>
+      <div class="btn-row">
+        <button type="button" id="help-done-btn" class="primary">Got It</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="./app.js?v=5"></script>
+</body>
+</html>

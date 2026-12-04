@@ -1,0 +1,18 @@
+{
+  "name": "Open Climb 3D — Home Wall",
+  "short_name": "Open Climb",
+  "description": "Interactive 3D bouldering wall map & route setter with 1,700+ segmented holds across Walls A–F.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
