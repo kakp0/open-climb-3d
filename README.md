@@ -1,28 +1,12 @@
-# Open Climb 3D — Interactive Home Gym Route Setter (Beta)
+# Open Climb — Interactive 3D Bouldering Wall & Route Setter
 
-An interactive 3D & 2D climbing wall map and boulder route setter reconstructed directly from gym wall captures, with **1,654 segmented holds and 47 volumes** (`1,701` clickable masks) across **10 climbing panels** (`Walls A–F`, `B→C Cheek`, `D-Left`, `D-Right`).
+Scan a QR code at the gym wall, browse routes sorted by Japanese **Kyū / Dan** (`8級` → `1級` → `初段` → `四段`) across **Custom** and **Gym Tape** tabs, log **Zone** & **Top** sends, claim **First Ascent (`FA`)** credit, and create new boulders in seconds — with **100% optional Google Sign-In** (Firebase Spark free tier) and full offline Guest mode.
 
-## Beta Tester Quick Guide
+## Features
 
-- **Move in 3D:** 1-finger drag to orbit, 2-finger pinch to zoom & pan, double-tap any wall to zoom straight in, or tap any wall chip (`B · 30°`, `B→C`, `C · 41.5°`, `D · 54°/20°`, etc.) at the top.
-- **Set a Boulder:** Tap **Set Route** in the bottom dock, then tap holds on any wall (in **3D** or unfolded **2D** view) to paint **Start / Hand / Foot / Zone / Top**. Toggle **Lock Cam** when rapidly tapping small footholds on a phone, and use **Undo** (`↩`) anytime.
-- **Share Routes with Friends (No Sign-Up Needed):** Tap the **Share** icon to copy a compact `#r=...` link (or use native iOS/Android Share). Opening a shared link automatically highlights the boulder and flies the camera straight to that wall.
-- **Add to Phone Home Screen:** Open the live link in Safari (`Share → Add to Home Screen`) or Chrome (`Install App`) for full-screen gym use.
-
-## Calibrated Wall Geometry
-
-| Wall | Overhang Angle | Height |
-| :--- | :---: | :---: |
-| **Wall A** | `0°` vertical | `3.92 m` |
-| **Wall B** | `30.0°` overhang | `3.92 m` |
-| **B→C Cheek** | `90°` vertical side wall | `4.05 m` |
-| **Wall C** | `41.5°` overhang | `4.05 m` |
-| **D-Left / D-Right** | `90°` vertical cheeks | `4.15 m` |
-| **Wall D Lower / Upper** | `54.0°` prow / `20.0°` headwall | `2.60 m / 4.15 m` |
-| **Wall E** | `22.0°` overhang | `3.85 m` |
-| **Wall F** | `0°` vertical | `3.85 m` |
-
-## Credits & Licensing
-
-- **3D Rendering:** Three.js (`MIT`)
-- **Offline Hold Segmentation Pipeline:** Generated offline with `yolov8n-freeclimbs-detect-2` (`AGPL-3.0`), `samolego/yolo-holds` (`AGPL-3.0`), and Meta `SAM 2.1 Base` (`Apache-2.0`). No ML weights are bundled at runtime — the web app is 100% static HTML/CSS/JS + WebP textures (`~4.9 MB`).
+- **QR-Scan-First Mobile UX:** Lands straight into an Apple/Material-inspired 3-detent bottom sheet (`Peek` / `Half` / `Full`) showing the live 3D climbing wall above and the route list right under your thumb. Built-in QR generator creates both a printable **Gym Entrance QR** and per-route scannable QR links (`#r=...`).
+- **Two Route Tabs:**
+  - **Custom** (default) — Community & personal boulders ranked from `8級` (`8-Kyu`) → `1級` (`1-Kyu`) → `初段` (`Shodan`) → `二段` (`2-Dan`) → `三段` (`3-Dan`) → `四段` (`4-Dan`).
+  - **Gym Tape** — Established wall sets denoted by physical colored tape (`Green #6`, `Blue #5`, `Red #3`, etc.).
+- **Simplified Route Builder (`Hold · Start ▾ · Top · More ▾`):** Default tap marks holds as Hand & Foot OK (`Hold`), with quick Start variants (`Regular S`, `Left L`, `Right R`, `Match S2`), `Top (G)`, and progressive-disclosure options (`Zone Z`, `Foot Only F`, `Hand Only H`, `Erase`, `Hide Ghost`), plus **Lock Cam** and **Undo**.
+- **Optional Google Cloud Integration (\$0 Spark Free Tier):** Works completely as a **Guest** (saved in browser cache with custom nickname, Zones, Tops, setter & FA credits). Add your free Firebase Spark config to `firebase-config.js` (see [FIREBASE_SETUP.md](./FIREBASE_SETUP.md)) to enable optional Google Sign-In, cross-device logbook sync, and mathematically replay-proof Firestore First Ascent tracking (`firestore.rules`).

@@ -1,51 +1,109 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
+import { generateQrSvg } from './qr.js';
+import {
+  initCloud,
+  isCloudConfigured,
+  isCloudReady,
+  getSignedInUser,
+  signInWithGoogle,
+  signOutGoogle,
+  fetchCloudRoutes,
+  fetchUserAscents,
+  saveCloudRoute,
+  deleteCloudRoute,
+  syncAscentToCloud,
+  saveRuntimeFirebaseConfig,
+  clearRuntimeFirebaseConfig,
+} from './cloud.js';
 
-const ROLES = [
-  { id: 'cycle', label: 'Cycle', short: '↻', color: '#94a3b8' },
-  { id: 'start', label: 'Start', short: 'S', color: '#22c55e' },
-  { id: 'hand',  label: 'Hand',  short: 'H', color: '#38bdf8' },
-  { id: 'foot',  label: 'Foot',  short: 'F', color: '#facc15' },
-  { id: 'zone',  label: 'Zone',  short: 'Z', color: '#e879f9' },
-  { id: 'top',   label: 'Top',   short: 'T', color: '#f43f5e' },
-  { id: 'erase', label: 'Erase', short: '×', color: '#cbd5e1' },
-  { id: 'hide',  label: 'Hide FP', short: '⊘', color: '#fb923c' },
+// ============================================================================
+// JAPANESE KYU / DAN GRADING SYSTEM (8級 -> 1級 -> 初段 -> 二段 -> 三段 -> 四段)
+// ============================================================================
+const GRADES = [
+  { idx: 0,  short: '8級',  label: '8級 · 8-Kyu',  cls: 'grade-8q',     band: 'beg' },
+  { idx: 1,  short: '7級',  label: '7級 · 7-Kyu',  cls: 'grade-7q',     band: 'beg' },
+  { idx: 2,  short: '6級',  label: '6級 · 6-Kyu',  cls: 'grade-6q',     band: 'beg' },
+  { idx: 3,  short: '5級',  label: '5級 · 5-Kyu',  cls: 'grade-5q',     band: 'mid' },
+  { idx: 4,  short: '4級',  label: '4級 · 4-Kyu',  cls: 'grade-4q',     band: 'mid' },
+  { idx: 5,  short: '3級',  label: '3級 · 3-Kyu',  cls: 'grade-3q',     band: 'mid' },
+  { idx: 6,  short: '2級',  label: '2級 · 2-Kyu',  cls: 'grade-2q',     band: 'adv' },
+  { idx: 7,  short: '1級',  label: '1級 · 1-Kyu',  cls: 'grade-1q',     band: 'adv' },
+  { idx: 8,  short: '初段', label: '初段 · Shodan', cls: 'grade-shodan', band: 'dan' },
+  { idx: 9,  short: '二段', label: '二段 · 2-Dan',  cls: 'grade-dan',    band: 'dan' },
+  { idx: 10, short: '三段', label: '三段 · 3-Dan',  cls: 'grade-dan',    band: 'dan' },
+  { idx: 11, short: '四段', label: '四段 · 4-Dan',  cls: 'grade-dan',    band: 'dan' },
 ];
-const CYCLE_ORDER = ['start', 'hand', 'foot', 'zone', 'top', null];
-const ROLE_MAP = Object.fromEntries(ROLES.map((r) => [r.id, r]));
+const GRADE_BY_IDX = Object.fromEntries(GRADES.map((g) => [g.idx, g]));
 
-// Compact codes for serverless URL hash route sharing (#r=...)
+const TAPE_COLORS = [
+  { id: 'green',  name: 'Green',  hex: '#22c55e' },
+  { id: 'blue',   name: 'Blue',   hex: '#3b82f6' },
+  { id: 'yellow', name: 'Yellow', hex: '#facc15' },
+  { id: 'orange', name: 'Orange', hex: '#f97316' },
+  { id: 'red',    name: 'Red',    hex: '#ef4444' },
+  { id: 'pink',   name: 'Pink',   hex: '#ec4899' },
+  { id: 'purple', name: 'Purple', hex: '#a855f7' },
+  { id: 'white',  name: 'White',  hex: '#e2e8f0' },
+  { id: 'black',  name: 'Black',  hex: '#1e293b' },
+];
+
+// Simplified, unified hold role system:
+// Primary default = 'hold' (Hand & Foot both OK — clean bright cyan ring, no cluttered text!)
+// Start variants = 'start' (S), 'start_l' (L), 'start_r' (R), 'start_2' (S2)
+// Finish = 'top' (G)
+// Progressive disclosure (More): 'zone' (Z), 'foot' (F), 'hand' (H)
+const HOLD_ROLES = {
+  hold:    { label: 'Hold (Any)',  short: '',   color: '#38bdf8', code: 'a' },
+  start:   { label: 'Start',       short: 'S',  color: '#22c55e', code: 's' },
+  start_l: { label: 'Left Start',  short: 'L',  color: '#22c55e', code: 'l' },
+  start_r: { label: 'Right Start', short: 'R',  color: '#22c55e', code: 'r' },
+  start_2: { label: 'Match Start', short: 'S2', color: '#22c55e', code: 'm' },
+  top:     { label: 'Top',         short: 'G',  color: '#f43f5e', code: 't' },
+  zone:    { label: 'Zone',        short: 'Z',  color: '#c084fc', code: 'z' },
+  foot:    { label: 'Foot Only',   short: 'F',  color: '#fbbf24', code: 'f' },
+  hand:    { label: 'Hand Only',   short: 'H',  color: '#60a5fa', code: 'h' },
+};
+const CODE_TO_ROLE = Object.fromEntries(Object.entries(HOLD_ROLES).map(([k, v]) => [v.code, k]));
+
 const PANEL_CODES = {
   wall_A: 'A', wall_B: 'B', wall_C_left: 'Cl', wall_C: 'C',
   wall_D_left: 'Dl', wall_D_upper: 'Du', wall_D_lower: 'Dd',
   wall_D_right: 'Dr', wall_E: 'E', wall_F: 'F',
 };
 const CODE_TO_PANEL = Object.fromEntries(Object.entries(PANEL_CODES).map(([k, v]) => [v, k]));
-const ROLE_CODES = { start: 's', hand: 'h', foot: 'f', zone: 'z', top: 't' };
-const CODE_TO_ROLE = Object.fromEntries(Object.entries(ROLE_CODES).map(([k, v]) => [v, k]));
 
-// Calibrated 3D vanishing-point + T-nut metric blueprint (meters):
-//   A (0°, X=0) ⟂ B (30°, X=0..3.45) ⟂ C-Left (90° cheek, X=3.45)
-//   ⟂ C (41.5°, X=3.45..7.10) ⟂ D-Left (90° cheek, X=7.10)
-//   ⟂ D (54° lower prow / 20° upper headwall, X=7.10..10.75) ⟂ D-Right (90° wing, X=10.75)
-//   ⟂ E (22°, X=10.75..14.30) ⟂ F (0°, X=14.30), Room depth Z = 5.20m
-const CAM_PRESETS = {
-  overview:     { label: 'Overview', pos: [7.15, 4.55, 16.2], target: [7.15, 1.95, 2.2] },
-  profile_af:   { label: 'Side Profile (A→F)', pos: [1.1, 1.75, 4.15], target: [9.2, 2.25, 2.1] },
-  wall_A:       { label: 'Wall A · 0° Vert', pos: [6.0, 2.0, 2.6], target: [0.0, 1.95, 2.6] },
-  wall_B:       { label: 'Wall B · 30° OH', pos: [1.72, 1.9, 6.0], target: [1.72, 1.95, 0.9] },
-  wall_C_left:  { label: 'B→C · 90° Cheek', pos: [0.8, 2.25, 4.6], target: [3.45, 2.35, 1.65] },
-  wall_C:       { label: 'Wall C · 41.5° OH', pos: [5.28, 2.05, 7.0], target: [5.28, 2.15, 1.45] },
-  wall_D_left:  { label: 'D-Left · 90° Cheek', pos: [4.0, 2.35, 4.9], target: [7.1, 2.45, 2.15] },
-  wall_D:       { label: 'Wall D · 54° / 20° Prow', pos: [8.92, 2.1, 8.2], target: [8.92, 2.15, 2.1] },
-  wall_D_right: { label: 'D-Right · 90° Wing', pos: [13.9, 2.35, 4.8], target: [10.75, 2.35, 1.85] },
-  wall_E:       { label: 'Wall E · 22° OH', pos: [12.52, 1.95, 5.8], target: [12.52, 1.95, 0.65] },
-  wall_F:       { label: 'Wall F · 0° Vert', pos: [8.3, 1.95, 2.6], target: [14.3, 1.95, 2.6] },
+const WALL_LABELS = {
+  overview: 'All Walls',
+  wall_A: 'Wall A',
+  wall_B: 'Wall B',
+  wall_C_left: 'B–C Cheek',
+  wall_C: 'Wall C',
+  wall_D_left: 'D Left',
+  wall_D: 'Wall D',
+  wall_D_right: 'D Right',
+  wall_E: 'Wall E',
+  wall_F: 'Wall F',
 };
 
-const STORAGE_KEY = 'open_climb_gym3d_routes_v5';
-const HIDDEN_KEY = 'open_climb_gym3d_hidden_v5';
-const ASSET_VER = 'v5';
+const CAM_PRESETS = {
+  overview:     { label: 'All Walls',  pos: [7.15, 4.55, 16.4], target: [7.15, 1.95, 2.2] },
+  wall_A:       { label: 'Wall A',     pos: [6.0, 2.0, 2.6],    target: [0.0, 1.95, 2.6] },
+  wall_B:       { label: 'Wall B',     pos: [1.72, 1.9, 6.0],   target: [1.72, 1.95, 0.9] },
+  wall_C_left:  { label: 'B–C Cheek',  pos: [0.8, 2.25, 4.6],   target: [3.45, 2.35, 1.65] },
+  wall_C:       { label: 'Wall C',     pos: [5.28, 2.05, 7.0],  target: [5.28, 2.15, 1.45] },
+  wall_D_left:  { label: 'D Left',     pos: [4.0, 2.35, 4.9],   target: [7.1, 2.45, 2.15] },
+  wall_D:       { label: 'Wall D',     pos: [8.92, 2.1, 8.2],   target: [8.92, 2.15, 2.1] },
+  wall_D_right: { label: 'D Right',    pos: [13.9, 2.35, 4.8],  target: [10.75, 2.35, 1.85] },
+  wall_E:       { label: 'Wall E',     pos: [12.52, 1.95, 5.8], target: [12.52, 1.95, 0.65] },
+  wall_F:       { label: 'Wall F',     pos: [8.3, 1.95, 2.6],   target: [14.3, 1.95, 2.6] },
+};
+
+const ROUTES_KEY  = 'open_climb_routes_v6';
+const ASCENTS_KEY = 'open_climb_ascents_v6';
+const GUEST_KEY   = 'open_climb_guest_v6';
+const HIDDEN_KEY  = 'open_climb_hidden_v6';
+const ASSET_VER   = 'v6';
 
 const isCoarsePointer = () => window.matchMedia('(pointer: coarse)').matches;
 const isDesktopLayout = () => window.matchMedia('(min-width: 960px)').matches;
@@ -53,33 +111,52 @@ const isDesktopLayout = () => window.matchMedia('(min-width: 960px)').matches;
 const state = {
   data: null,
   viewMode: '3d', // '3d' | 'flat'
+  activeTab: 'custom', // 'custom' | 'gym'
+  gradeFilter: 'all', // 'all' | 'beg' | 'mid' | 'adv' | 'dan' | 'todo'
+  sheetDetent: 'half', // 'peek' | 'half' | 'full'
+
   settingMode: false,
+  editingRouteId: null, // null when creating new, or routeId when editing
+  activeTool: 'hold', // 'hold' | 'start' | 'start_l' | 'start_r' | 'start_2' | 'top' | 'zone' | 'foot' | 'hand' | 'erase' | 'hide'
+  startVariant: 'start',
+  openSubTray: null, // null | 'start' | 'more'
   lockCamera: false,
-  minimapVisibleMobile: false,
+
   flatZoom: 1.0,
-  brush: 'cycle',
-  gradeFilter: 'all',
   showOutlines: false,
   spotlight: true,
   showSeams: true,
   showShell: true,
-  selected: {},    // { holdId: role }
+  showMinimap: isDesktopLayout(),
+
+  selected: {}, // { holdId: role }
+  savedSnapshot: null,
   undoStack: [],
   hiddenHolds: new Set(),
-  activeRouteId: null,
+
   routes: [],
+  activeRouteId: null,
+  ascents: {}, // { routeId: { status: 'none'|'zone'|'top', zonedAt, toppedAt } }
+
+  guestProfile: { name: 'Guest' },
+  cloudUser: null,
   focusedKey: 'overview',
+
+  // Save modal transient draft
+  draftCategory: 'custom',
+  draftTapeColor: '#22c55e',
+  qrMode: 'route', // 'route' | 'gym'
 };
 
 let renderer, scene, camera, controls;
-const panelRuntime = {}; // panelId -> { img, canvas, ctx, tex, mesh, holds, meta }
+const panelRuntime = {};
 let seamGroup = null;
 let shellGroup = null;
 let camTween = null;
 let toastTimer = null;
 
 // ============================================================================
-// STATUS & HAPTIC HELPERS
+// UTILITY & PERSISTENCE HELPERS
 // ============================================================================
 function announce(msg) {
   const el = document.getElementById('live-status');
@@ -88,7 +165,7 @@ function announce(msg) {
   requestAnimationFrame(() => { el.textContent = msg; });
 }
 
-function showToast(msg, duration = 1800) {
+function showToast(msg, duration = 2000) {
   const el = document.getElementById('toast-pill');
   if (!el) return;
   clearTimeout(toastTimer);
@@ -98,21 +175,62 @@ function showToast(msg, duration = 1800) {
 }
 
 function haptic(ms = 12) {
-  try {
-    if (navigator.vibrate) navigator.vibrate(ms);
-  } catch (_) {}
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) {}
 }
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// ============================================================================
-// 3D GEOMETRY & SCENE CONSTRUCTION
-// ============================================================================
-function uvFromNorm(nx, ny) {
-  return [nx, 1.0 - ny];
+function getCurrentIdentity() {
+  if (state.cloudUser) {
+    return { uid: state.cloudUser.uid, name: state.cloudUser.displayName, photo: state.cloudUser.photoURL || '', isCloud: true };
+  }
+  return { uid: 'guest_local', name: state.guestProfile.name || 'Guest', photo: '', isCloud: false };
 }
+
+function getGradeInfo(gradeIndex) {
+  return GRADE_BY_IDX[gradeIndex] || GRADES[2];
+}
+
+function loadLocalStore() {
+  try {
+    const g = JSON.parse(localStorage.getItem(GUEST_KEY) || 'null');
+    if (g && g.name) state.guestProfile.name = String(g.name).slice(0, 32);
+  } catch (_) {}
+  try {
+    const a = JSON.parse(localStorage.getItem(ASCENTS_KEY) || 'null');
+    if (a && typeof a === 'object') state.ascents = a;
+  } catch (_) {}
+  try {
+    const h = JSON.parse(localStorage.getItem(HIDDEN_KEY) || 'null');
+    if (Array.isArray(h)) state.hiddenHolds = new Set(h);
+  } catch (_) {}
+}
+
+function saveLocalRoutes() {
+  try {
+    const localOnly = state.routes.filter((r) => r.source !== 'cloud');
+    localStorage.setItem(ROUTES_KEY, JSON.stringify(localOnly));
+  } catch (_) {}
+}
+
+function saveLocalAscents() {
+  try { localStorage.setItem(ASCENTS_KEY, JSON.stringify(state.ascents)); } catch (_) {}
+}
+
+function saveGuestProfile() {
+  try { localStorage.setItem(GUEST_KEY, JSON.stringify(state.guestProfile)); } catch (_) {}
+}
+
+function saveHiddenHolds() {
+  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenHolds])); } catch (_) {}
+}
+
+// ============================================================================
+// 3D GEOMETRY & SCENE (Calibrated v4 Metric Blueprint)
+// ============================================================================
+function uvFromNorm(nx, ny) { return [nx, 1.0 - ny]; }
 
 function buildPolygonGeometry(verts3D, uvsNorm) {
   const positions = [];
@@ -141,7 +259,6 @@ function buildBentQuadGeometry(topL, topR, midL, midR, botL, botR, yMidNorm) {
   pushTri(topL, midR, topR, [0, 0], [1, yMidNorm], [1, 0]);
   pushTri(midL, botL, botR, [0, yMidNorm], [0, 1], [1, 1]);
   pushTri(midL, botR, midR, [0, yMidNorm], [1, 1], [1, yMidNorm]);
-
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -156,132 +273,80 @@ function buildAllPanelGeometries(panelsData) {
   const zTopB = 1.928, zTopC = 3.097, zLipD = 2.918, zTopD = 3.482, zTopE = 1.321;
 
   geoms.wall_A = buildPolygonGeometry(
-    [
-      [XB0, 3.92, Z_FRONT],
-      [XB0, 3.92, zTopB],
-      [XB0, 0.58, 0.00],
-      [XB0, 0.00, 0.00],
-      [XB0, 0.00, Z_FRONT],
-    ],
+    [[XB0, 3.92, Z_FRONT], [XB0, 3.92, zTopB], [XB0, 0.58, 0], [XB0, 0, 0], [XB0, 0, Z_FRONT]],
     panelsData.wall_A.valid_poly_norm
   );
-
   geoms.campus = buildPolygonGeometry(
-    [
-      [1.55, 3.92, Z_FRONT],
-      [XB0,  3.92, Z_FRONT],
-      [XB0,  0.00, Z_FRONT],
-      [1.55, 0.00, Z_FRONT],
-    ],
+    [[1.55, 3.92, Z_FRONT], [XB0, 3.92, Z_FRONT], [XB0, 0, Z_FRONT], [1.55, 0, Z_FRONT]],
     [[0, 0], [1, 0], [1, 1], [0, 1]]
   );
-
   geoms.wall_B = buildBentQuadGeometry(
     [XB0, 3.92, zTopB], [XB1, 3.92, zTopB],
-    [XB0, 0.58, 0.00],  [XB1, 0.58, 0.00],
-    [XB0, 0.00, 0.00],  [XB1, 0.00, 0.00],
-    0.83
+    [XB0, 0.58, 0], [XB1, 0.58, 0],
+    [XB0, 0, 0], [XB1, 0, 0], 0.83
   );
-
   if (panelsData.wall_C_left) {
     geoms.wall_C_left = buildPolygonGeometry(
-      [
-        [XB1, 0.58, 0.00],
-        [XB1, 3.92, zTopB],
-        [XB1, 4.05, zTopC],
-        [XB1, 0.55, 0.00],
-      ],
+      [[XB1, 0.58, 0], [XB1, 3.92, zTopB], [XB1, 4.05, zTopC], [XB1, 0.55, 0]],
       panelsData.wall_C_left.valid_poly_norm
     );
   }
-
   geoms.wall_C = buildBentQuadGeometry(
     [XB1, 4.05, zTopC], [XC1, 4.05, zTopC],
-    [XB1, 0.55, 0.00],  [XC1, 0.55, 0.00],
-    [XB1, 0.00, 0.00],  [XC1, 0.00, 0.00],
-    0.86
+    [XB1, 0.55, 0], [XC1, 0.55, 0],
+    [XB1, 0, 0], [XC1, 0, 0], 0.86
   );
-
   geoms.wall_D_left = buildPolygonGeometry(
-    [
-      [XC1, 0.55, 0.00],
-      [XC1, 4.05, zTopC],
-      [XC1, 4.15, zTopD],
-      [XC1, 2.60, zLipD],
-      [XC1, 0.48, 0.00],
-    ],
+    [[XC1, 0.55, 0], [XC1, 4.05, zTopC], [XC1, 4.15, zTopD], [XC1, 2.60, zLipD], [XC1, 0.48, 0]],
     panelsData.wall_D_left.valid_poly_norm
   );
-
   geoms.wall_D_upper = buildPolygonGeometry(
-    [
-      [XC1, 4.15, zTopD],
-      [XD1, 4.15, zTopD],
-      [XD1, 2.60, zLipD],
-      [XC1, 2.60, zLipD],
-    ],
+    [[XC1, 4.15, zTopD], [XD1, 4.15, zTopD], [XD1, 2.60, zLipD], [XC1, 2.60, zLipD]],
     [[0, 0], [1, 0], [1, 1], [0, 1]]
   );
-
   const dCrease = panelsData.wall_D_lower.kick_crease_y_norm || 0.8065;
   geoms.wall_D_lower = buildBentQuadGeometry(
     [XC1, 2.60, zLipD], [XD1, 2.60, zLipD],
-    [XC1, 0.48, 0.00],  [XD1, 0.48, 0.00],
-    [XC1, 0.00, 0.00],  [XD1, 0.00, 0.00],
-    dCrease
+    [XC1, 0.48, 0], [XD1, 0.48, 0],
+    [XC1, 0, 0], [XD1, 0, 0], dCrease
   );
-
   geoms.wall_D_right = buildPolygonGeometry(
-    [
-      [XD1, 4.15, zTopD],
-      [XD1, 3.85, zTopE],
-      [XD1, 0.58, 0.00],
-      [XD1, 0.48, 0.00],
-      [XD1, 2.60, zLipD],
-    ],
+    [[XD1, 4.15, zTopD], [XD1, 3.85, zTopE], [XD1, 0.58, 0], [XD1, 0.48, 0], [XD1, 2.60, zLipD]],
     panelsData.wall_D_right.valid_poly_norm
   );
-
   geoms.wall_E = buildBentQuadGeometry(
     [XD1, 3.85, zTopE], [XE1, 3.85, zTopE],
-    [XD1, 0.58, 0.00],  [XE1, 0.58, 0.00],
-    [XD1, 0.00, 0.00],  [XE1, 0.00, 0.00],
-    0.84
+    [XD1, 0.58, 0], [XE1, 0.58, 0],
+    [XD1, 0, 0], [XE1, 0, 0], 0.84
   );
-
   geoms.wall_F = buildPolygonGeometry(
-    [
-      [XE1, 3.85, zTopE],
-      [XE1, 3.85, Z_FRONT],
-      [XE1, 0.00, Z_FRONT],
-      [XE1, 0.00, 0.00],
-      [XE1, 0.58, 0.00],
-    ],
+    [[XE1, 3.85, zTopE], [XE1, 3.85, Z_FRONT], [XE1, 0, Z_FRONT], [XE1, 0, 0], [XE1, 0.58, 0]],
     panelsData.wall_F.valid_poly_norm
   );
-
   return geoms;
 }
 
 function buildArchitecturalShell() {
   const group = new THREE.Group();
-  const backMat = new THREE.MeshBasicMaterial({ color: 0x131822, side: THREE.DoubleSide });
-  const backPlane = new THREE.Mesh(new THREE.PlaneGeometry(14.4, 4.6), backMat);
+  const backPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(14.4, 4.6),
+    new THREE.MeshBasicMaterial({ color: 0x11151e, side: THREE.DoubleSide })
+  );
   backPlane.position.set(7.15, 2.3, -0.06);
   group.add(backPlane);
 
-  const capMat = new THREE.MeshBasicMaterial({ color: 0x171d28, side: THREE.DoubleSide });
-  function addQuad(a, b, c, d, mat) {
+  const capMat = new THREE.MeshBasicMaterial({ color: 0x151a24, side: THREE.DoubleSide });
+  const addQuad = (a, b, c, d) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3));
-    group.add(new THREE.Mesh(g, mat));
-  }
-  addQuad([0.00, 3.92, 0], [3.45, 3.92, 0], [3.45, 3.92, 1.928], [0.00, 3.92, 1.928], capMat);
-  addQuad([3.45, 4.05, 0], [7.10, 4.05, 0], [7.10, 4.05, 3.097], [3.45, 4.05, 3.097], capMat);
-  addQuad([7.10, 4.15, 0], [10.75, 4.15, 0], [10.75, 4.15, 3.482], [7.10, 4.15, 3.482], capMat);
-  addQuad([10.75, 3.85, 0], [14.30, 3.85, 0], [14.30, 3.85, 1.321], [10.75, 3.85, 1.321], capMat);
+    group.add(new THREE.Mesh(g, capMat));
+  };
+  addQuad([0.00, 3.92, 0], [3.45, 3.92, 0], [3.45, 3.92, 1.928], [0.00, 3.92, 1.928]);
+  addQuad([3.45, 4.05, 0], [7.10, 4.05, 0], [7.10, 4.05, 3.097], [3.45, 4.05, 3.097]);
+  addQuad([7.10, 4.15, 0], [10.75, 4.15, 0], [10.75, 4.15, 3.482], [7.10, 4.15, 3.482]);
+  addQuad([10.75, 3.85, 0], [14.30, 3.85, 0], [14.30, 3.85, 1.321], [10.75, 3.85, 1.321]);
 
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0x222938 });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0x1e2533 });
   for (let x = 0.0; x <= 14.31; x += 2.86) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 5.8), beamMat);
     beam.position.set(x, 4.82, 2.65);
@@ -306,7 +371,7 @@ function buildSeamLines() {
     [[14.30, 0, 0], [14.30, 0.58, 0], [14.30, 3.85, 1.321]],
   ];
   const group = new THREE.Group();
-  const mat = new THREE.LineBasicMaterial({ color: 0x9bd1ff, transparent: true, opacity: 0.34 });
+  const mat = new THREE.LineBasicMaterial({ color: 0x9bd1ff, transparent: true, opacity: 0.30 });
   for (const chain of edges) {
     const geom = new THREE.BufferGeometry().setFromPoints(chain.map((p) => new THREE.Vector3(...p)));
     group.add(new THREE.Line(geom, mat));
@@ -319,13 +384,12 @@ function buildFloorMat() {
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-
-  ctx.fillStyle = '#2a4f43';
+  ctx.fillStyle = '#284a3f';
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(195, 212, 224, 0.14)';
+  ctx.fillStyle = 'rgba(195, 212, 224, 0.13)';
   ctx.fillRect(0, H * 0.78, W, H * 0.22);
 
-  ctx.strokeStyle = 'rgba(15, 32, 26, 0.55)';
+  ctx.strokeStyle = 'rgba(14, 30, 24, 0.55)';
   ctx.lineWidth = 2;
   for (let x = 128; x < W; x += 128) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
@@ -335,31 +399,18 @@ function buildFloorMat() {
 
   const mapX = (mx) => (mx / 14.7) * W;
   const mapZ = (mz) => (mz / 6.0) * H;
-
   const backGrad = ctx.createLinearGradient(0, 0, 0, mapZ(2.2));
-  backGrad.addColorStop(0, 'rgba(5, 10, 9, 0.65)');
-  backGrad.addColorStop(0.35, 'rgba(5, 10, 9, 0.26)');
-  backGrad.addColorStop(1, 'rgba(5, 10, 9, 0)');
+  backGrad.addColorStop(0, 'rgba(5, 9, 8, 0.65)');
+  backGrad.addColorStop(0.38, 'rgba(5, 9, 8, 0.24)');
+  backGrad.addColorStop(1, 'rgba(5, 9, 8, 0)');
   ctx.fillStyle = backGrad;
   ctx.fillRect(0, 0, W, mapZ(2.2));
 
   const prowGrad = ctx.createRadialGradient(mapX(7.8), mapZ(1.4), 22, mapX(7.8), mapZ(1.7), mapX(3.9));
-  prowGrad.addColorStop(0, 'rgba(4, 9, 8, 0.48)');
-  prowGrad.addColorStop(1, 'rgba(4, 9, 8, 0)');
+  prowGrad.addColorStop(0, 'rgba(4, 8, 7, 0.48)');
+  prowGrad.addColorStop(1, 'rgba(4, 8, 7, 0)');
   ctx.fillStyle = prowGrad;
   ctx.fillRect(mapX(3.3), 0, mapX(8.0), mapZ(3.8));
-
-  const leftGrad = ctx.createLinearGradient(0, 0, 48, 0);
-  leftGrad.addColorStop(0, 'rgba(5, 10, 9, 0.55)');
-  leftGrad.addColorStop(1, 'rgba(5, 10, 9, 0)');
-  ctx.fillStyle = leftGrad;
-  ctx.fillRect(0, 0, 48, H);
-
-  const rightGrad = ctx.createLinearGradient(W, 0, W - 48, 0);
-  rightGrad.addColorStop(0, 'rgba(5, 10, 9, 0.55)');
-  rightGrad.addColorStop(1, 'rgba(5, 10, 9, 0)');
-  ctx.fillStyle = rightGrad;
-  ctx.fillRect(W - 48, 0, 48, H);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -374,7 +425,7 @@ function buildFloorMat() {
 }
 
 // ============================================================================
-// TEXTURE PAINTING & HOLD HIT TESTING
+// HOLD RENDERING & RAYCASTING
 // ============================================================================
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -401,7 +452,7 @@ function redrawPanelCanvas(pid) {
 
   if (useSpot) {
     ctx.save();
-    ctx.fillStyle = 'rgba(7, 10, 16, 0.62)';
+    ctx.fillStyle = 'rgba(7, 10, 15, 0.64)';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
@@ -416,8 +467,8 @@ function redrawPanelCanvas(pid) {
       ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
       ctx.closePath();
-      ctx.strokeStyle = h.kind === 'volume' ? 'rgba(251,191,36,0.78)' : 'rgba(74,222,128,0.68)';
-      ctx.lineWidth = h.kind === 'volume' ? Math.max(3, W * 0.0025) : Math.max(2, W * 0.0014);
+      ctx.strokeStyle = h.kind === 'volume' ? 'rgba(251,191,36,0.72)' : 'rgba(148,163,184,0.52)';
+      ctx.lineWidth = h.kind === 'volume' ? Math.max(3, W * 0.0024) : Math.max(1.8, W * 0.0013);
       ctx.stroke();
     }
     ctx.restore();
@@ -425,11 +476,11 @@ function redrawPanelCanvas(pid) {
 
   for (const h of holds) {
     if (state.hiddenHolds.has(h.id)) continue;
-    const role = state.selected[h.id];
-    if (!role) continue;
+    const roleKey = state.selected[h.id];
+    if (!roleKey) continue;
+    const roleInfo = HOLD_ROLES[roleKey] || HOLD_ROLES.hold;
     const pts = h.polygon_norm;
     if (!pts || pts.length < 3) continue;
-    const roleInfo = ROLE_MAP[role];
 
     ctx.save();
     ctx.beginPath();
@@ -444,24 +495,27 @@ function redrawPanelCanvas(pid) {
       ctx.restore();
     }
 
-    ctx.fillStyle = roleInfo.color + '29';
+    ctx.fillStyle = roleInfo.color + '24';
     ctx.fill();
     ctx.strokeStyle = roleInfo.color;
-    ctx.lineWidth = Math.max(4, W * 0.0046);
+    ctx.lineWidth = Math.max(4.5, W * 0.0048);
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    const cx = h.centroid[0] * W;
-    const cy = h.centroid[1] * H;
-    const fs = Math.max(22, Math.round(W * 0.025));
-    ctx.font = `900 ${fs}px -apple-system, BlinkMacSystemFont, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = Math.max(4, fs * 0.22);
-    ctx.strokeStyle = '#000000';
-    ctx.strokeText(roleInfo.short, cx, cy);
-    ctx.fillStyle = roleInfo.color;
-    ctx.fillText(roleInfo.short, cx, cy);
+    // Only draw role tag for Start/L/R/S2, Top (G), Zone (Z), Foot (F), Hand (H) — plain 'hold' stays super clean!
+    if (roleInfo.short) {
+      const cx = h.centroid[0] * W;
+      const cy = h.centroid[1] * H;
+      const fs = Math.max(22, Math.round(W * 0.025));
+      ctx.font = `900 ${fs}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = Math.max(4.5, fs * 0.24);
+      ctx.strokeStyle = '#000000';
+      ctx.strokeText(roleInfo.short, cx, cy);
+      ctx.fillStyle = roleInfo.color;
+      ctx.fillText(roleInfo.short, cx, cy);
+    }
     ctx.restore();
   }
 
@@ -472,7 +526,7 @@ function redrawAllPanels() {
   for (const pid of Object.keys(panelRuntime)) redrawPanelCanvas(pid);
   if (state.viewMode === 'flat') renderFlatStrip();
   updateMinimapHighlight();
-  renderActiveRouteSummary();
+  updateSetterHoldCount();
 }
 
 function pointInPoly(px, py, poly) {
@@ -495,7 +549,7 @@ function findHoldAtNorm(pid, nx, ny, pointerType = 'mouse') {
     if (pointInPoly(nx, ny, h.polygon_norm)) return h;
   }
   let best = null;
-  let bestD = pointerType === 'touch' ? 0.025 : 0.016;
+  let bestD = pointerType === 'touch' ? 0.026 : 0.016;
   for (let i = rt.holds.length - 1; i >= 0; i--) {
     const h = rt.holds[i];
     if (state.hiddenHolds.has(h.id)) continue;
@@ -506,19 +560,8 @@ function findHoldAtNorm(pid, nx, ny, pointerType = 'mouse') {
 }
 
 // ============================================================================
-// HOLD PAINTING, UNDO STACK & PERSISTENCE
+// SIMPLIFIED ROUTE BUILDER (Hold · Start ▾ · Top · More ▾)
 // ============================================================================
-function saveHidden() {
-  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenHolds])); } catch (_) {}
-}
-
-function loadHidden() {
-  try {
-    const raw = localStorage.getItem(HIDDEN_KEY);
-    if (raw) state.hiddenHolds = new Set(JSON.parse(raw));
-  } catch (_) {}
-}
-
 function pushUndo() {
   state.undoStack.push({ ...state.selected });
   if (state.undoStack.length > 40) state.undoStack.shift();
@@ -531,57 +574,258 @@ function undoLastEdit() {
   haptic(10);
   syncUndoBtn();
   redrawAllPanels();
-  showToast('Undid last hold');
-  announce('Undid last hold change');
+  showToast('Undid last hold', 1100);
 }
 
 function syncUndoBtn() {
   const btn = document.getElementById('undo-btn');
-  if (!btn) return;
-  btn.disabled = state.undoStack.length === 0;
-  btn.style.opacity = state.undoStack.length === 0 ? '0.42' : '1';
+  if (btn) btn.disabled = state.undoStack.length === 0;
+}
+
+function updateSetterHoldCount() {
+  const el = document.getElementById('setter-hold-count');
+  if (!el) return;
+  const n = Object.keys(state.selected).length;
+  el.textContent = `${n} hold${n === 1 ? '' : 's'}`;
 }
 
 function applyHoldTap(hold) {
   if (!hold) return;
   if (!state.settingMode) {
-    showToast('Tap "Set Route" below to edit holds');
+    showToast('Tap "+ Create" or "Edit" to paint holds', 1600);
     return;
   }
-
   haptic(14);
-  if (state.brush === 'hide') {
+
+  if (state.activeTool === 'hide') {
     state.hiddenHolds.add(hold.id);
     delete state.selected[hold.id];
-    saveHidden();
+    saveHiddenHolds();
     redrawAllPanels();
-    showToast('Hidden false positive');
-    announce(`Hidden false positive ${hold.id}`);
+    showToast('Hidden ghost mask', 1200);
     return;
   }
 
   pushUndo();
-  if (state.brush === 'erase') {
+  if (state.activeTool === 'erase') {
     delete state.selected[hold.id];
-  } else if (state.brush === 'cycle') {
-    const cur = state.selected[hold.id] || null;
-    const next = CYCLE_ORDER[(CYCLE_ORDER.indexOf(cur) + 1) % CYCLE_ORDER.length];
-    if (next) state.selected[hold.id] = next;
-    else delete state.selected[hold.id];
+  } else if (state.selected[hold.id] === state.activeTool) {
+    // Tapping an already-painted hold with the same tool toggles it off cleanly!
+    delete state.selected[hold.id];
   } else {
-    if (state.selected[hold.id] === state.brush) delete state.selected[hold.id];
-    else state.selected[hold.id] = state.brush;
+    state.selected[hold.id] = state.activeTool;
   }
-
   redrawAllPanels();
   const r = state.selected[hold.id];
-  const label = r ? `${ROLE_MAP[r].label} hold` : 'Cleared hold';
-  showToast(label, 950);
-  announce(`Hold ${hold.id} ${r ? 'set to ' + r : 'cleared'}`);
+  showToast(r ? HOLD_ROLES[r].label : 'Removed hold', 850);
+}
+
+function renderSetterTools() {
+  const isStartTool = ['start', 'start_l', 'start_r', 'start_2'].includes(state.activeTool);
+  const isMoreTool = ['zone', 'foot', 'hand', 'erase', 'hide'].includes(state.activeTool);
+
+  document.getElementById('tool-hold').setAttribute('aria-pressed', String(state.activeTool === 'hold'));
+  document.getElementById('tool-start').setAttribute('aria-pressed', String(isStartTool));
+  document.getElementById('tool-top').setAttribute('aria-pressed', String(state.activeTool === 'top'));
+  document.getElementById('tool-more').setAttribute('aria-pressed', String(isMoreTool || state.openSubTray === 'more'));
+
+  const startShortMap = { start: 'Start ▾', start_l: 'Left (L) ▾', start_r: 'Right (R) ▾', start_2: 'Match ▾' };
+  document.getElementById('tool-start-label').textContent = startShortMap[state.startVariant] || 'Start ▾';
+
+  const tray = document.getElementById('setter-sub-tray');
+  if (!state.openSubTray) {
+    tray.hidden = true;
+    return;
+  }
+  tray.hidden = false;
+  tray.innerHTML = '';
+
+  const items = state.openSubTray === 'start'
+    ? [
+        { id: 'start',   label: 'Regular (S)', color: '#22c55e' },
+        { id: 'start_l', label: 'Left (L)',    color: '#22c55e' },
+        { id: 'start_r', label: 'Right (R)',   color: '#22c55e' },
+        { id: 'start_2', label: 'Match (S2)',  color: '#22c55e' },
+      ]
+    : [
+        { id: 'zone',  label: 'Zone (Z)',      color: '#c084fc' },
+        { id: 'foot',  label: 'Foot Only (F)', color: '#fbbf24' },
+        { id: 'hand',  label: 'Hand Only (H)', color: '#60a5fa' },
+        { id: 'erase', label: 'Erase',         color: '#cbd5e1' },
+        { id: 'hide',  label: 'Hide Ghost',    color: '#fb923c' },
+      ];
+
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tool-btn';
+    b.style.setProperty('--tool-col', it.color);
+    b.setAttribute('aria-pressed', String(state.activeTool === it.id));
+    b.innerHTML = `<span class="role-dot" style="background:${it.color}" aria-hidden="true"></span><span>${it.label}</span>`;
+    b.addEventListener('click', () => {
+      state.activeTool = it.id;
+      if (state.openSubTray === 'start') state.startVariant = it.id;
+      state.openSubTray = null;
+      haptic(8);
+      renderSetterTools();
+    });
+    tray.appendChild(b);
+  }
+}
+
+function enterSetterMode(routeToEdit = null) {
+  state.savedSnapshot = {
+    activeRouteId: state.activeRouteId,
+    selected: { ...state.selected },
+  };
+  state.settingMode = true;
+  state.editingRouteId = routeToEdit ? routeToEdit.id : null;
+  state.activeTool = 'hold';
+  state.openSubTray = null;
+  state.undoStack = [];
+  syncUndoBtn();
+
+  if (routeToEdit) {
+    state.selected = { ...(routeToEdit.holds || {}) };
+    state.draftCategory = routeToEdit.category || 'custom';
+    state.draftTapeColor = routeToEdit.tapeColor || '#22c55e';
+    document.getElementById('route-name').value = routeToEdit.name || '';
+    document.getElementById('route-grade').value = String(routeToEdit.gradeIndex ?? 2);
+    document.getElementById('route-notes').value = routeToEdit.notes || '';
+    document.getElementById('route-tape-label').value = routeToEdit.tapeLabel || '';
+  } else {
+    state.selected = {};
+    state.draftCategory = state.activeTab;
+    state.draftTapeColor = '#22c55e';
+    document.getElementById('route-name').value = '';
+    document.getElementById('route-grade').value = '3'; // default 5級
+    document.getElementById('route-notes').value = '';
+    document.getElementById('route-tape-label').value = '';
+  }
+
+  document.getElementById('setter-dock-wrap').hidden = false;
+  document.getElementById('routes-sheet').classList.add('is-hidden-for-setter');
+  renderSetterTools();
+  redrawAllPanels();
+  showToast('Tap holds to add · Default is Hand & Foot', 2400);
+}
+
+function exitSetterMode(restorePrevious = true) {
+  state.settingMode = false;
+  state.openSubTray = null;
+  if (state.lockCamera) {
+    state.lockCamera = false;
+    if (controls) controls.enabled = true;
+    syncCameraLockUI();
+  }
+  document.getElementById('setter-dock-wrap').hidden = true;
+  document.getElementById('routes-sheet').classList.remove('is-hidden-for-setter');
+
+  if (restorePrevious && state.savedSnapshot) {
+    state.activeRouteId = state.savedSnapshot.activeRouteId;
+    state.selected = { ...state.savedSnapshot.selected };
+    redrawAllPanels();
+    renderActiveClimbHeader();
+  }
+  state.savedSnapshot = null;
+}
+
+function syncCameraLockUI() {
+  const btn = document.getElementById('lock-cam-btn');
+  btn.setAttribute('aria-pressed', String(state.lockCamera));
+  document.getElementById('lock-cam-label').textContent = state.lockCamera ? 'Locked' : 'Lock';
 }
 
 // ============================================================================
-// CAMERA FLIGHT, BOUNDS CLAMPING & MOBILE TOUCH CONTROLS
+// MOBILE 3-DETENT BOTTOM SHEET (Apple HIG / Material 3 Ergonomics)
+// ============================================================================
+function setSheetDetent(detent) {
+  state.sheetDetent = detent;
+  const sheet = document.getElementById('routes-sheet');
+  sheet.dataset.detent = detent;
+  sheet.style.removeProperty('--sheet-y');
+  const btn = document.getElementById('sheet-toggle-btn');
+  if (btn) btn.textContent = detent === 'peek' ? 'Routes ▴' : 'Map ▾';
+}
+
+function initBottomSheetGestures() {
+  const sheet = document.getElementById('routes-sheet');
+  const grab = document.getElementById('sheet-grab-area');
+  let dragging = false;
+  let startY = 0;
+  let startOffsetPx = 0;
+  let lastY = 0;
+  let lastT = 0;
+  let velocity = 0;
+
+  function detentOffsetPx(detent, sheetH) {
+    if (detent === 'full') return 0;
+    if (detent === 'half') return sheetH * 0.44;
+    return Math.max(0, sheetH - 118);
+  }
+
+  grab.addEventListener('pointerdown', (e) => {
+    if (isDesktopLayout()) return;
+    dragging = true;
+    grab.setPointerCapture(e.pointerId);
+    sheet.classList.add('is-dragging');
+    startY = e.clientY;
+    lastY = e.clientY;
+    lastT = performance.now();
+    velocity = 0;
+    startOffsetPx = detentOffsetPx(state.sheetDetent, sheet.offsetHeight);
+  });
+
+  grab.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const sheetH = sheet.offsetHeight;
+    const maxOff = Math.max(0, sheetH - 118);
+    const nextOff = Math.max(0, Math.min(maxOff, startOffsetPx + (e.clientY - startY)));
+    sheet.style.setProperty('--sheet-y', `${nextOff}px`);
+    const now = performance.now();
+    const dt = Math.max(8, now - lastT);
+    velocity = (e.clientY - lastY) / dt;
+    lastY = e.clientY;
+    lastT = now;
+  });
+
+  function finishDrag(e) {
+    if (!dragging) return;
+    dragging = false;
+    sheet.classList.remove('is-dragging');
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) < 8) {
+      // Tap on handle cycles half <-> peek
+      setSheetDetent(state.sheetDetent === 'peek' ? 'half' : 'peek');
+      return;
+    }
+    const sheetH = sheet.offsetHeight;
+    const curOff = startOffsetPx + dy + velocity * 140;
+    const stops = [
+      { id: 'full', px: detentOffsetPx('full', sheetH) },
+      { id: 'half', px: detentOffsetPx('half', sheetH) },
+      { id: 'peek', px: detentOffsetPx('peek', sheetH) },
+    ];
+    stops.sort((a, b) => Math.abs(a.px - curOff) - Math.abs(b.px - curOff));
+    setSheetDetent(stops[0].id);
+  }
+
+  grab.addEventListener('pointerup', finishDrag);
+  grab.addEventListener('pointercancel', finishDrag);
+  grab.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setSheetDetent(state.sheetDetent === 'peek' ? 'half' : 'peek');
+    }
+  });
+
+  document.getElementById('sheet-toggle-btn').addEventListener('click', () => {
+    setSheetDetent(state.sheetDetent === 'peek' ? 'half' : 'peek');
+  });
+}
+
+// ============================================================================
+// CAMERA & THREE.JS STAGE
 // ============================================================================
 function clampCameraToGym() {
   if (!controls || !camera) return;
@@ -595,18 +839,16 @@ function clampCameraToGym() {
 }
 
 function flyCameraTo(presetKey) {
-  if (presetKey === 'profile_af' && state.viewMode === 'flat') setViewMode('3d');
   const p = CAM_PRESETS[presetKey] || CAM_PRESETS.overview;
   state.focusedKey = presetKey;
   const tag = document.getElementById('focused-wall-tag');
   if (tag) tag.textContent = p.label;
 
-  // On narrow portrait phones pull camera slightly back so full wall fits comfortably
   const aspect = camera ? camera.aspect : 1.5;
   const portraitScale = aspect < 0.78 ? 1.24 : 1.0;
   const targetVec = new THREE.Vector3(...p.target);
   const posVec = new THREE.Vector3(...p.pos);
-  if (portraitScale > 1 && presetKey !== 'profile_af') {
+  if (portraitScale > 1) {
     posVec.sub(targetVec).multiplyScalar(portraitScale).add(targetVec);
   }
 
@@ -619,7 +861,7 @@ function flyCameraTo(presetKey) {
   } else {
     camTween = {
       startTime: performance.now(),
-      duration: 580,
+      duration: 560,
       startPos: camera.position.clone(),
       endPos: posVec,
       startTgt: controls.target.clone(),
@@ -634,18 +876,13 @@ function flyCameraTo(presetKey) {
 function flyToPoint(hit) {
   if (!hit || !hit.face) return;
   const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
-  // Ensure normal faces toward current camera
-  const toCam = camera.position.clone().sub(hit.point);
-  if (normal.dot(toCam) < 0) normal.negate();
-
+  if (normal.dot(camera.position.clone().sub(hit.point)) < 0) normal.negate();
   const endTgt = hit.point.clone();
-  const dist = isCoarsePointer() ? 3.2 : 2.8;
-  const endPos = hit.point.clone().addScaledVector(normal, dist);
+  const endPos = hit.point.clone().addScaledVector(normal, isCoarsePointer() ? 3.2 : 2.8);
   endPos.y = Math.max(0.9, endPos.y);
-
   camTween = {
     startTime: performance.now(),
-    duration: 460,
+    duration: 450,
     startPos: camera.position.clone(),
     endPos,
     startTgt: controls.target.clone(),
@@ -662,8 +899,8 @@ function scrollToFlatWall(presetKey) {
 function initThree() {
   const host = document.getElementById('gl-host');
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b0e14);
-  scene.fog = new THREE.Fog(0x0b0e14, 22, 46);
+  scene.background = new THREE.Color(0x090b10);
+  scene.fog = new THREE.Fog(0x090b10, 22, 46);
 
   camera = new THREE.PerspectiveCamera(48, Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight), 0.1, 85);
   camera.position.set(...CAM_PRESETS.overview.pos);
@@ -694,7 +931,6 @@ function initThree() {
   seamGroup = buildSeamLines();
   scene.add(seamGroup);
 
-  // Multi-touch safe pointer disambiguation (Tap to paint, Double-tap to zoom, Drag/Pinch to orbit)
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const activePointers = new Map();
@@ -707,14 +943,16 @@ function initThree() {
     pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
-    const clickableMeshes = Object.values(panelRuntime)
-      .filter((rt) => rt.holds.length > 0 && rt.mesh)
-      .map((rt) => rt.mesh);
-    return raycaster.intersectObjects(clickableMeshes, false);
+    const meshes = Object.values(panelRuntime).filter((rt) => rt.holds.length > 0 && rt.mesh).map((rt) => rt.mesh);
+    return raycaster.intersectObjects(meshes, false);
   }
 
   renderer.domElement.addEventListener('pointerdown', (e) => {
     camTween = null;
+    // Gently fold bottom sheet to Peek when user interacts with the 3D wall on mobile!
+    if (!isDesktopLayout() && !state.settingMode && state.sheetDetent !== 'peek') {
+      setSheetDetent('peek');
+    }
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (activePointers.size > 1) {
       gestureWasMulti = true;
@@ -732,19 +970,16 @@ function initThree() {
       return;
     }
     if (!downInfo || downInfo.id !== e.pointerId) return;
-
     const dt = performance.now() - downInfo.t;
     const dist = Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y);
     const maxMove = downInfo.type === 'touch' ? 11 : 6;
     const pType = downInfo.type;
     downInfo = null;
-
     if (dist > maxMove || dt > 380) return;
 
     const hits = raycastAt(e.clientX, e.clientY);
     if (!hits.length || !hits[0].uv) return;
 
-    // Double-tap in Browse mode smoothly zooms straight onto that wall point!
     const now = performance.now();
     if (!state.settingMode && now - lastTap.time < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 32) {
       lastTap = { time: 0, x: 0, y: 0 };
@@ -754,9 +989,11 @@ function initThree() {
     }
     lastTap = { time: now, x: e.clientX, y: e.clientY };
 
-    const pid = hits[0].object.userData.panelId;
-    const hold = findHoldAtNorm(pid, hits[0].uv.x, 1.0 - hits[0].uv.y, pType);
-    if (hold) applyHoldTap(hold);
+    if (state.settingMode) {
+      const pid = hits[0].object.userData.panelId;
+      const hold = findHoldAtNorm(pid, hits[0].uv.x, 1.0 - hits[0].uv.y, pType);
+      if (hold) applyHoldTap(hold);
+    }
   });
 
   renderer.domElement.addEventListener('pointercancel', (e) => {
@@ -822,7 +1059,7 @@ async function loadGymInto3D(data) {
 
       panelRuntime[pid] = { img, canvas, ctx, tex, mesh, holds: pmeta.holds || [], meta: pmeta };
       loaded++;
-      if (statusEl) statusEl.textContent = `Loading 3D wall textures… ${loaded}/${entries.length}`;
+      if (statusEl) statusEl.textContent = `Loading climbing walls… ${loaded}/${entries.length}`;
       if (fillEl) fillEl.style.width = `${Math.round((loaded / entries.length) * 100)}%`;
     })
   );
@@ -830,12 +1067,12 @@ async function loadGymInto3D(data) {
   const overlay = document.getElementById('loader-overlay');
   if (overlay) {
     overlay.classList.add('is-done');
-    setTimeout(() => { overlay.hidden = true; }, 320);
+    setTimeout(() => { overlay.hidden = true; }, 300);
   }
 }
 
 // ============================================================================
-// UNFOLDED 2D STRIP + MOBILE PINCH-TO-ZOOM
+// UNFOLDED 2D WALL STRIP + MOBILE PINCH-TO-ZOOM
 // ============================================================================
 function createFlatSvgCard(pid, targetHeightPx) {
   const rt = panelRuntime[pid];
@@ -847,7 +1084,6 @@ function createFlatSvgCard(pid, targetHeightPx) {
 
   const card = document.createElement('div');
   card.className = 'flat-panel-card';
-
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('class', 'flat-svg');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -864,9 +1100,9 @@ function createFlatSvgCard(pid, targetHeightPx) {
     <filter id="${filtId}">
       <feColorMatrix type="saturate" values="0.35"/>
       <feComponentTransfer>
-        <feFuncR type="linear" slope="0.38"/>
-        <feFuncG type="linear" slope="0.38"/>
-        <feFuncB type="linear" slope="0.38"/>
+        <feFuncR type="linear" slope="0.36"/>
+        <feFuncG type="linear" slope="0.36"/>
+        <feFuncB type="linear" slope="0.36"/>
       </feComponentTransfer>
     </filter>
     <mask id="${maskId}">
@@ -878,15 +1114,13 @@ function createFlatSvgCard(pid, targetHeightPx) {
 
   const imDim = document.createElementNS(ns, 'image');
   imDim.setAttribute('href', './' + pmeta.texture + '?' + ASSET_VER);
-  imDim.setAttribute('width', W);
-  imDim.setAttribute('height', H);
+  imDim.setAttribute('width', W); imDim.setAttribute('height', H);
   imDim.setAttribute('filter', `url(#${filtId})`);
   svg.appendChild(imDim);
 
   const imBright = document.createElementNS(ns, 'image');
   imBright.setAttribute('href', './' + pmeta.texture + '?' + ASSET_VER);
-  imBright.setAttribute('width', W);
-  imBright.setAttribute('height', H);
+  imBright.setAttribute('width', W); imBright.setAttribute('height', H);
   imBright.setAttribute('mask', `url(#${maskId})`);
   svg.appendChild(imBright);
 
@@ -895,9 +1129,10 @@ function createFlatSvgCard(pid, targetHeightPx) {
 
   for (const h of rt.holds) {
     if (state.hiddenHolds.has(h.id)) continue;
-    const role = state.selected[h.id];
+    const roleKey = state.selected[h.id];
+    const roleInfo = roleKey ? (HOLD_ROLES[roleKey] || HOLD_ROLES.hold) : null;
     const ptsStr = h.polygon_norm.map(([x, y]) => `${(x * W).toFixed(1)},${(y * H).toFixed(1)}`).join(' ');
-    if (role && useSpot) {
+    if (roleInfo && useSpot) {
       const mp = document.createElementNS(ns, 'polygon');
       mp.setAttribute('points', ptsStr);
       mp.setAttribute('fill', 'white');
@@ -907,17 +1142,16 @@ function createFlatSvgCard(pid, targetHeightPx) {
     const poly = document.createElementNS(ns, 'polygon');
     poly.setAttribute('points', ptsStr);
     poly.setAttribute('class', 'flat-poly');
-    if (role) {
-      const col = ROLE_MAP[role].color;
-      poly.setAttribute('fill', col);
-      poly.setAttribute('fill-opacity', '0.18');
-      poly.setAttribute('stroke', col);
-      poly.setAttribute('stroke-width', '4');
+    if (roleInfo) {
+      poly.setAttribute('fill', roleInfo.color);
+      poly.setAttribute('fill-opacity', '0.16');
+      poly.setAttribute('stroke', roleInfo.color);
+      poly.setAttribute('stroke-width', '4.2');
     } else if (state.showOutlines) {
       const isV = h.kind === 'volume';
-      poly.setAttribute('fill', isV ? '#fbbf24' : '#4ade80');
+      poly.setAttribute('fill', isV ? '#fbbf24' : '#94a3b8');
       poly.setAttribute('fill-opacity', '0.07');
-      poly.setAttribute('stroke', isV ? '#fbbf24' : '#4ade80');
+      poly.setAttribute('stroke', isV ? '#fbbf24' : '#94a3b8');
       poly.setAttribute('stroke-width', isV ? '2.2' : '1.3');
     } else {
       poly.setAttribute('fill', '#ffffff');
@@ -930,14 +1164,14 @@ function createFlatSvgCard(pid, targetHeightPx) {
     });
     holdsG.appendChild(poly);
 
-    if (role) {
+    if (roleInfo && roleInfo.short) {
       const txt = document.createElementNS(ns, 'text');
       txt.setAttribute('x', (h.centroid[0] * W).toFixed(1));
       txt.setAttribute('y', (h.centroid[1] * H).toFixed(1));
-      txt.setAttribute('fill', ROLE_MAP[role].color);
+      txt.setAttribute('fill', roleInfo.color);
       txt.setAttribute('font-size', Math.max(22, Math.round(W * 0.026)));
       txt.setAttribute('class', 'flat-tag');
-      txt.textContent = ROLE_MAP[role].short;
+      txt.textContent = roleInfo.short;
       tagsG.appendChild(txt);
     }
   }
@@ -950,30 +1184,23 @@ function createFlatSvgCard(pid, targetHeightPx) {
 
 function renderFlatStrip() {
   const host = document.getElementById('flat-host');
-  const prevScrollX = host.scrollLeft;
-  const prevScrollY = host.scrollTop;
+  const prevX = host.scrollLeft;
+  const prevY = host.scrollTop;
   host.innerHTML = '';
-  const baseH = Math.max(380, host.clientHeight - 230);
+  const baseH = Math.max(360, host.clientHeight - 260);
   const wallH = Math.round(baseH * state.flatZoom);
   document.getElementById('flat-zoom-reset').textContent = `${Math.round(state.flatZoom * 100)}%`;
 
   const columns = [
-    { id: 'col_wall_A',       label: 'Wall A · 0° Vert',         panels: [['wall_A', wallH]] },
-    { id: 'col_wall_B',       label: 'Wall B · 30° OH',          panels: [['wall_B', wallH]] },
-    { id: 'col_wall_C_left',  label: 'B→C · 90° Cheek',          panels: [['wall_C_left', wallH]] },
-    { id: 'col_wall_C',       label: 'Wall C · 41.5° OH',        panels: [['wall_C', wallH]] },
-    { id: 'col_wall_D_left',  label: 'D-Left · 90° Cheek',       panels: [['wall_D_left', wallH]] },
-    {
-      id: 'col_wall_D',
-      label: 'Wall D · 20° / 54° Prow',
-      panels: [
-        ['wall_D_upper', Math.round(wallH * 0.37)],
-        ['wall_D_lower', Math.round(wallH * 0.61)],
-      ],
-    },
-    { id: 'col_wall_D_right', label: 'D-Right · 90° Wing',       panels: [['wall_D_right', wallH]] },
-    { id: 'col_wall_E',       label: 'Wall E · 22° OH',          panels: [['wall_E', wallH]] },
-    { id: 'col_wall_F',       label: 'Wall F · 0° Vert',         panels: [['wall_F', wallH]] },
+    { id: 'col_wall_A',       label: 'Wall A',    panels: [['wall_A', wallH]] },
+    { id: 'col_wall_B',       label: 'Wall B',    panels: [['wall_B', wallH]] },
+    { id: 'col_wall_C_left',  label: 'B–C Cheek', panels: [['wall_C_left', wallH]] },
+    { id: 'col_wall_C',       label: 'Wall C',    panels: [['wall_C', wallH]] },
+    { id: 'col_wall_D_left',  label: 'D Left',    panels: [['wall_D_left', wallH]] },
+    { id: 'col_wall_D',       label: 'Wall D',    panels: [['wall_D_upper', Math.round(wallH * 0.37)], ['wall_D_lower', Math.round(wallH * 0.61)]] },
+    { id: 'col_wall_D_right', label: 'D Right',   panels: [['wall_D_right', wallH]] },
+    { id: 'col_wall_E',       label: 'Wall E',    panels: [['wall_E', wallH]] },
+    { id: 'col_wall_F',       label: 'Wall F',    panels: [['wall_F', wallH]] },
   ];
 
   for (const col of columns) {
@@ -989,34 +1216,25 @@ function renderFlatStrip() {
     }
     host.appendChild(colEl);
   }
-  host.scrollLeft = prevScrollX;
-  host.scrollTop = prevScrollY;
+  host.scrollLeft = prevX;
+  host.scrollTop = prevY;
 }
 
 function initFlatPinchZoom() {
   const host = document.getElementById('flat-host');
-  let pinchStartDist = 0;
-  let pinchStartZoom = 1.0;
-
+  let startDist = 0, startZoom = 1;
   host.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) {
-      pinchStartDist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      pinchStartZoom = state.flatZoom;
+      startDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      startZoom = state.flatZoom;
     }
   }, { passive: true });
-
   host.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 2 && pinchStartDist > 10) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      const nextZoom = Math.max(0.65, Math.min(2.6, pinchStartZoom * (dist / pinchStartDist)));
-      if (Math.abs(nextZoom - state.flatZoom) > 0.06) {
-        state.flatZoom = nextZoom;
+    if (e.touches.length === 2 && startDist > 10) {
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      const next = Math.max(0.65, Math.min(2.6, startZoom * (d / startDist)));
+      if (Math.abs(next - state.flatZoom) > 0.06) {
+        state.flatZoom = next;
         renderFlatStrip();
       }
     }
@@ -1024,8 +1242,10 @@ function initFlatPinchZoom() {
 }
 
 // ============================================================================
-// MINIMAP & WALL JUMP STRIP
+// WALL JUMP STRIP & MINIMAP
 // ============================================================================
+const wallJumpBtns = {};
+const miniEls = {};
 const MINI_SEGS = [
   { key: 'wall_A',       label: 'A',  pts: [[22, 98], [22, 48]],   color: '#6ea8c9', lblPos: [11, 74] },
   { key: 'wall_B',       label: 'B',  pts: [[22, 48], [74, 48]],   color: '#c4835a', lblPos: [48, 36] },
@@ -1037,8 +1257,32 @@ const MINI_SEGS = [
   { key: 'wall_E',       label: 'E',  pts: [[184, 38], [238, 38]], color: '#9c78b8', lblPos: [211, 28] },
   { key: 'wall_F',       label: 'F',  pts: [[238, 38], [238, 98]], color: '#58b38c', lblPos: [249, 70] },
 ];
-const miniEls = {};
-const wallJumpBtns = {};
+
+function buildWallJumpBar() {
+  const bar = document.getElementById('wall-jump-bar');
+  bar.innerHTML = '';
+  const keys = [
+    ['overview', 'All'], ['wall_A', 'A'], ['wall_B', 'B'], ['wall_C_left', 'B–C'],
+    ['wall_C', 'C'], ['wall_D_left', 'D-L'], ['wall_D', 'D'], ['wall_D_right', 'D-R'],
+    ['wall_E', 'E'], ['wall_F', 'F'],
+  ];
+  for (const [k, lbl] of keys) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wall-chip';
+    btn.textContent = lbl;
+    btn.setAttribute('aria-pressed', String(state.focusedKey === k));
+    btn.addEventListener('click', () => flyCameraTo(k));
+    bar.appendChild(btn);
+    wallJumpBtns[k] = btn;
+  }
+}
+
+function updateWallJumpHighlight() {
+  for (const [k, btn] of Object.entries(wallJumpBtns)) {
+    btn.setAttribute('aria-pressed', String(state.focusedKey === k));
+  }
+}
 
 function buildMinimap() {
   const svg = document.getElementById('gym-minimap');
@@ -1065,49 +1309,26 @@ function buildMinimap() {
     g.setAttribute('class', 'mini-wall');
     g.setAttribute('tabindex', '0');
     g.setAttribute('role', 'button');
-    g.setAttribute('aria-label', `Focus ${CAM_PRESETS[s.key]?.label || s.label}`);
-
+    g.setAttribute('aria-label', `Focus ${WALL_LABELS[s.key] || s.label}`);
     const ptsStr = s.pts.map((p) => p.join(',')).join(' ');
     const hit = document.createElementNS(ns, 'polyline');
-    hit.setAttribute('points', ptsStr);
-    hit.setAttribute('fill', 'none');
-    hit.setAttribute('stroke', 'transparent');
-    hit.setAttribute('stroke-width', '20');
+    hit.setAttribute('points', ptsStr); hit.setAttribute('fill', 'none');
+    hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', '20');
     g.appendChild(hit);
-
     const line = document.createElementNS(ns, 'polyline');
-    line.setAttribute('points', ptsStr);
-    line.setAttribute('fill', 'none');
-    line.setAttribute('stroke', s.color);
-    line.setAttribute('stroke-width', '5');
-    line.setAttribute('stroke-linecap', 'round');
-    line.setAttribute('stroke-linejoin', 'round');
+    line.setAttribute('points', ptsStr); line.setAttribute('fill', 'none');
+    line.setAttribute('stroke', s.color); line.setAttribute('stroke-width', '5');
+    line.setAttribute('stroke-linecap', 'round'); line.setAttribute('stroke-linejoin', 'round');
     g.appendChild(line);
-
     const txt = document.createElementNS(ns, 'text');
-    txt.setAttribute('x', s.lblPos[0]);
-    txt.setAttribute('y', s.lblPos[1]);
-    txt.setAttribute('text-anchor', 'middle');
-    txt.setAttribute('font-size', '10');
-    txt.setAttribute('font-weight', '800');
-    txt.setAttribute('fill', '#eef4fc');
+    txt.setAttribute('x', s.lblPos[0]); txt.setAttribute('y', s.lblPos[1]);
+    txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('font-size', '10');
+    txt.setAttribute('font-weight', '800'); txt.setAttribute('fill', '#eef4fc');
     txt.textContent = s.label;
     g.appendChild(txt);
-
-    const go = () => {
-      flyCameraTo(s.key);
-      if (!isDesktopLayout() && state.minimapVisibleMobile) {
-        state.minimapVisibleMobile = false;
-        syncMinimapVisibility();
-      }
-    };
+    const go = () => flyCameraTo(s.key);
     g.addEventListener('click', go);
-    g.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') go();
-      if (e.key === ' ') e.preventDefault();
-    });
-    g.addEventListener('keyup', (e) => { if (e.key === ' ') go(); });
-
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     svg.appendChild(g);
     miniEls[s.key] = { g, line, baseColor: s.color };
   }
@@ -1132,131 +1353,13 @@ function updateMinimapHighlight() {
 
 function syncMinimapVisibility() {
   const card = document.getElementById('minimap-card');
-  const btn = document.getElementById('toggle-map-btn');
-  const show = state.viewMode === '3d' && (isDesktopLayout() || state.minimapVisibleMobile);
-  card.hidden = !show;
-  if (btn) btn.setAttribute('aria-pressed', String(state.minimapVisibleMobile));
-}
-
-function buildWallJumpBar() {
-  const bar = document.getElementById('wall-jump-bar');
-  bar.innerHTML = '';
-  const keys = [
-    ['overview', 'All'],
-    ['profile_af', 'Profile A→F'],
-    ['wall_A', 'A'],
-    ['wall_B', 'B · 30°'],
-    ['wall_C_left', 'B→C'],
-    ['wall_C', 'C · 41.5°'],
-    ['wall_D_left', 'D-Left'],
-    ['wall_D', 'D · 54°/20°'],
-    ['wall_D_right', 'D-Right'],
-    ['wall_E', 'E · 22°'],
-    ['wall_F', 'F'],
-  ];
-  for (const [k, lbl] of keys) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'wall-chip';
-    btn.textContent = lbl;
-    btn.setAttribute('aria-pressed', String(state.focusedKey === k));
-    btn.addEventListener('click', () => flyCameraTo(k));
-    bar.appendChild(btn);
-    wallJumpBtns[k] = btn;
-  }
-}
-
-function updateWallJumpHighlight() {
-  for (const [k, btn] of Object.entries(wallJumpBtns)) {
-    btn.setAttribute('aria-pressed', String(state.focusedKey === k));
-  }
-}
-
-function buildBrushes() {
-  const bar = document.getElementById('brush-dock');
-  bar.innerHTML = '';
-  for (const r of ROLES) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'brush-btn';
-    btn.style.setProperty('--role-col', r.color);
-    btn.setAttribute('aria-pressed', String(state.brush === r.id));
-    btn.innerHTML = `<span class="role-dot" style="background:${r.color}" aria-hidden="true"></span><span>${r.label}</span>`;
-    btn.addEventListener('click', () => {
-      state.brush = r.id;
-      haptic(8);
-      buildBrushes();
-    });
-    bar.appendChild(btn);
-  }
+  const cb = document.getElementById('toggle-minimap');
+  if (cb) cb.checked = state.showMinimap;
+  card.hidden = !(state.viewMode === '3d' && state.showMinimap && isDesktopLayout());
 }
 
 // ============================================================================
-// SETTING MODE & CAMERA LOCK
-// ============================================================================
-function setSettingMode(enabled) {
-  state.settingMode = enabled;
-  if (!enabled && state.lockCamera) {
-    state.lockCamera = false;
-    if (controls) controls.enabled = true;
-  }
-  const modeBtn = document.getElementById('mode-toggle-btn');
-  const modeLbl = document.getElementById('mode-toggle-label');
-  const brushDock = document.getElementById('brush-dock');
-  const lockBtn = document.getElementById('lock-cam-btn');
-  const undoBtn = document.getElementById('undo-btn');
-  const saveBtn = document.getElementById('dock-save-btn');
-
-  modeBtn.setAttribute('aria-pressed', String(enabled));
-  modeBtn.classList.toggle('is-setting', enabled);
-  modeLbl.textContent = enabled ? 'Done' : 'Set Route';
-  brushDock.hidden = !enabled;
-  lockBtn.hidden = !enabled || state.viewMode !== '3d';
-  lockBtn.setAttribute('aria-pressed', String(state.lockCamera));
-  undoBtn.hidden = !enabled;
-  saveBtn.hidden = !enabled;
-  syncUndoBtn();
-
-  if (enabled) {
-    showToast('Tap any hold to paint · Drag to orbit');
-    announce('Route setting mode enabled');
-  } else {
-    announce('Browse mode enabled');
-  }
-}
-
-function toggleCameraLock() {
-  state.lockCamera = !state.lockCamera;
-  if (controls) controls.enabled = !state.lockCamera;
-  const btn = document.getElementById('lock-cam-btn');
-  btn.setAttribute('aria-pressed', String(state.lockCamera));
-  document.getElementById('lock-cam-label').textContent = state.lockCamera ? 'Cam Locked' : 'Lock Cam';
-  haptic(10);
-  showToast(state.lockCamera ? 'Camera locked for precision tapping' : 'Camera unlocked');
-}
-
-function setViewMode(mode) {
-  state.viewMode = mode;
-  const isFlat = mode === 'flat';
-  document.getElementById('view-3d-btn').setAttribute('aria-pressed', String(!isFlat));
-  document.getElementById('view-flat-btn').setAttribute('aria-pressed', String(isFlat));
-  document.getElementById('gl-host').hidden = isFlat;
-  document.getElementById('flat-host').hidden = !isFlat;
-  document.getElementById('flat-zoom-bar').hidden = !isFlat;
-  document.getElementById('lock-cam-btn').hidden = !state.settingMode || isFlat;
-  document.getElementById('reset-cam-btn').hidden = isFlat;
-  syncMinimapVisibility();
-
-  if (isFlat) {
-    renderFlatStrip();
-    if (state.focusedKey !== 'overview' && state.focusedKey !== 'profile_af') {
-      scrollToFlatWall(state.focusedKey);
-    }
-  }
-}
-
-// ============================================================================
-// SERVERLESS URL HASH ROUTE ENCODING / DECODING (#r=...)
+// SERVERLESS URL HASH ROUTE SHARING + QR CODE MODAL
 // ============================================================================
 function encodeRouteToUrl(routeObj) {
   const holdsArr = [];
@@ -1264,16 +1367,20 @@ function encodeRouteToUrl(routeObj) {
     const m = hid.match(/^(.*)_(\d+)$/);
     if (!m) continue;
     const pc = PANEL_CODES[m[1]];
-    const rc = ROLE_CODES[role];
+    const rc = (HOLD_ROLES[role] || HOLD_ROLES.hold).code;
     if (pc && rc) holdsArr.push(`${pc}.${parseInt(m[2], 10)}.${rc}`);
   }
   const payload = {
-    n: (routeObj.name || 'Shared Boulder').slice(0, 48),
-    g: routeObj.grade || 'V4',
-    d: (routeObj.notes || '').slice(0, 140),
+    n: (routeObj.name || 'Boulder').slice(0, 36),
+    gi: Number(routeObj.gradeIndex ?? 2),
     f: routeObj.focus || 'wall_D',
     h: holdsArr,
   };
+  if (routeObj.category === 'gym') payload.c = 'g';
+  if (routeObj.tapeColor) payload.tc = routeObj.tapeColor;
+  if (routeObj.tapeLabel) payload.tl = routeObj.tapeLabel;
+  if (routeObj.notes) payload.d = routeObj.notes.slice(0, 64);
+  if (routeObj.setterName && routeObj.setterName !== 'Guest') payload.s = routeObj.setterName.slice(0, 20);
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
@@ -1292,37 +1399,76 @@ function decodeRouteFromHash() {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    const p = JSON.parse(new TextDecoder().decode(bytes));
     const holds = {};
-    for (const item of parsed.h || []) {
+    for (const item of p.h || []) {
       const [pc, idxStr, rc] = String(item).split('.');
       const pid = CODE_TO_PANEL[pc];
-      const role = CODE_TO_ROLE[rc];
+      const role = CODE_TO_ROLE[rc] || 'hold';
       const num = parseInt(idxStr, 10);
-      if (pid && role && Number.isFinite(num)) {
+      if (pid && Number.isFinite(num)) {
         holds[`${pid}_${String(num).padStart(3, '0')}`] = role;
       }
     }
-    if (Object.keys(holds).length === 0) return null;
+    if (!Object.keys(holds).length) return null;
+    const gInfo = getGradeInfo(Number(p.gi ?? 2));
     return {
       id: 'shared_' + Date.now(),
-      name: String(parsed.n || 'Shared Boulder'),
-      grade: String(parsed.g || 'V4'),
-      notes: String(parsed.d || ''),
-      focus: CAM_PRESETS[parsed.f] ? parsed.f : 'wall_D',
+      name: String(p.n || 'Shared Boulder'),
+      gradeIndex: gInfo.idx,
+      grade: gInfo.short,
+      category: p.c === 'g' ? 'gym' : 'custom',
+      tapeColor: String(p.tc || ''),
+      tapeLabel: String(p.tl || ''),
+      notes: String(p.d || ''),
+      focus: CAM_PRESETS[p.f] ? p.f : 'wall_D',
+      setterName: String(p.s || 'Friend'),
+      setterUid: null,
       holds,
-      sends: 0,
-      isShared: true,
+      topCount: 0,
+      zoneCount: 0,
+      firstAscents: [],
+      source: 'local',
     };
   } catch (_) {
     return null;
   }
 }
 
+function getGymRootUrl() {
+  const u = new URL(window.location.href);
+  u.hash = '';
+  u.search = '';
+  return u.toString();
+}
+
+function openQrModal(mode = 'route') {
+  state.qrMode = mode;
+  renderQrModal();
+  document.getElementById('qr-modal').showModal();
+}
+
+function renderQrModal() {
+  const isGym = state.qrMode === 'gym';
+  document.getElementById('qr-mode-route').setAttribute('aria-pressed', String(!isGym));
+  document.getElementById('qr-mode-gym').setAttribute('aria-pressed', String(isGym));
+
+  const active = getActiveRoute();
+  const url = isGym || !active ? getGymRootUrl() : encodeRouteToUrl(active);
+  document.getElementById('share-url-input').value = url;
+  document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, { size: 204 });
+  document.getElementById('qr-caption').textContent = isGym
+    ? 'Print or display at the gym entrance — climbers scan to open Custom & Gym Tape routes.'
+    : `Scan to open "${active?.name || 'Boulder'}" (${getGradeInfo(active?.gradeIndex ?? 2).short}) directly on any phone.`;
+
+  const nativeBtn = document.getElementById('native-share-btn');
+  nativeBtn.hidden = typeof navigator.share !== 'function';
+}
+
 // ============================================================================
-// ROUTES LIBRARY, FILTERING & DEMO SEEDS
+// ROUTES DATA: CUSTOM (KYU->DAN) + GYM TAPE SETS + TOP/ZONE/FA TRACKING
 // ============================================================================
-function pickNearestHold(pid, tx, ty, minArea = 0.001, maxArea = 0.04) {
+function pickNearestHold(pid, tx, ty, minArea = 0.0008, maxArea = 0.05) {
   const holds = (state.data.panels[pid]?.holds || []).filter((h) => h.area_norm >= minArea && h.area_norm <= maxArea);
   let best = null, bestD = 999;
   for (const h of holds) {
@@ -1332,270 +1478,551 @@ function pickNearestHold(pid, tx, ty, minArea = 0.001, maxArea = 0.04) {
   return best;
 }
 
-function seedDemoRoutes() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        state.routes = parsed;
-        return;
-      }
-    }
-  } catch (_) {}
-
-  const r1 = {};
-  for (const [p, x, y, role, mn, mx] of [
-    ['wall_D_lower', 0.35, 0.88, 'foot', 0.0002, 0.004],
-    ['wall_D_lower', 0.45, 0.72, 'start', 0.001, 0.03],
-    ['wall_D_lower', 0.52, 0.48, 'hand', 0.0015, 0.04],
-    ['wall_D_lower', 0.66, 0.24, 'zone', 0.002, 0.06],
-    ['wall_D_upper', 0.65, 0.78, 'hand', 0.0015, 0.04],
-    ['wall_D_upper', 0.76, 0.50, 'top', 0.0015, 0.04],
-  ]) {
+function buildHoldsMap(specs) {
+  const out = {};
+  for (const [p, x, y, role, mn = 0.0008, mx = 0.05] of specs) {
     const h = pickNearestHold(p, x, y, mn, mx);
-    if (h) r1[h.id] = role;
+    if (h) out[h.id] = role;
   }
+  return out;
+}
 
-  const r2 = {};
-  for (const [p, x, y, role, mn, mx] of [
-    ['wall_B', 0.66, 0.74, 'start', 0.0015, 0.04],
-    ['wall_B', 0.78, 0.56, 'hand', 0.0015, 0.04],
-    ['wall_C_left', 0.55, 0.42, 'zone', 0.0005, 0.08],
-    ['wall_C', 0.16, 0.46, 'hand', 0.0015, 0.04],
-    ['wall_C', 0.28, 0.30, 'hand', 0.0015, 0.04],
-    ['wall_C', 0.42, 0.16, 'top', 0.0015, 0.05],
-  ]) {
-    const h = pickNearestHold(p, x, y, mn, mx);
-    if (h) r2[h.id] = role;
-  }
+function buildSeedRoutes() {
+  return [
+    // --- CUSTOM TAB (Default! Sorted cleanly by Kyu -> Shodan -> Dan) ---
+    {
+      id: 'seed_c_7q',
+      name: 'Wall A Slab Warmup',
+      gradeIndex: 1, grade: '7級', category: 'custom',
+      focus: 'wall_A', setterName: 'Home Gym', setterUid: null,
+      notes: 'Clean jug ladder up vertical Wall A. Great warm-up — all marked holds are hand & foot OK.',
+      holds: buildHoldsMap([
+        ['wall_A', 0.30, 0.78, 'start'], ['wall_A', 0.36, 0.62, 'hold'],
+        ['wall_A', 0.44, 0.48, 'hold'], ['wall_A', 0.42, 0.32, 'hold'],
+        ['wall_A', 0.48, 0.18, 'top'],
+      ]),
+      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
+    },
+    {
+      id: 'seed_c_4q',
+      name: 'E → F Corner Flow',
+      gradeIndex: 4, grade: '4級', category: 'custom',
+      focus: 'wall_E', setterName: 'Home Gym', setterUid: null,
+      notes: 'Split start on Wall E, stem across the dihedral into vertical Wall F.',
+      holds: buildHoldsMap([
+        ['wall_E', 0.56, 0.74, 'start_l'], ['wall_E', 0.72, 0.72, 'start_r'],
+        ['wall_E', 0.72, 0.54, 'hold'], ['wall_E', 0.82, 0.36, 'zone'],
+        ['wall_F', 0.26, 0.54, 'hold'], ['wall_F', 0.40, 0.36, 'top'],
+      ]),
+      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
+    },
+    {
+      id: 'seed_c_2q',
+      name: 'B → C Overhang Step',
+      gradeIndex: 6, grade: '2級', category: 'custom',
+      focus: 'wall_C_left', setterName: 'Home Gym', setterUid: null,
+      notes: 'Climb out of Wall B, grab the green jug on the B–C cheek, and pull onto steeper Wall C.',
+      holds: buildHoldsMap([
+        ['wall_B', 0.66, 0.74, 'start'], ['wall_B', 0.78, 0.56, 'hold'],
+        ['wall_C_left', 0.55, 0.42, 'zone', 0.0005, 0.08],
+        ['wall_C', 0.16, 0.46, 'hold'], ['wall_C', 0.28, 0.30, 'hold'],
+        ['wall_C', 0.42, 0.16, 'top'],
+      ]),
+      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
+    },
+    {
+      id: 'seed_c_1q',
+      name: 'D-Prow Lip Break',
+      gradeIndex: 7, grade: '1級', category: 'custom',
+      focus: 'wall_D', setterName: 'Home Gym', setterUid: null,
+      notes: 'Steep prow pull over the lip onto the overhanging headwall D. High heel hook helps!',
+      holds: buildHoldsMap([
+        ['wall_D_lower', 0.35, 0.88, 'foot', 0.0002, 0.004],
+        ['wall_D_lower', 0.45, 0.72, 'start'], ['wall_D_lower', 0.52, 0.48, 'hold'],
+        ['wall_D_lower', 0.66, 0.24, 'zone', 0.002, 0.06],
+        ['wall_D_upper', 0.65, 0.78, 'hold'], ['wall_D_upper', 0.76, 0.50, 'top'],
+      ]),
+      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
+    },
+    {
+      id: 'seed_c_shodan',
+      name: 'Prow Roof Direct',
+      gradeIndex: 8, grade: '初段', category: 'custom',
+      focus: 'wall_D', setterName: 'Home Gym', setterUid: null,
+      notes: 'Compression start low on the prow straight through the center pinches to the high top.',
+      holds: buildHoldsMap([
+        ['wall_D_lower', 0.28, 0.76, 'start_l'], ['wall_D_lower', 0.58, 0.74, 'start_r'],
+        ['wall_D_lower', 0.38, 0.52, 'hold'], ['wall_D_lower', 0.44, 0.26, 'zone'],
+        ['wall_D_upper', 0.40, 0.64, 'hold'], ['wall_D_upper', 0.48, 0.28, 'top'],
+      ]),
+      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
+    },
 
-  const r3 = {};
-  for (const [p, x, y, role, mn, mx] of [
-    ['wall_E', 0.62, 0.72, 'start', 0.002, 0.05],
-    ['wall_E', 0.72, 0.54, 'hand', 0.002, 0.05],
-    ['wall_E', 0.82, 0.36, 'zone', 0.0015, 0.04],
-    ['wall_F', 0.26, 0.54, 'hand', 0.0015, 0.04],
-    ['wall_F', 0.40, 0.38, 'top', 0.0015, 0.04],
-  ]) {
-    const h = pickNearestHold(p, x, y, mn, mx);
-    if (h) r3[h.id] = role;
-  }
-
-  state.routes = [
-    { id: 'demo_d_prow', name: 'D-Prow Lip Break', grade: 'V6', focus: 'wall_D', notes: '54° overhang pulling over the lip onto the 20° overhanging headwall D.', holds: r1, sends: 0 },
-    { id: 'demo_bc_step', name: 'B → C Overhang Step', grade: 'V5', focus: 'wall_C_left', notes: 'Bridges from 30° Wall B across the 90° B→C cheek onto 41.5° Wall C.', holds: r2, sends: 0 },
-    { id: 'demo_ef_corner', name: 'E → F Dihedral Link', grade: 'V3', focus: 'wall_E', notes: 'Crosses from 22° Wall E into vertical Wall F.', holds: r3, sends: 0 },
+    // --- GYM TAPE TAB (Physical taped sets currently marked on the wall!) ---
+    {
+      id: 'seed_g_6q',
+      name: 'Green #6 · D-Left Circuit',
+      gradeIndex: 2, grade: '6級', category: 'gym',
+      tapeColor: '#22c55e', tapeLabel: 'Green #6',
+      focus: 'wall_D_left', setterName: 'Wall Tape', setterUid: null,
+      notes: 'Marked with green "6 / 6G" tape on the D-Left cheek. Hands & feet follow green tape.',
+      holds: buildHoldsMap([
+        ['wall_D_left', 0.56, 0.66, 'start', 0.0003, 0.03],
+        ['wall_D_left', 0.74, 0.50, 'hold', 0.0003, 0.03],
+        ['wall_D_left', 0.86, 0.34, 'hold', 0.0003, 0.03],
+        ['wall_D_left', 0.78, 0.22, 'top', 0.0003, 0.03],
+      ]),
+      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
+    },
+    {
+      id: 'seed_g_5q',
+      name: 'Blue #5 · Wall F Volumes',
+      gradeIndex: 3, grade: '5級', category: 'gym',
+      tapeColor: '#3b82f6', tapeLabel: 'Blue #5',
+      focus: 'wall_F', setterName: 'Wall Tape', setterUid: null,
+      notes: 'Marked with "5S" blue/green tape on Wall F lower volumes up to the purple sphere.',
+      holds: buildHoldsMap([
+        ['wall_F', 0.22, 0.76, 'start'], ['wall_F', 0.36, 0.64, 'hold'],
+        ['wall_F', 0.30, 0.42, 'hold'], ['wall_F', 0.44, 0.24, 'top'],
+      ]),
+      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
+    },
+    {
+      id: 'seed_g_3q',
+      name: 'Red #3 · D-Right Cube',
+      gradeIndex: 5, grade: '3級', category: 'gym',
+      tapeColor: '#ef4444', tapeLabel: 'Red #3',
+      focus: 'wall_D_right', setterName: 'Wall Tape', setterUid: null,
+      notes: 'Marked with red "3 / 3G" tape climbing across the blue spike & D-Right wing.',
+      holds: buildHoldsMap([
+        ['wall_D_right', 0.72, 0.68, 'start', 0.0003, 0.04],
+        ['wall_D_right', 0.68, 0.46, 'hold', 0.0003, 0.04],
+        ['wall_D_right', 0.48, 0.34, 'hold', 0.0003, 0.04],
+        ['wall_D_right', 0.46, 0.22, 'top', 0.0003, 0.04],
+      ]),
+      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
+    },
   ];
 }
 
-function saveRoutes() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.routes)); } catch (_) {}
+function loadInitialRoutes() {
+  const seeds = buildSeedRoutes();
+  let savedLocal = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(ROUTES_KEY) || 'null');
+    if (Array.isArray(raw)) savedLocal = raw;
+  } catch (_) {}
+
+  const byId = new Map();
+  for (const r of seeds) byId.set(r.id, r);
+  for (const r of savedLocal) byId.set(r.id, r);
+  state.routes = sortRoutes([...byId.values()]);
+}
+
+function mergeCloudRoutes(cloudList) {
+  const byId = new Map();
+  for (const r of state.routes) {
+    if (r.source !== 'cloud') byId.set(r.id, r);
+  }
+  for (const cr of cloudList) byId.set(cr.id, cr);
+  state.routes = sortRoutes([...byId.values()]);
+  renderRouteLists();
+  renderActiveClimbHeader();
+}
+
+function sortRoutes(list) {
+  return [...list].sort((a, b) => (a.gradeIndex - b.gradeIndex) || String(a.name).localeCompare(String(b.name)));
 }
 
 function getActiveRoute() {
   return state.routes.find((r) => r.id === state.activeRouteId) || null;
 }
 
-function parseGradeNum(g) {
-  const m = String(g || '').match(/\d+/);
-  return m ? parseInt(m[0], 10) : 0;
+function getAscentStatus(routeId) {
+  return state.ascents[routeId]?.status || 'none';
 }
 
-function renderActiveRouteSummary() {
-  const active = getActiveRoute();
-  const selCnt = Object.keys(state.selected).length;
-  const panelsTouched = new Set(Object.keys(state.selected).map((id) => id.replace(/_\d+$/, ''))).size;
-  const title = active ? active.name : (selCnt > 0 ? 'Unsaved Boulder' : 'Tap Holds to Set');
-  const grade = active ? active.grade : (document.getElementById('route-grade')?.value || 'V4');
-  const notes = active?.notes || (selCnt > 0 ? 'Tap Save to keep this problem or Share Link to text it to a friend.' : 'Switch to Set Route to paint holds across any wall.');
+async function toggleAscent(kind) {
+  const route = getActiveRoute();
+  if (!route) return;
 
-  document.getElementById('top-route-name').textContent = title;
-  document.getElementById('top-route-grade').textContent = grade;
-  document.getElementById('active-route-title').textContent = title;
-  document.getElementById('active-route-grade').textContent = grade;
-  document.getElementById('active-route-notes').textContent = notes;
-  document.getElementById('stat-route-holds').textContent = String(selCnt);
-  document.getElementById('stat-route-panels').textContent = String(panelsTouched);
-  document.getElementById('stat-route-sends').textContent = String(active?.sends || 0);
+  const prev = getAscentStatus(route.id);
+  let next = prev;
+  if (kind === 'zone') {
+    next = prev === 'zone' ? 'none' : (prev === 'top' ? 'zone' : 'zone');
+  } else if (kind === 'top') {
+    next = prev === 'top' ? 'none' : 'top';
+  }
+
+  haptic(next === 'top' ? 22 : 14);
+  state.ascents[route.id] = {
+    status: next,
+    zonedAt: next === 'zone' || next === 'top' ? (state.ascents[route.id]?.zonedAt || Date.now()) : null,
+    toppedAt: next === 'top' ? Date.now() : null,
+  };
+  saveLocalAscents();
+
+  // Local optimistic counts + First Ascent (top-3) credit even in Guest mode!
+  const me = getCurrentIdentity();
+  const fas = Array.isArray(route.firstAscents) ? [...route.firstAscents] : [];
+  let claimedRank = 0;
+
+  if (prev !== 'top' && next === 'top') {
+    route.topCount = (route.topCount || 0) + 1;
+    if (fas.length < 3 && !fas.some((e) => e.uid === me.uid && e.name === me.name)) {
+      fas.push({ uid: me.uid, name: me.name, photo: me.photo, at: Date.now() });
+      route.firstAscents = fas;
+      claimedRank = fas.length;
+    }
+  } else if (prev === 'top' && next !== 'top') {
+    route.topCount = Math.max(0, (route.topCount || 0) - 1);
+  }
+
+  if (prev === 'none' && (next === 'zone' || next === 'top')) {
+    route.zoneCount = (route.zoneCount || 0) + 1;
+  } else if (prev !== 'none' && next === 'none') {
+    route.zoneCount = Math.max(0, (route.zoneCount || 0) - 1);
+  }
+
+  saveLocalRoutes();
+  renderActiveClimbHeader();
+  renderRouteLists();
+  renderAccountModalStats();
+
+  if (next === 'top') {
+    const badge = claimedRank === 1 ? ' · 🏆 First Ascent!' : claimedRank > 1 ? ` · #${claimedRank} Top!` : '';
+    showToast(`Topped ${route.name}${badge}`, 2400);
+  } else if (next === 'zone') {
+    showToast(`Zoned ${route.name}`, 1500);
+  } else {
+    showToast('Cleared ascent mark', 1200);
+  }
+
+  // Sync seamlessly to Firestore if signed into Google
+  if (state.cloudUser && isCloudReady()) {
+    const res = await syncAscentToCloud(route, prev, next);
+    if (res) {
+      route.topCount = res.topCount;
+      route.zoneCount = res.zoneCount;
+      route.firstAscents = res.firstAscents;
+      renderActiveClimbHeader();
+      renderRouteLists();
+    }
+  }
 }
 
-function renderRoutesList() {
-  const ul = document.getElementById('route-list');
+function selectRoute(route, { collapseSheetOnMobile = true, fly = true } = {}) {
+  state.activeRouteId = route.id;
+  state.selected = { ...(route.holds || {}) };
+  redrawAllPanels();
+  renderActiveClimbHeader();
+  renderRouteLists();
+  if (fly && route.focus) flyCameraTo(route.focus);
+  if (collapseSheetOnMobile && !isDesktopLayout()) {
+    setSheetDetent('peek');
+  }
+}
+
+// ============================================================================
+// UI RENDERING: ACTIVE CLIMB BAR, KYU/DAN TABS, ROUTE LISTS & ACCOUNT
+// ============================================================================
+function renderActiveClimbHeader() {
+  const r = getActiveRoute();
+  const badge = document.getElementById('active-grade-badge');
+  const nameEl = document.getElementById('active-route-name');
+  const subEl = document.getElementById('active-route-sub');
+  const notesEl = document.getElementById('active-route-notes');
+  const faEl = document.getElementById('active-fa-chips');
+  const zoneBtn = document.getElementById('btn-log-zone');
+  const topBtn = document.getElementById('btn-log-top');
+  const editBtn = document.getElementById('detail-edit-btn');
+
+  if (!r) {
+    badge.className = 'grade-badge grade-6q';
+    badge.textContent = '—';
+    nameEl.textContent = 'Pick a boulder';
+    subEl.textContent = 'Choose from Custom or Gym Tape below';
+    notesEl.textContent = 'Tap any route in the list to light up its holds in 3D.';
+    faEl.innerHTML = '';
+    zoneBtn.setAttribute('aria-pressed', 'false');
+    topBtn.setAttribute('aria-pressed', 'false');
+    editBtn.hidden = true;
+    return;
+  }
+
+  const g = getGradeInfo(r.gradeIndex);
+  badge.className = `grade-badge ${g.cls}`;
+  badge.textContent = g.short;
+  nameEl.textContent = r.name;
+
+  const wallTxt = WALL_LABELS[r.focus] || 'Gym';
+  const tapeHtml = r.category === 'gym' && r.tapeLabel
+    ? `<span class="tape-swatch"><span class="tape-dot" style="background:${escapeHtml(r.tapeColor || '#22c55e')}"></span>${escapeHtml(r.tapeLabel)}</span>`
+    : '';
+  subEl.innerHTML = `${tapeHtml}<span>${escapeHtml(wallTxt)}</span> · <span>by ${escapeHtml(r.setterName || 'Guest')}</span>`;
+
+  notesEl.textContent = r.notes || 'All marked holds are hand & foot OK unless tagged otherwise.';
+
+  // First Ascent (FA) podium chips
+  const fas = Array.isArray(r.firstAscents) ? r.firstAscents : [];
+  if (fas.length > 0) {
+    const medals = ['FA', '#2', '#3'];
+    faEl.innerHTML = fas.slice(0, 3).map((f, i) =>
+      `<span class="fa-chip" title="First ascent credit"><span>${medals[i]}</span><span>${escapeHtml(f.name)}</span></span>`
+    ).join('');
+  } else {
+    faEl.innerHTML = `<span class="active-climb-sub">First Ascent open — be first to top!</span>`;
+  }
+
+  const st = getAscentStatus(r.id);
+  const isZoned = st === 'zone' || st === 'top';
+  const isTopped = st === 'top';
+  zoneBtn.setAttribute('aria-pressed', String(isZoned));
+  topBtn.setAttribute('aria-pressed', String(isTopped));
+  document.getElementById('btn-zone-label').textContent = isZoned ? 'Zoned' : 'Zone';
+  document.getElementById('btn-top-label').textContent = isTopped ? 'Topped' : 'Top';
+
+  // Owner or local route can be edited
+  const me = getCurrentIdentity();
+  const canEdit = r.source !== 'cloud' || (r.setterUid && r.setterUid === me.uid);
+  editBtn.hidden = !canEdit;
+}
+
+function buildFilterChips(containerId) {
+  const el = document.getElementById(containerId);
+  const filters = [
+    { id: 'all',  label: 'All' },
+    { id: 'beg',  label: '8–6級' },
+    { id: 'mid',  label: '5–3級' },
+    { id: 'adv',  label: '2–1級' },
+    { id: 'dan',  label: '初段+' },
+    { id: 'todo', label: 'Unsent' },
+  ];
+  el.innerHTML = '';
+  for (const f of filters) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'filter-chip';
+    b.textContent = f.label;
+    b.setAttribute('aria-pressed', String(state.gradeFilter === f.id));
+    b.addEventListener('click', () => {
+      state.gradeFilter = f.id;
+      renderRouteLists();
+    });
+    el.appendChild(b);
+  }
+}
+
+function renderSingleRouteList(category, listElId, filterElId) {
+  buildFilterChips(filterElId);
+  const ul = document.getElementById(listElId);
   ul.innerHTML = '';
 
   const filtered = state.routes.filter((r) => {
-    const v = parseGradeNum(r.grade);
-    if (state.gradeFilter === 'easy') return v <= 3;
-    if (state.gradeFilter === 'mid') return v >= 4 && v <= 6;
-    if (state.gradeFilter === 'hard') return v >= 7;
+    if (r.category !== category) return false;
+    const g = getGradeInfo(r.gradeIndex);
+    if (state.gradeFilter === 'todo') return getAscentStatus(r.id) !== 'top';
+    if (state.gradeFilter !== 'all') return g.band === state.gradeFilter;
     return true;
   });
 
-  document.getElementById('route-count-lbl').textContent = `${filtered.length} route${filtered.length === 1 ? '' : 's'}`;
-
-  if (filtered.length === 0) {
-    const empty = document.createElement('li');
-    empty.className = 'brand-sub';
-    empty.style.padding = '0.5rem 0.25rem';
-    empty.textContent = 'No routes in this grade bracket yet.';
-    ul.appendChild(empty);
+  if (!filtered.length) {
+    const li = document.createElement('li');
+    li.className = 'active-climb-sub';
+    li.style.padding = '0.75rem 0.25rem';
+    li.textContent = category === 'gym'
+      ? 'No gym tape routes match this filter. Tap "+ Create" to add one.'
+      : 'No custom boulders match this filter yet.';
+    ul.appendChild(li);
     return;
   }
 
   for (const r of filtered) {
+    const g = getGradeInfo(r.gradeIndex);
+    const st = getAscentStatus(r.id);
+    const fa = r.firstAscents?.[0];
+    const wallTxt = WALL_LABELS[r.focus] || 'Gym';
+
     const li = document.createElement('li');
-    li.className = 'route-item' + (state.activeRouteId === r.id ? ' active' : '');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'route-card-btn' + (state.activeRouteId === r.id ? ' is-active' : '');
 
-    const pick = document.createElement('button');
-    pick.type = 'button';
-    pick.className = 'route-pick';
-    const cnt = Object.keys(r.holds || {}).length;
-    pick.innerHTML = `
-      <span class="route-pick-top">
-        <span class="route-pick-name">${escapeHtml(r.name)}</span>
-        <span class="grade-chip">${escapeHtml(r.grade)}</span>
+    const statusHtml = st === 'top'
+      ? `<span class="status-pill is-top"><span aria-hidden="true">✓</span>Top</span>`
+      : st === 'zone'
+        ? `<span class="status-pill is-zone"><span aria-hidden="true">◈</span>Zone</span>`
+        : `<span class="status-pill is-open">${Object.keys(r.holds || {}).length}h</span>`;
+
+    const tapeDot = r.category === 'gym' && r.tapeColor
+      ? `<span class="tape-dot" style="background:${escapeHtml(r.tapeColor)}" aria-hidden="true"></span>`
+      : '';
+    const faBit = fa ? ` · FA: ${escapeHtml(fa.name)}` : '';
+
+    btn.innerHTML = `
+      <span class="route-card-main">
+        <span class="grade-badge ${g.cls}">${escapeHtml(g.short)}</span>
+        <span class="route-card-text">
+          <span class="route-card-name">${escapeHtml(r.name)}</span>
+          <span class="route-card-sub">${tapeDot}<span>${escapeHtml(wallTxt)}</span><span>· ${escapeHtml(r.setterName || 'Guest')}${faBit}</span></span>
+        </span>
       </span>
-      <span class="route-pick-meta">${cnt} holds · ${r.sends || 0} sends</span>
+      ${statusHtml}
     `;
-    pick.addEventListener('click', () => {
-      loadRoute(r);
-      closeDrawerIfOpen();
-    });
-
-    const sendBtn = document.createElement('button');
-    sendBtn.type = 'button';
-    sendBtn.className = 'send-btn';
-    sendBtn.textContent = '+Send';
-    sendBtn.setAttribute('aria-label', `Log send for ${r.name}`);
-    sendBtn.addEventListener('click', () => {
-      r.sends = (r.sends || 0) + 1;
-      saveRoutes();
-      haptic(16);
-      renderRoutesList();
-      renderActiveRouteSummary();
-      showToast(`Logged send on ${r.name}! (${r.sends})`);
-    });
-
-    li.appendChild(pick);
-    li.appendChild(sendBtn);
+    btn.addEventListener('click', () => selectRoute(r));
+    li.appendChild(btn);
     ul.appendChild(li);
   }
 }
 
-function loadRoute(r) {
-  state.activeRouteId = r.id;
-  state.selected = { ...(r.holds || {}) };
-  state.undoStack = [];
-  syncUndoBtn();
-  document.getElementById('route-name').value = r.name;
-  document.getElementById('route-grade').value = r.grade;
-  document.getElementById('route-notes').value = r.notes || '';
-  redrawAllPanels();
-  renderRoutesList();
-  if (r.focus) flyCameraTo(r.focus);
+function renderRouteLists() {
+  renderSingleRouteList('custom', 'route-list-custom', 'filter-custom');
+  renderSingleRouteList('gym', 'route-list-gym', 'filter-gym');
 }
 
-// ============================================================================
-// NATIVE SWIPE-TO-DISMISS MOBILE DRAWER (`navigation-drawer` guide)
-// ============================================================================
-let openDrawer = () => {};
-let closeDrawerIfOpen = () => {};
+// Accessible Tabs (`tabs` guide: aria-selected, focusgroupstart, hidden="until-found", beforematch, arrow keys)
+function initCategoryTabs() {
+  const tablist = document.getElementById('category-tablist');
+  const tabs = [
+    { id: 'custom', tab: document.getElementById('tab-custom'), panel: document.getElementById('panel-custom') },
+    { id: 'gym',    tab: document.getElementById('tab-gym'),    panel: document.getElementById('panel-gym') },
+  ];
 
-function initDrawerAndResponsiveRail() {
-  const drawer = document.getElementById('mobile-drawer');
-  const openBtn = document.getElementById('drawer-open');
-  const closeBtn = document.getElementById('drawer-close');
-  const scroller = document.getElementById('drawer-scroller');
-  const sheet = document.getElementById('drawer-sheet');
-  const panelStack = document.getElementById('panel-stack');
-  const desktopSlot = document.getElementById('desktop-rail-slot');
-  const mobileSlot = document.getElementById('mobile-drawer-slot');
-  const desktopBrandRow = document.getElementById('desktop-brand-row');
-
-  const mq = window.matchMedia('(min-width: 960px)');
-  function mountPanelStack() {
-    if (mq.matches) {
-      if (drawer.open) drawer.close();
-      desktopSlot.appendChild(panelStack);
-      desktopBrandRow.hidden = false;
-    } else {
-      mobileSlot.appendChild(panelStack);
-      desktopBrandRow.hidden = true;
+  function activateTab(targetId) {
+    state.activeTab = targetId;
+    for (const item of tabs) {
+      const selected = item.id === targetId;
+      item.tab.setAttribute('aria-selected', String(selected));
+      item.tab.toggleAttribute('focusgroupstart', selected);
+      if (selected) item.panel.removeAttribute('hidden');
+      else item.panel.setAttribute('hidden', 'until-found');
     }
-    syncMinimapVisibility();
-  }
-  mountPanelStack();
-  mq.addEventListener('change', mountPanelStack);
-
-  // Fallback for backdrop fade when scroll-driven animations are not supported
-  if (!CSS.supports('animation-timeline: scroll()')) {
-    scroller.addEventListener('scroll', () => {
-      const w = sheet.offsetWidth || 1;
-      const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / w));
-      drawer.style.setProperty('--drawer-backdrop', String(ratio));
-    }, { passive: true });
   }
 
-  openDrawer = async function () {
-    if (drawer.open) return;
-    drawer.showModal();
-    if (!CSS.supports('scroll-initial-target', 'nearest')) {
-      scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'instant' });
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    }
-    scroller.scrollTo({ left: 0, behavior: 'auto' });
-  };
-
-  function closeDrawer() {
-    if (!drawer.open) return;
-    scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' });
+  for (const item of tabs) {
+    item.tab.addEventListener('click', () => activateTab(item.id));
+    item.panel.addEventListener('beforematch', () => activateTab(item.id));
   }
-  closeDrawerIfOpen = closeDrawer;
 
-  const visibleThreshold = 1 / Math.max(320, window.innerWidth);
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const entry = entries.at(-1);
-      if (!entry) return;
-      if (entry.intersectionRatio < visibleThreshold && drawer.open) {
-        drawer.close();
-        openBtn.setAttribute('aria-expanded', 'false');
-      }
-      if (entry.intersectionRatio === 1) {
-        openBtn.setAttribute('aria-expanded', 'true');
-      }
-    },
-    { root: drawer, threshold: [visibleThreshold, 1] }
-  );
-  observer.observe(sheet);
-
-  openBtn.addEventListener('click', openDrawer);
-  closeBtn.addEventListener('click', closeDrawer);
-  drawer.addEventListener('click', (e) => {
-    if (!sheet.contains(e.target)) closeDrawer();
-  });
-  drawer.addEventListener('cancel', (e) => {
-    if (e.cancelable) {
+  // Keyboard arrow fallback for browsers without native focusgroup
+  tablist.addEventListener('keydown', (e) => {
+    const idx = tabs.findIndex((t) => t.tab === document.activeElement);
+    if (idx === -1) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    if (next !== -1) {
       e.preventDefault();
-      closeDrawer();
+      tabs[next].tab.focus();
+      activateTab(tabs[next].id);
     }
   });
 }
 
 // ============================================================================
-// LIGHT-DISMISS MODALS (`light-dismiss-a-dialog`) & COPY BUTTON (`copy-button`)
+// ACCOUNT, GUEST CACHE & OPTIONAL GOOGLE CLOUD SYNC UI
+// ============================================================================
+function renderAccountUI() {
+  const user = state.cloudUser;
+  const topAvatar = document.getElementById('top-avatar');
+  const topLabel = document.getElementById('top-account-label');
+  const badge = document.getElementById('cloud-status-badge');
+  const hint = document.getElementById('account-sync-hint');
+  const guestBlock = document.getElementById('guest-name-block');
+  const signedInBlock = document.getElementById('google-signed-in-block');
+  const signInBlock = document.getElementById('google-signin-block');
+  const signInBtn = document.getElementById('google-signin-btn');
+
+  if (user) {
+    topLabel.textContent = user.displayName.split(' ')[0];
+    topAvatar.innerHTML = user.photoURL
+      ? `<img src="${escapeHtml(user.photoURL)}" alt="" referrerpolicy="no-referrer">`
+      : escapeHtml(user.displayName.charAt(0).toUpperCase());
+    badge.textContent = 'Google Cloud Synced';
+    badge.classList.add('is-live');
+    hint.textContent = 'Free Spark Tier';
+    guestBlock.hidden = true;
+    signedInBlock.hidden = false;
+    signInBlock.hidden = true;
+    document.getElementById('modal-user-name').textContent = user.displayName;
+    document.getElementById('modal-avatar').innerHTML = topAvatar.innerHTML;
+  } else {
+    const gName = state.guestProfile.name || 'Guest';
+    topLabel.textContent = gName;
+    topAvatar.textContent = gName.charAt(0).toUpperCase();
+    document.getElementById('guest-name-input').value = gName === 'Guest' ? '' : gName;
+
+    const configured = isCloudConfigured() && isCloudReady();
+    badge.textContent = configured ? 'Guest · Cloud Ready' : 'Guest Cache';
+    badge.classList.toggle('is-live', configured);
+    hint.textContent = configured ? 'Optional sign-in' : 'Saved on this device';
+    guestBlock.hidden = false;
+    signedInBlock.hidden = true;
+    signInBlock.hidden = false;
+    signInBtn.disabled = !configured;
+    signInBtn.querySelector('span').textContent = configured
+      ? 'Continue with Google (Optional)'
+      : 'Connect Firebase Below to Enable Google Sign-In';
+  }
+  renderAccountModalStats();
+}
+
+function renderAccountModalStats() {
+  let tops = 0, zones = 0, fas = 0;
+  for (const v of Object.values(state.ascents)) {
+    if (v.status === 'top') { tops++; zones++; }
+    else if (v.status === 'zone') zones++;
+  }
+  const me = getCurrentIdentity();
+  for (const r of state.routes) {
+    if ((r.firstAscents || []).some((f) => f.uid === me.uid && f.name === me.name)) fas++;
+  }
+  document.getElementById('prof-tops').textContent = String(tops);
+  document.getElementById('prof-zones').textContent = String(zones);
+  document.getElementById('prof-fas').textContent = String(fas);
+}
+
+async function handleGoogleAuthChange(user) {
+  state.cloudUser = user;
+  renderAccountUI();
+  if (isCloudReady()) {
+    try {
+      const cloudRoutes = await fetchCloudRoutes();
+      mergeCloudRoutes(cloudRoutes);
+      if (user) {
+        const cloudAscents = await fetchUserAscents(user.uid);
+        // Merge local guest ascents seamlessly with Google account ascents (never lose guest sends!)
+        for (const [rid, localVal] of Object.entries(state.ascents)) {
+          if (!cloudAscents[rid] && localVal.status !== 'none') {
+            const route = state.routes.find((r) => r.id === rid);
+            if (route) await syncAscentToCloud(route, 'none', localVal.status);
+          }
+        }
+        state.ascents = { ...state.ascents, ...cloudAscents };
+        saveLocalAscents();
+        renderActiveClimbHeader();
+        renderRouteLists();
+        renderAccountModalStats();
+        showToast(`Signed in as ${user.displayName}`, 2200);
+      }
+    } catch (err) {
+      console.warn('Cloud sync warning:', err);
+    }
+  }
+}
+
+// ============================================================================
+// MODALS, COPY BUTTON (`copy-button` guide) & LIGHT-DISMISS FALLBACK
 // ============================================================================
 function attachLightDismissFallback(dialog) {
   if ('closedBy' in HTMLDialogElement.prototype) return;
   dialog.addEventListener('click', (event) => {
     if (event.target !== dialog) return;
     const rect = dialog.getBoundingClientRect();
-    const inside =
-      rect.top <= event.clientY &&
-      event.clientY <= rect.top + rect.height &&
-      rect.left <= event.clientX &&
-      event.clientX <= rect.left + rect.width;
+    const inside = rect.top <= event.clientY && event.clientY <= rect.top + rect.height &&
+                   rect.left <= event.clientX && event.clientX <= rect.left + rect.width;
     if (!inside) dialog.close();
   });
 }
@@ -1605,18 +2032,13 @@ function initCopyButtons() {
   let lastMessage = '';
 
   function legacyCopy(text) {
-    const previousFocus = document.activeElement;
-    const field = Object.assign(document.createElement('textarea'), { value: text });
-    field.setAttribute('readonly', '');
-    field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
-    document.body.append(field);
-    field.select();
-    try {
-      return document.execCommand('copy');
-    } finally {
-      field.remove();
-      previousFocus?.focus({ preventScroll: true });
-    }
+    const prev = document.activeElement;
+    const f = Object.assign(document.createElement('textarea'), { value: text });
+    f.setAttribute('readonly', '');
+    f.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+    document.body.append(f);
+    f.select();
+    try { return document.execCommand('copy'); } finally { f.remove(); prev?.focus({ preventScroll: true }); }
   }
 
   function report(button, ok) {
@@ -1624,13 +2046,13 @@ function initCopyButtons() {
     clearTimeout(timers.get(button));
     button.removeAttribute('data-copied');
     button.removeAttribute('data-failed');
-    let message = ok ? 'Copied' : 'Copy failed';
-    if (message === lastMessage) message += '\u00A0';
-    lastMessage = message;
+    let msg = ok ? 'Copied' : 'Copy failed';
+    if (msg === lastMessage) msg += '\u00A0';
+    lastMessage = msg;
     if (tip) tip.textContent = '';
     void button.offsetWidth;
     button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
-    requestAnimationFrame(() => { if (tip) tip.textContent = message; });
+    requestAnimationFrame(() => { if (tip) tip.textContent = msg; });
     timers.set(button, setTimeout(() => {
       button.removeAttribute('data-copied');
       button.removeAttribute('data-failed');
@@ -1646,303 +2068,389 @@ function initCopyButtons() {
       haptic(14);
       report(button, true);
     } catch {
-      if (legacyCopy(text)) {
-        haptic(14);
-        report(button, true);
-      } else {
-        report(button, false);
-      }
+      report(button, legacyCopy(text));
     }
   }
 
   if ('CommandEvent' in window) {
-    document.addEventListener('command', (event) => {
-      if (event.command === '--copy') copy(event.source, event.target);
+    document.addEventListener('command', (e) => {
+      if (e.command === '--copy') copy(e.source, e.target);
     }, true);
   } else {
-    document.addEventListener('click', (event) => {
-      if (event.defaultPrevented) return;
-      const button = event.target.closest('button[command="--copy"]');
-      if (!button) return;
-      const target = document.getElementById(button.getAttribute('commandfor'));
-      if (target) copy(button, target);
+    document.addEventListener('click', (e) => {
+      if (e.defaultPrevented) return;
+      const btn = e.target.closest('button[command="--copy"]');
+      if (!btn) return;
+      const target = document.getElementById(btn.getAttribute('commandfor'));
+      if (target) copy(btn, target);
     });
   }
 }
 
-function openRouteModal() {
-  const modal = document.getElementById('route-modal');
-  const active = getActiveRoute();
-  const nameIn = document.getElementById('route-name');
-  const gradeIn = document.getElementById('route-grade');
-  const notesIn = document.getElementById('route-notes');
-  const delBtn = document.getElementById('delete-route-btn');
+function populateSaveModalControls() {
+  const gradeSel = document.getElementById('route-grade');
+  gradeSel.innerHTML = GRADES.map((g) => `<option value="${g.idx}">${escapeHtml(g.label)}</option>`).join('');
 
-  if (active) {
-    nameIn.value = active.name;
-    gradeIn.value = active.grade;
-    notesIn.value = active.notes || '';
-    delBtn.hidden = false;
+  const picker = document.getElementById('tape-color-picker');
+  picker.innerHTML = '';
+  for (const tc of TAPE_COLORS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tape-opt';
+    b.style.background = tc.hex;
+    b.setAttribute('aria-label', `${tc.name} tape`);
+    b.setAttribute('aria-pressed', String(state.draftTapeColor === tc.hex));
+    b.addEventListener('click', () => {
+      state.draftTapeColor = tc.hex;
+      for (const el of picker.querySelectorAll('button')) el.setAttribute('aria-pressed', 'false');
+      b.setAttribute('aria-pressed', 'true');
+    });
+    picker.appendChild(b);
+  }
+}
+
+function syncSaveModalCategoryUI() {
+  const isGym = state.draftCategory === 'gym';
+  document.getElementById('cat-pick-custom').setAttribute('aria-pressed', String(!isGym));
+  document.getElementById('cat-pick-gym').setAttribute('aria-pressed', String(isGym));
+  document.getElementById('tape-fields-wrap').hidden = !isGym;
+}
+
+function openSaveModal() {
+  if (Object.keys(state.selected).length === 0) {
+    showToast('Tap at least one hold on the wall first', 1800);
+    return;
+  }
+  syncSaveModalCategoryUI();
+  const me = getCurrentIdentity();
+  document.getElementById('setter-credit-preview').textContent = me.isCloud
+    ? `Publishing to Google Cloud as ${me.name}`
+    : `Saving locally as ${me.name} (sign in anytime to sync)`;
+  document.getElementById('save-modal-title').textContent = state.editingRouteId ? 'Update Boulder' : 'Publish Boulder';
+  document.getElementById('save-delete-btn').hidden = !state.editingRouteId;
+  document.getElementById('save-modal').showModal();
+}
+
+function detectPrimaryWallFromHolds(holdsMap) {
+  const counts = {};
+  for (const hid of Object.keys(holdsMap)) {
+    const pid = hid.replace(/_\d+$/, '');
+    const key = (pid === 'wall_D_lower' || pid === 'wall_D_upper') ? 'wall_D' : pid;
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  let best = 'wall_D', bestN = 0;
+  for (const [k, n] of Object.entries(counts)) {
+    if (n > bestN && CAM_PRESETS[k]) { best = k; bestN = n; }
+  }
+  return best;
+}
+
+async function confirmSaveRoute() {
+  const gradeIndex = Number(document.getElementById('route-grade').value || 2);
+  const gInfo = getGradeInfo(gradeIndex);
+  const name = document.getElementById('route-name').value.trim() || `${gInfo.short} Boulder`;
+  const notes = document.getElementById('route-notes').value.trim();
+  const tapeLabel = document.getElementById('route-tape-label').value.trim();
+  const focus = detectPrimaryWallFromHolds(state.selected);
+  const me = getCurrentIdentity();
+
+  const existing = state.editingRouteId ? state.routes.find((r) => r.id === state.editingRouteId) : null;
+  let savedRoute;
+
+  if (existing) {
+    existing.name = name;
+    existing.gradeIndex = gInfo.idx;
+    existing.grade = gInfo.short;
+    existing.category = state.draftCategory;
+    existing.tapeColor = state.draftCategory === 'gym' ? state.draftTapeColor : '';
+    existing.tapeLabel = state.draftCategory === 'gym' ? tapeLabel : '';
+    existing.notes = notes;
+    existing.focus = focus;
+    existing.holds = { ...state.selected };
+    savedRoute = existing;
   } else {
-    if (!nameIn.value.trim()) nameIn.value = '';
-    delBtn.hidden = true;
+    savedRoute = {
+      id: 'r_' + Date.now(),
+      name,
+      gradeIndex: gInfo.idx,
+      grade: gInfo.short,
+      category: state.draftCategory,
+      tapeColor: state.draftCategory === 'gym' ? state.draftTapeColor : '',
+      tapeLabel: state.draftCategory === 'gym' ? tapeLabel : '',
+      notes,
+      focus,
+      holds: { ...state.selected },
+      setterUid: me.isCloud ? me.uid : null,
+      setterName: me.name,
+      setterPhoto: me.photo,
+      topCount: 0,
+      zoneCount: 0,
+      firstAscents: [],
+      source: 'local',
+    };
+    state.routes.push(savedRoute);
   }
 
-  refreshShareInput();
-  const nativeBtn = document.getElementById('native-share-btn');
-  nativeBtn.hidden = typeof navigator.share !== 'function';
-  modal.showModal();
-}
+  // Publish directly to Firestore if signed into Google!
+  if (me.isCloud && isCloudReady()) {
+    try {
+      const cloudId = await saveCloudRoute(savedRoute);
+      if (cloudId) {
+        savedRoute.id = cloudId;
+        savedRoute.source = 'cloud';
+        savedRoute.setterUid = me.uid;
+      }
+    } catch (err) {
+      console.warn('Cloud publish failed, kept in local cache:', err);
+      showToast('Saved locally (cloud offline)', 2200);
+    }
+  }
 
-function refreshShareInput() {
-  const routeDraft = {
-    name: document.getElementById('route-name').value.trim() || getActiveRoute()?.name || 'Open Climb Boulder',
-    grade: document.getElementById('route-grade').value || 'V4',
-    notes: document.getElementById('route-notes').value.trim(),
-    focus: state.focusedKey === 'overview' || state.focusedKey === 'profile_af' ? 'wall_D' : state.focusedKey,
-    holds: state.selected,
-  };
-  document.getElementById('share-url-input').value = encodeRouteToUrl(routeDraft);
+  state.routes = sortRoutes(state.routes);
+  saveLocalRoutes();
+  document.getElementById('save-modal').close();
+  exitSetterMode(false);
+
+  // Switch active tab to the published category & select the climb!
+  document.getElementById(savedRoute.category === 'gym' ? 'tab-gym' : 'tab-custom').click();
+  selectRoute(savedRoute, { collapseSheetOnMobile: true, fly: true });
+  haptic(20);
+  showToast(`Published "${savedRoute.name}" (${gInfo.short})`, 2200);
 }
 
 // ============================================================================
-// BOOTSTRAP
+// VIEW MODE TOGGLE & BOOTSTRAP
 // ============================================================================
+function setViewMode(mode) {
+  state.viewMode = mode;
+  const isFlat = mode === 'flat';
+  document.getElementById('view-3d-btn').setAttribute('aria-pressed', String(!isFlat));
+  document.getElementById('view-flat-btn').setAttribute('aria-pressed', String(isFlat));
+  document.getElementById('gl-host').hidden = isFlat;
+  document.getElementById('flat-host').hidden = !isFlat;
+  document.getElementById('flat-zoom-bar').hidden = !isFlat;
+  document.getElementById('lock-cam-btn').hidden = isFlat;
+  syncMinimapVisibility();
+  if (isFlat) {
+    renderFlatStrip();
+    if (state.focusedKey !== 'overview') scrollToFlatWall(state.focusedKey);
+  }
+}
+
 async function boot() {
-  loadHidden();
-  buildBrushes();
+  loadLocalStore();
   buildWallJumpBar();
   buildMinimap();
-  initDrawerAndResponsiveRail();
+  populateSaveModalControls();
+  initCategoryTabs();
+  initBottomSheetGestures();
   initCopyButtons();
   initFlatPinchZoom();
   initThree();
+  syncMinimapVisibility();
 
-  const routeModal = document.getElementById('route-modal');
-  const helpModal = document.getElementById('help-modal');
-  attachLightDismissFallback(routeModal);
-  attachLightDismissFallback(helpModal);
+  const saveModal = document.getElementById('save-modal');
+  const qrModal = document.getElementById('qr-modal');
+  const accountModal = document.getElementById('account-modal');
+  attachLightDismissFallback(saveModal);
+  attachLightDismissFallback(qrModal);
+  attachLightDismissFallback(accountModal);
 
   const resp = await fetch(`./gym_data.json?${ASSET_VER}`);
   state.data = await resp.json();
-  const totalTxt = `10 Panels · ${state.data.total_holds} Holds + ${state.data.total_volumes} Vols`;
-  document.getElementById('gym-totals-pill').textContent = totalTxt;
-  document.getElementById('drawer-totals-sub').textContent = totalTxt;
-
   await loadGymInto3D(state.data);
-  seedDemoRoutes();
 
-  // Check if friend opened a shared route URL (#r=...)!
+  loadInitialRoutes();
+  renderAccountUI();
+
+  // Check if climber scanned a route QR / opened a shared #r=... link!
   const shared = decodeRouteFromHash();
   if (shared) {
-    state.routes.unshift(shared);
-    loadRoute(shared);
-    showToast(`Loaded shared route: ${shared.name} (${shared.grade})`, 3200);
+    state.routes = sortRoutes([shared, ...state.routes]);
+    document.getElementById(shared.category === 'gym' ? 'tab-gym' : 'tab-custom').click();
+    selectRoute(shared, { collapseSheetOnMobile: true, fly: true });
+    showToast(`Opened "${shared.name}" (${shared.grade})`, 2600);
   } else {
-    loadRoute(state.routes[0]);
+    // QR-Scan-First default: Custom tab open in half-sheet on mobile, showing first route in 3D above!
+    const defaultRoute = state.routes.find((r) => r.category === 'custom' && r.gradeIndex === 7) || state.routes[0];
+    if (defaultRoute) {
+      selectRoute(defaultRoute, { collapseSheetOnMobile: false, fly: false });
+    }
     flyCameraTo('overview');
+    if (!isDesktopLayout()) setSheetDetent('half');
   }
 
-  // Top bar & bottom dock wiring
+  // Initialize optional Google Cloud / Firebase Spark sync in background (zero blocking!)
+  initCloud({ onAuthChange: handleGoogleAuthChange }).then(() => renderAccountUI());
+
+  // Top HUD actions
   document.getElementById('view-3d-btn').addEventListener('click', () => setViewMode('3d'));
   document.getElementById('view-flat-btn').addEventListener('click', () => setViewMode('flat'));
   document.getElementById('reset-cam-btn').addEventListener('click', () => {
     setViewMode('3d');
     flyCameraTo('overview');
   });
-  document.getElementById('mode-toggle-btn').addEventListener('click', () => setSettingMode(!state.settingMode));
-  document.getElementById('lock-cam-btn').addEventListener('click', toggleCameraLock);
-  document.getElementById('undo-btn').addEventListener('click', undoLastEdit);
-  document.getElementById('dock-save-btn').addEventListener('click', openRouteModal);
-  document.getElementById('route-banner-btn').addEventListener('click', openRouteModal);
-  document.getElementById('top-share-btn').addEventListener('click', openRouteModal);
+  document.getElementById('top-qr-btn').addEventListener('click', () => openQrModal('route'));
+  document.getElementById('detail-share-btn').addEventListener('click', () => openQrModal('route'));
+  document.getElementById('account-open-btn').addEventListener('click', () => {
+    renderAccountUI();
+    accountModal.showModal();
+  });
 
-  document.getElementById('toggle-map-btn').addEventListener('click', () => {
-    state.minimapVisibleMobile = !state.minimapVisibleMobile;
+  // One-tap Zone & Top ascent tracking
+  document.getElementById('btn-log-zone').addEventListener('click', () => toggleAscent('zone'));
+  document.getElementById('btn-log-top').addEventListener('click', () => toggleAscent('top'));
+
+  // Create & Edit route entry
+  document.getElementById('create-route-btn').addEventListener('click', () => enterSetterMode(null));
+  document.getElementById('detail-edit-btn').addEventListener('click', () => {
+    const r = getActiveRoute();
+    if (r) enterSetterMode(r);
+  });
+
+  // Simplified Setter Dock tool buttons (Hold · Start ▾ · Top · More ▾)
+  document.getElementById('tool-hold').addEventListener('click', () => {
+    state.activeTool = 'hold';
+    state.openSubTray = null;
+    haptic(8);
+    renderSetterTools();
+  });
+  document.getElementById('tool-start').addEventListener('click', () => {
+    const alreadyStart = ['start', 'start_l', 'start_r', 'start_2'].includes(state.activeTool);
+    state.activeTool = state.startVariant;
+    state.openSubTray = (state.openSubTray === 'start') ? null : (alreadyStart ? 'start' : 'start');
+    haptic(8);
+    renderSetterTools();
+  });
+  document.getElementById('tool-top').addEventListener('click', () => {
+    state.activeTool = 'top';
+    state.openSubTray = null;
+    haptic(8);
+    renderSetterTools();
+  });
+  document.getElementById('tool-more').addEventListener('click', () => {
+    state.openSubTray = state.openSubTray === 'more' ? null : 'more';
+    haptic(8);
+    renderSetterTools();
+  });
+
+  document.getElementById('lock-cam-btn').addEventListener('click', () => {
+    state.lockCamera = !state.lockCamera;
+    if (controls) controls.enabled = !state.lockCamera;
+    syncCameraLockUI();
+    haptic(10);
+    showToast(state.lockCamera ? 'Camera locked for tapping' : 'Camera unlocked', 1300);
+  });
+  document.getElementById('undo-btn').addEventListener('click', undoLastEdit);
+  document.getElementById('setter-cancel-btn').addEventListener('click', () => exitSetterMode(true));
+  document.getElementById('setter-save-btn').addEventListener('click', openSaveModal);
+
+  // Save Modal controls
+  document.getElementById('save-modal-close').addEventListener('click', () => saveModal.close());
+  document.getElementById('cat-pick-custom').addEventListener('click', () => { state.draftCategory = 'custom'; syncSaveModalCategoryUI(); });
+  document.getElementById('cat-pick-gym').addEventListener('click', () => { state.draftCategory = 'gym'; syncSaveModalCategoryUI(); });
+  document.getElementById('save-confirm-btn').addEventListener('click', confirmSaveRoute);
+  document.getElementById('save-delete-btn').addEventListener('click', async () => {
+    const idx = state.routes.findIndex((r) => r.id === state.editingRouteId);
+    if (idx !== -1) {
+      const removed = state.routes.splice(idx, 1)[0];
+      if (removed.source === 'cloud' && state.cloudUser) {
+        try { await deleteCloudRoute(removed.id); } catch (_) {}
+      }
+      saveLocalRoutes();
+      saveModal.close();
+      exitSetterMode(false);
+      if (state.routes[0]) selectRoute(state.routes[0], { collapseSheetOnMobile: false, fly: false });
+      else { state.activeRouteId = null; state.selected = {}; redrawAllPanels(); renderActiveClimbHeader(); }
+      renderRouteLists();
+      showToast(`Deleted "${removed.name}"`);
+    }
+  });
+
+  // QR Modal controls
+  document.getElementById('qr-modal-close').addEventListener('click', () => qrModal.close());
+  document.getElementById('qr-mode-route').addEventListener('click', () => { state.qrMode = 'route'; renderQrModal(); });
+  document.getElementById('qr-mode-gym').addEventListener('click', () => { state.qrMode = 'gym'; renderQrModal(); });
+  document.getElementById('native-share-btn').addEventListener('click', async () => {
+    const url = document.getElementById('share-url-input').value;
+    const active = getActiveRoute();
+    const title = state.qrMode === 'gym' ? 'Open Climb 3D Gym' : `${active?.name || 'Boulder'} (${active?.grade || ''})`;
+    try { await navigator.share({ title, url }); } catch (_) {}
+  });
+
+  // Account & Optional Google Sign-In controls
+  document.getElementById('account-modal-close').addEventListener('click', () => accountModal.close());
+  document.getElementById('guest-name-save').addEventListener('click', () => {
+    const val = document.getElementById('guest-name-input').value.trim() || 'Guest';
+    state.guestProfile.name = val.slice(0, 32);
+    saveGuestProfile();
+    renderAccountUI();
+    showToast(`Display name set to ${state.guestProfile.name}`, 1600);
+  });
+  document.getElementById('google-signin-btn').addEventListener('click', async () => {
+    try {
+      await signInWithGoogle();
+      accountModal.close();
+    } catch (err) {
+      showToast(err.message || 'Sign-in canceled', 2600);
+    }
+  });
+  document.getElementById('google-signout-btn').addEventListener('click', async () => {
+    await signOutGoogle();
+    showToast('Switched back to Guest mode');
+  });
+  document.getElementById('cloud-refresh-btn').addEventListener('click', async () => {
+    const list = await fetchCloudRoutes();
+    mergeCloudRoutes(list);
+    showToast('Synced with Google Cloud');
+  });
+  document.getElementById('firebase-cfg-save').addEventListener('click', async () => {
+    try {
+      const parsed = JSON.parse(document.getElementById('firebase-cfg-input').value.trim());
+      saveRuntimeFirebaseConfig(parsed);
+      const res = await initCloud({ onAuthChange: handleGoogleAuthChange });
+      renderAccountUI();
+      showToast(res.connected ? 'Connected to Firebase Spark!' : 'Config saved (check values)', 2600);
+    } catch (err) {
+      showToast('Invalid JSON config: ' + err.message, 2800);
+    }
+  });
+  document.getElementById('firebase-cfg-clear').addEventListener('click', () => {
+    clearRuntimeFirebaseConfig();
+    state.cloudUser = null;
+    renderAccountUI();
+    showToast('Disconnected cloud config');
+  });
+
+  // 2D Zoom controls
+  document.getElementById('flat-zoom-in').addEventListener('click', () => { state.flatZoom = Math.min(2.6, state.flatZoom * 1.25); renderFlatStrip(); });
+  document.getElementById('flat-zoom-out').addEventListener('click', () => { state.flatZoom = Math.max(0.65, state.flatZoom / 1.25); renderFlatStrip(); });
+  document.getElementById('flat-zoom-reset').addEventListener('click', () => { state.flatZoom = 1.0; renderFlatStrip(); });
+
+  // Display Settings toggles
+  document.getElementById('toggle-spotlight').addEventListener('change', (e) => { state.spotlight = e.target.checked; redrawAllPanels(); });
+  document.getElementById('toggle-outlines').addEventListener('change', (e) => { state.showOutlines = e.target.checked; redrawAllPanels(); });
+  document.getElementById('toggle-seams').addEventListener('change', (e) => { state.showSeams = e.target.checked; if (seamGroup) seamGroup.visible = state.showSeams; });
+  document.getElementById('toggle-shell').addEventListener('change', (e) => { state.showShell = e.target.checked; if (shellGroup) shellGroup.visible = state.showShell; });
+  document.getElementById('toggle-minimap').addEventListener('change', (e) => { state.showMinimap = e.target.checked; syncMinimapVisibility(); });
+  document.getElementById('restore-fp-btn').addEventListener('click', () => {
+    state.hiddenHolds.clear(); saveHiddenHolds(); redrawAllPanels(); showToast('Restored hidden holds');
+  });
+  document.getElementById('export-btn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), routes: state.routes, ascents: state.ascents }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'open-climb-backup.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast('Exported backup JSON');
+  });
+
+  window.matchMedia('(min-width: 960px)').addEventListener('change', () => {
+    state.showMinimap = isDesktopLayout();
     syncMinimapVisibility();
   });
 
-  // Help modal
-  document.getElementById('help-open-btn').addEventListener('click', () => helpModal.showModal());
-  document.getElementById('help-modal-close').addEventListener('click', () => helpModal.close());
-  document.getElementById('help-done-btn').addEventListener('click', () => helpModal.close());
-
-  // 2D Zoom buttons
-  document.getElementById('flat-zoom-in').addEventListener('click', () => {
-    state.flatZoom = Math.min(2.6, state.flatZoom * 1.25);
-    renderFlatStrip();
-  });
-  document.getElementById('flat-zoom-out').addEventListener('click', () => {
-    state.flatZoom = Math.max(0.65, state.flatZoom / 1.25);
-    renderFlatStrip();
-  });
-  document.getElementById('flat-zoom-reset').addEventListener('click', () => {
-    state.flatZoom = 1.0;
-    renderFlatStrip();
-  });
-
-  // Active Route Card buttons
-  document.getElementById('new-route-btn').addEventListener('click', () => {
-    state.activeRouteId = null;
-    state.selected = {};
-    state.undoStack = [];
-    syncUndoBtn();
-    document.getElementById('route-name').value = '';
-    document.getElementById('route-notes').value = '';
-    redrawAllPanels();
-    renderRoutesList();
-    setSettingMode(true);
-    closeDrawerIfOpen();
-    showToast('New boulder started — tap holds to paint!');
-  });
-
-  document.getElementById('card-send-btn').addEventListener('click', () => {
-    const active = getActiveRoute();
-    if (!active) {
-      openRouteModal();
-      return;
-    }
-    active.sends = (active.sends || 0) + 1;
-    saveRoutes();
-    haptic(16);
-    renderRoutesList();
-    renderActiveRouteSummary();
-    showToast(`Logged send on ${active.name}! (${active.sends})`);
-  });
-
-  document.getElementById('card-edit-btn').addEventListener('click', () => {
-    closeDrawerIfOpen();
-    openRouteModal();
-  });
-  document.getElementById('card-share-btn').addEventListener('click', () => {
-    closeDrawerIfOpen();
-    openRouteModal();
-  });
-
-  // Grade filter chips
-  document.getElementById('grade-filter-bar').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-filter]');
-    if (!btn) return;
-    state.gradeFilter = btn.dataset.filter;
-    for (const b of document.querySelectorAll('#grade-filter-bar button')) {
-      b.setAttribute('aria-pressed', String(b === btn));
-    }
-    renderRoutesList();
-  });
-
-  // Display toggles
-  document.getElementById('toggle-outlines').addEventListener('change', (e) => {
-    state.showOutlines = e.target.checked;
-    redrawAllPanels();
-  });
-  document.getElementById('toggle-spotlight').addEventListener('change', (e) => {
-    state.spotlight = e.target.checked;
-    redrawAllPanels();
-  });
-  document.getElementById('toggle-seams').addEventListener('change', (e) => {
-    state.showSeams = e.target.checked;
-    if (seamGroup) seamGroup.visible = state.showSeams;
-  });
-  document.getElementById('toggle-shell').addEventListener('change', (e) => {
-    state.showShell = e.target.checked;
-    if (shellGroup) shellGroup.visible = state.showShell;
-  });
-  document.getElementById('restore-fp-btn').addEventListener('click', () => {
-    state.hiddenHolds.clear();
-    saveHidden();
-    redrawAllPanels();
-    showToast('Restored all hidden holds');
-  });
-
-  // Save / Share Route Modal actions
-  document.getElementById('route-modal-close').addEventListener('click', () => routeModal.close());
-  for (const id of ['route-name', 'route-grade', 'route-notes']) {
-    document.getElementById(id).addEventListener('input', refreshShareInput);
-    document.getElementById(id).addEventListener('change', refreshShareInput);
-  }
-
-  document.getElementById('native-share-btn').addEventListener('click', async () => {
-    const url = document.getElementById('share-url-input').value;
-    const title = document.getElementById('route-name').value.trim() || 'Open Climb Boulder';
-    const grade = document.getElementById('route-grade').value;
-    try {
-      await navigator.share({ title: `${title} (${grade})`, text: `Try this ${grade} boulder on Open Climb 3D!`, url });
-    } catch (_) {}
-  });
-
-  document.getElementById('save-route-btn').addEventListener('click', () => {
-    const name = document.getElementById('route-name').value.trim() || `Boulder ${state.routes.length + 1}`;
-    const grade = document.getElementById('route-grade').value;
-    const notes = document.getElementById('route-notes').value.trim();
-    const existing = getActiveRoute();
-    const focus = state.focusedKey === 'overview' || state.focusedKey === 'profile_af'
-      ? (existing?.focus || 'wall_D')
-      : state.focusedKey;
-
-    if (existing) {
-      existing.name = name;
-      existing.grade = grade;
-      existing.notes = notes;
-      existing.focus = focus;
-      existing.holds = { ...state.selected };
-      delete existing.isShared;
-    } else {
-      const nr = {
-        id: 'r_' + Date.now(),
-        name, grade, notes, focus,
-        holds: { ...state.selected },
-        sends: 0,
-      };
-      state.routes.unshift(nr);
-      state.activeRouteId = nr.id;
-    }
-    saveRoutes();
-    renderRoutesList();
-    renderActiveRouteSummary();
-    refreshShareInput();
-    routeModal.close();
-    setSettingMode(false);
-    haptic(18);
-    showToast(`Saved ${name} (${grade})`);
-    announce(`Saved ${name} (${grade})`);
-  });
-
-  document.getElementById('clear-route-btn').addEventListener('click', () => {
-    pushUndo();
-    state.selected = {};
-    redrawAllPanels();
-    refreshShareInput();
-    showToast('Cleared holds');
-  });
-
-  document.getElementById('delete-route-btn').addEventListener('click', () => {
-    const idx = state.routes.findIndex((r) => r.id === state.activeRouteId);
-    if (idx !== -1) {
-      const removed = state.routes.splice(idx, 1)[0];
-      saveRoutes();
-      if (state.routes.length > 0) loadRoute(state.routes[0]);
-      else {
-        state.activeRouteId = null;
-        state.selected = {};
-        redrawAllPanels();
-      }
-      renderRoutesList();
-      routeModal.close();
-      showToast(`Deleted ${removed.name}`);
-    }
-  });
-
-  document.getElementById('export-btn').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), routes: state.routes }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'open-climb-3d-routes.json';
-    a.click();
-    URL.revokeObjectURL(a.href);
-    showToast('Exported routes JSON');
-  });
-
-  // Keyboard Undo shortcut (Cmd/Ctrl+Z)
   window.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && state.settingMode) {
       e.preventDefault();
