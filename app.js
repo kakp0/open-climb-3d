@@ -425,7 +425,7 @@ function applyThemePreference(pref, persist = true) {
 
   const dark = getResolvedDark();
   const tc = document.querySelector('meta[name="theme-color"]');
-  if (tc) tc.content = dark ? '#121312' : '#FFFFFF';
+  if (tc) tc.content = dark ? '#181715' : '#F7F5F1';
 
   let activeBtn = null;
   for (const b of document.querySelectorAll('#theme-seg-control button')) {
@@ -673,18 +673,18 @@ function samplePanelWorldPos(pid, nx, ny) {
  */
 function buildArchitecturalShell() {
   const group = new THREE.Group();
-  const backMat = new THREE.MeshBasicMaterial({ color: 0xC6C8C3, side: THREE.FrontSide });
-  const capMat = new THREE.MeshBasicMaterial({ color: 0xDCDED9, side: THREE.FrontSide });
-  const sideMat = new THREE.MeshBasicMaterial({ color: 0xCFD1CC, side: THREE.FrontSide });
+  const backMat = new THREE.MeshBasicMaterial({ color: 0xD2CDC4, side: THREE.FrontSide });
+  const capMat = new THREE.MeshBasicMaterial({ color: 0xE2DDD5, side: THREE.FrontSide });
+  const sideMat = new THREE.MeshBasicMaterial({ color: 0xDAD5CD, side: THREE.FrontSide });
   const panelBackMat = new THREE.MeshBasicMaterial({
-    color: 0xCFD1CC,
+    color: 0xDAD5CD,
     side: THREE.BackSide,
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
-  const plinthMat = new THREE.MeshBasicMaterial({ color: 0x2F302E, side: THREE.FrontSide });
-  const seamMat = new THREE.LineBasicMaterial({ color: 0x52524E, transparent: true, opacity: 0.24 });
+  const plinthMat = new THREE.MeshBasicMaterial({ color: 0x3A3631, side: THREE.FrontSide });
+  const seamMat = new THREE.LineBasicMaterial({ color: 0x6B6256, transparent: true, opacity: 0.24 });
   shellMaterials = { backMat, capMat, sideMat, panelBackMat, plinthMat, seamMat };
 
   const addQuad = (a, b, c, d, mat) => {
@@ -748,13 +748,13 @@ function buildArchitecturalShell() {
 
 function syncThreeTheme() {
   const dark = getResolvedDark();
-  if (shellMaterials.backMat)      shellMaterials.backMat.color.setHex(dark ? 0x1E1F1E : 0xC6C8C3);
-  if (shellMaterials.capMat)       shellMaterials.capMat.color.setHex(dark ? 0x2A2B29 : 0xDCDED9);
-  if (shellMaterials.sideMat)      shellMaterials.sideMat.color.setHex(dark ? 0x232422 : 0xCFD1CC);
-  if (shellMaterials.panelBackMat) shellMaterials.panelBackMat.color.setHex(dark ? 0x242523 : 0xCFD1CC);
-  if (shellMaterials.plinthMat)    shellMaterials.plinthMat.color.setHex(dark ? 0x121312 : 0x2F302E);
+  if (shellMaterials.backMat)      shellMaterials.backMat.color.setHex(dark ? 0x211F1C : 0xD2CDC4);
+  if (shellMaterials.capMat)       shellMaterials.capMat.color.setHex(dark ? 0x2B2824 : 0xE2DDD5);
+  if (shellMaterials.sideMat)      shellMaterials.sideMat.color.setHex(dark ? 0x262420 : 0xDAD5CD);
+  if (shellMaterials.panelBackMat) shellMaterials.panelBackMat.color.setHex(dark ? 0x262420 : 0xDAD5CD);
+  if (shellMaterials.plinthMat)    shellMaterials.plinthMat.color.setHex(dark ? 0x141311 : 0x3A3631);
   if (shellMaterials.seamMat) {
-    shellMaterials.seamMat.color.setHex(dark ? 0xEAEAE6 : 0x52524E);
+    shellMaterials.seamMat.color.setHex(dark ? 0xEAE4DA : 0x6B6256);
     shellMaterials.seamMat.opacity = dark ? 0.20 : 0.24;
   }
 }
@@ -1714,7 +1714,7 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
         console.warn('Panel texture load warning:', pid, err);
       } finally {
         loaded++;
-        if (statusEl) statusEl.textContent = `LOADING ${pad2(loaded)}/${pad2(entries.length)}`;
+        if (statusEl) statusEl.textContent = `Loading walls ${loaded}/${entries.length}`;
         if (loaded >= entries.length && pill) pill.hidden = true;
       }
     })
@@ -2157,7 +2157,7 @@ function updateSpatialDockMorphLabel() {
   titleEl.textContent = state.wallFilter === 'overview'
     ? 'All Climbs'
     : `${WALL_LABELS[state.wallFilter] || 'Wall'} Climbs`;
-  countEl.textContent = pad2(matchingAll);
+  countEl.textContent = String(matchingAll);
 }
 
 function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
@@ -2187,7 +2187,7 @@ function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
     banner.hidden = true;
   } else {
     banner.hidden = false;
-    document.getElementById('wall-filter-text').textContent = (WALL_LABELS[state.wallFilter] || state.wallFilter).toUpperCase();
+    document.getElementById('wall-filter-text').textContent = `Filtered to ${WALL_LABELS[state.wallFilter] || state.wallFilter}`;
   }
 
   renderRouteLists();
@@ -2367,7 +2367,7 @@ function undoLastEdit() {
 function updateSetterCounts() {
   const n = Object.keys(state.selected).length;
   const countEl = document.getElementById('setter-hold-count');
-  if (countEl) countEl.textContent = `${pad2(n)} HOLD${n === 1 ? '' : 'S'}`;
+  if (countEl) countEl.textContent = `${n} hold${n === 1 ? '' : 's'}`;
   const undoBtn = document.getElementById('undo-btn');
   if (undoBtn) undoBtn.disabled = state.undoStack.length === 0;
   const clearBtn = document.getElementById('clear-holds-btn');
@@ -2446,7 +2446,7 @@ function enterSetterMode(routeToEdit = null) {
   state.undoStack = [];
   state.visibleMask = null;
 
-  document.getElementById('setter-top-title').textContent = routeToEdit ? 'EDIT CLIMB' : 'NEW CLIMB';
+  document.getElementById('setter-top-title').textContent = routeToEdit ? 'Edit Climb' : 'New Climb';
 
   if (routeToEdit) {
     state.selected = { ...(routeToEdit.holds || {}) };
@@ -2631,8 +2631,8 @@ function openRouteShareModal(route, { postPublish = false } = {}) {
 
 function renderGymQrModal() {
   const picks = [
-    ['all', 'ALL'], ['a', 'WALL A'], ['b', 'WALL B'],
-    ['c', 'WALL C'], ['d', 'WALL D'], ['e', 'WALL E'], ['f', 'WALL F'],
+    ['all', 'All Walls'], ['a', 'Wall A'], ['b', 'Wall B'],
+    ['c', 'Wall C'], ['d', 'Wall D'], ['e', 'Wall E'], ['f', 'Wall F'],
   ];
   const host = document.getElementById('gym-qr-wall-picks');
   host.innerHTML = '';
@@ -2970,13 +2970,13 @@ function renderFilterChipsForTab(category, containerId) {
   const el = document.getElementById(containerId);
   const activeFilter = state.gradeFilters[category] || 'all';
   const filters = [
-    { id: 'all',  label: 'ALL' },
+    { id: 'all',  label: 'Any' },
     { id: 'beg',  label: '8–6級' },
     { id: 'mid',  label: '5–3級' },
     { id: 'adv',  label: '2–1級' },
     { id: 'dan',  label: '初段+' },
     { sep: true },
-    { id: 'todo', label: 'UNSENT' },
+    { id: 'todo', label: 'Unsent' },
   ];
   el.innerHTML = '';
   for (const f of filters) {
@@ -3008,7 +3008,7 @@ function renderSingleRouteList(category, listElId, filterElId) {
   const filtered = getFilteredRoutesForTab(category);
   const wallScopedCount = state.routes.filter((r) => r.category === category && routeMatchesWall(r, state.wallFilter)).length;
   const countEl = document.getElementById(category === 'custom' ? 'count-custom' : 'count-gym');
-  if (countEl) countEl.textContent = pad2(wallScopedCount);
+  if (countEl) countEl.textContent = String(wallScopedCount);
 
   if (!filtered.length) {
     const li = document.createElement('li');
@@ -3038,9 +3038,9 @@ function renderSingleRouteList(category, listElId, filterElId) {
   for (const r of filtered) {
     const g = getGradeInfo(r.gradeIndex);
     const st = getAscentStatus(r.id);
-    const wallTxt = (WALL_LABELS[r.focus] || 'GYM').toUpperCase();
+    const wallTxt = WALL_LABELS[r.focus] || 'Gym';
     const holdN = Object.keys(r.holds || {}).length;
-    const sendsTxt = r.topCount > 0 ? `${r.topCount} SEND${r.topCount === 1 ? '' : 'S'}` : `${holdN}H`;
+    const sendsTxt = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : `${holdN} holds`;
 
     const li = document.createElement('li');
     const btn = document.createElement('button');
@@ -3052,15 +3052,15 @@ function renderSingleRouteList(category, listElId, filterElId) {
       : '';
 
     const statusHtml = st === 'top'
-      ? `<span class="row-status-tag is-top">✓ TOP</span>`
+      ? `<span class="row-status-tag is-top">Topped</span>`
       : st === 'zone'
-        ? `<span class="row-status-tag is-zone">◆ ZONE</span>`
+        ? `<span class="row-status-tag is-zone">Zoned</span>`
         : '';
 
     const setterPart = (r.setterName && r.setterName !== 'Home Gym' && r.setterName !== 'Wall Tape')
-      ? ` · ${escapeHtml(r.setterName.toUpperCase())}`
+      ? ` · ${escapeHtml(r.setterName)}`
       : '';
-    const tapePart = r.category === 'gym' && r.tapeLabel ? ` · ${escapeHtml(r.tapeLabel.toUpperCase())}` : '';
+    const tapePart = r.category === 'gym' && r.tapeLabel ? ` · ${escapeHtml(r.tapeLabel)}` : '';
 
     btn.innerHTML = `
       <span class="route-row-main">
@@ -3116,9 +3116,9 @@ function renderClimbView() {
   const st = getAscentStatus(r.id);
   const hasZone = routeHasZoneHold(r);
   const editable = canEditRoute(r);
-  const wallTxt = (WALL_LABELS[r.focus] || 'GYM').toUpperCase();
+  const wallTxt = WALL_LABELS[r.focus] || 'Gym';
   const holdN = Object.keys(r.holds || {}).length;
-  const sendsText = r.topCount > 0 ? `${r.topCount} SEND${r.topCount === 1 ? '' : 'S'}` : `${holdN}H`;
+  const sendsText = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : `${holdN} holds`;
   const notesText = r.notes || 'All marked holds are hand & foot OK unless tagged otherwise.';
 
   const list = getFilteredRoutesForTab(r.category);
@@ -3140,7 +3140,7 @@ function renderClimbView() {
   mGrade.className = `grade-swatch ${g.cls}`;
   mGrade.textContent = g.short;
   document.getElementById('mobile-climb-name').textContent = r.name;
-  document.getElementById('mobile-climb-meta').textContent = `${wallTxt} · ${(r.setterName || 'GYM').toUpperCase()} · ${sendsText}`;
+  document.getElementById('mobile-climb-meta').textContent = `${wallTxt} · ${r.setterName || 'Gym'} · ${sendsText}`;
   document.getElementById('mobile-beta-notes').textContent = notesText;
   document.getElementById('mobile-beta-edit-btn').hidden = !editable;
 
@@ -3157,9 +3157,9 @@ function renderClimbView() {
     dTape.hidden = true;
   }
   document.getElementById('desk-climb-name').textContent = r.name;
-  document.getElementById('desk-climb-meta').textContent = `SET BY ${(r.setterName || 'GYM').toUpperCase()} · ${holdN}H`;
+  document.getElementById('desk-climb-meta').textContent = `Set by ${r.setterName || 'Gym'} · ${holdN} holds`;
   document.getElementById('desk-climb-notes').textContent = notesText;
-  document.getElementById('desk-sends-count').textContent = r.topCount > 0 ? `${r.topCount} SEND${r.topCount === 1 ? '' : 'S'}` : '';
+  document.getElementById('desk-sends-count').textContent = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : '';
 
   // Hold Key folded inside Mobile Beta drawer & Desktop Inspector
   const legendItems = buildRoleLegendItems(r.holds);
@@ -3437,7 +3437,7 @@ function renderAccountUI() {
     topAvatar.innerHTML = avatarHtml;
     modalAvatar.innerHTML = avatarHtml;
     modalName.textContent = me.name;
-    statusText.textContent = 'GOOGLE SYNCED';
+    statusText.textContent = 'Google Synced';
     statusText.classList.add('is-live');
 
     if (document.activeElement !== nameInput) {
@@ -3454,7 +3454,7 @@ function renderAccountUI() {
     modalAvatar.textContent = me.hasCustomName ? initial : 'C';
     modalName.textContent = me.hasCustomName ? me.name : 'Guest Climber';
 
-    statusText.textContent = isAnonCloud ? 'GUEST · CLOUD READY' : 'LOCAL LOGBOOK';
+    statusText.textContent = isAnonCloud ? 'Guest · Cloud Ready' : 'Saved on device';
     statusText.classList.toggle('is-live', isAnonCloud);
 
     if (document.activeElement !== nameInput) {
@@ -3488,9 +3488,9 @@ function renderAccountModalStats() {
     if (r.firstAscents?.[0]?.uid === me.uid) fas++;
   }
 
-  document.getElementById('prof-tops').textContent = pad2(tops);
-  document.getElementById('prof-zones').textContent = pad2(zones);
-  document.getElementById('prof-fas').textContent = pad2(fas);
+  document.getElementById('prof-tops').textContent = String(tops);
+  document.getElementById('prof-zones').textContent = String(zones);
+  document.getElementById('prof-fas').textContent = String(fas);
 
   // Earned quiet backup row (ONLY shown to Guests with >= 1 send or custom climb when cloud is ready!)
   const ownedCustom = state.routes.filter((r) =>
@@ -3529,10 +3529,10 @@ function renderAccountModalStats() {
         <span class="grade-swatch ${g.cls}">${escapeHtml(g.short)}</span>
         <span class="route-row-text">
           <span class="route-row-name">${escapeHtml(route.name)}</span>
-          <span class="route-row-sub">${escapeHtml((WALL_LABELS[route.focus] || 'GYM').toUpperCase())}</span>
+          <span class="route-row-sub">${escapeHtml(WALL_LABELS[route.focus] || 'Gym')}</span>
         </span>
       </span>
-      <span class="row-status-tag ${item.status === 'top' ? 'is-top' : 'is-zone'}">${item.status === 'top' ? '✓ TOP' : '◆ ZONE'}</span>
+      <span class="row-status-tag ${item.status === 'top' ? 'is-top' : 'is-zone'}">${item.status === 'top' ? 'Topped' : 'Zoned'}</span>
     `;
     b.addEventListener('click', () => {
       document.getElementById('account-modal').close();
@@ -3677,7 +3677,7 @@ function openSaveModal() {
   const topCount = roles.filter((r) => r === 'top').length;
 
   document.getElementById('save-summary-pill').textContent =
-    `${(WALL_LABELS[wall] || 'WALL').toUpperCase()} · ${roles.length} HOLD${roles.length === 1 ? '' : 'S'}${startCount ? ` · ${startCount} START` : ''}${topCount ? ` · ${topCount} TOP` : ''}`;
+    `${WALL_LABELS[wall] || 'Wall'} · ${roles.length} hold${roles.length === 1 ? '' : 's'}${startCount ? ` · ${startCount} Start` : ''}${topCount ? ` · ${topCount} Top` : ''}`;
 
   const warn = document.getElementById('save-warn-note');
   if (!startCount || !topCount) {

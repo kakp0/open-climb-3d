@@ -1,18 +1,15 @@
 {
-  "name": "Open Climb — Interactive Bouldering Topo",
+  "name": "Open Climb — Interactive Bouldering Map",
   "short_name": "Open Climb",
-  "description": "Interactive 3D bouldering wall topo & route setter with 1,700+ holds across Walls A–F.",
   "start_url": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#ECEEEB",
-  "theme_color": "#FFFFFF",
+  "background_color": "#F7F5F1",
+  "theme_color": "#F7F5F1",
   "icons": [
     {
       "src": "./icon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/svg+xml"
     }
   ]
 }
