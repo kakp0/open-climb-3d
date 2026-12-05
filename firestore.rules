@@ -45,6 +45,9 @@ service cloud.firestore {
     // Fields:
     //   - displayName: string (required, 1..48 chars)
     //   - photoURL: string | null (optional, 0..500 chars, http(s) URL if non-empty)
+    //   - avatarColor: string | null (optional, 0..16 chars) - Custom badge color
+    //   - avatarIcon: string | null (optional, 0..24 chars) - Custom badge icon key
+    //   - useGooglePhoto: bool (optional) - Whether to display Google avatar publicly
     //   - updatedAt: timestamp (required, == request.time on create & update)
     //
     // Collection: /users/{userId}/ascents/{routeId}
@@ -57,8 +60,42 @@ service cloud.firestore {
     //   - gradeIndex: int (required, 0..15)
     //   - grade: string (required, 1..20 chars)
     //   - category: string (required, in ['custom', 'gym'])
+    //   - flash: bool (optional) - Whether the climb was flashed
     //   - zonedAt: timestamp | null (optional)
     //   - toppedAt: timestamp | null (optional)
+    //   - updatedAt: timestamp (required, == request.time on create & update)
+    //
+    // Collection: /profiles/{userId}
+    // Document ID: Firebase Auth UID
+    // Access: Public single-doc get ONLY (list explicitly denied to prevent scraping;
+    //         contains ZERO private PII), owner-only create/update/delete.
+    // Fields:
+    //   - displayName: string (required, 1..48 chars)
+    //   - photoURL: string | null (optional, 0..500 chars, http(s) URL if non-empty)
+    //   - avatarColor: string | null (optional, 0..16 chars)
+    //   - avatarIcon: string | null (optional, 0..24 chars)
+    //   - useGooglePhoto: bool (optional)
+    //   - topCount: int (optional, 0..100000)
+    //   - zoneCount: int (optional, 0..100000)
+    //   - faCount: int (optional, 0..100000)
+    //   - bestGradeIdx: int (optional, -1..15)
+    //   - updatedAt: timestamp (required, == request.time on create & update)
+    //
+    // Collection: /routes/{routeId}/sends/{userId}
+    // Document ID: Firebase Auth UID of the climber
+    // Access: Public get, bounded list (limit <= 50; collectionGroup list limit <= 20),
+    //         owner-only create/update/delete tied to parent route existence and
+    //         caller's /users/{uid}/ascents/{routeId} status.
+    // Fields:
+    //   - uid: string (required, immutable, == userId, 1..128 chars)
+    //   - routeId: string (required, immutable, == routeId, 1..128 chars)
+    //   - name: string (required, 1..48 chars)
+    //   - photo: string | null (optional, 0..500 chars, http(s) URL if non-empty)
+    //   - avatarColor: string | null (optional, 0..16 chars)
+    //   - avatarIcon: string | null (optional, 0..24 chars)
+    //   - status: string (required, in ['zone', 'top'])
+    //   - flash: bool (optional)
+    //   - at: timestamp (required, == request.time on create; == request.time or unchanged on update)
     //   - updatedAt: timestamp (required, == request.time on create & update)
     //
     // ===============================================================
@@ -143,6 +180,19 @@ service cloud.firestore {
       return !(field in data) ||
              data[field] == null ||
              data[field] is timestamp;
+    }
+
+    // Validate optional boolean field (absent or bool)
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    // Validate optional integer field within inclusive range
+    function isValidOptionalIntRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             (data[field] is int &&
+              data[field] >= minVal &&
+              data[field] <= maxVal);
     }
 
     // Validate holds map: 1..45 segmented holds, bounded key total length, allowlisted roles
@@ -359,17 +409,65 @@ service cloud.firestore {
     }
 
     function isValidUserProfile(data) {
-      return hasOnlyAllowedFields(['displayName', 'photoURL', 'updatedAt']) &&
+      return hasOnlyAllowedFields([
+               'displayName', 'photoURL', 'avatarColor', 'avatarIcon',
+               'useGooglePhoto', 'updatedAt'
+             ]) &&
              hasRequiredFields(['displayName', 'updatedAt']) &&
              validStringLength(data, 'displayName', 1, 48) &&
              isValidOptionalUrl(data, 'photoURL', 500) &&
+             isValidOptionalString(data, 'avatarColor', 0, 16) &&
+             isValidOptionalString(data, 'avatarIcon', 0, 24) &&
+             isValidOptionalBool(data, 'useGooglePhoto') &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data) {
+      return hasOnlyAllowedFields([
+               'displayName', 'photoURL', 'avatarColor', 'avatarIcon',
+               'useGooglePhoto', 'topCount', 'zoneCount', 'faCount',
+               'bestGradeIdx', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['displayName', 'updatedAt']) &&
+             validStringLength(data, 'displayName', 1, 48) &&
+             isValidOptionalUrl(data, 'photoURL', 500) &&
+             isValidOptionalString(data, 'avatarColor', 0, 16) &&
+             isValidOptionalString(data, 'avatarIcon', 0, 24) &&
+             isValidOptionalBool(data, 'useGooglePhoto') &&
+             isValidOptionalIntRange(data, 'topCount', 0, 100000) &&
+             isValidOptionalIntRange(data, 'zoneCount', 0, 100000) &&
+             isValidOptionalIntRange(data, 'faCount', 0, 100000) &&
+             isValidOptionalIntRange(data, 'bestGradeIdx', -1, 15) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidPublicSend(data, routeId, userId) {
+      return hasOnlyAllowedFields([
+               'uid', 'routeId', 'name', 'photo',
+               'avatarColor', 'avatarIcon', 'status', 'flash',
+               'at', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['uid', 'routeId', 'name', 'status', 'at', 'updatedAt']) &&
+             data.uid is string &&
+             data.uid == userId &&
+             userId.size() >= 1 && userId.size() <= 128 &&
+             data.routeId is string &&
+             data.routeId == routeId &&
+             routeId.size() >= 1 && routeId.size() <= 128 &&
+             validStringLength(data, 'name', 1, 48) &&
+             isValidOptionalUrl(data, 'photo', 500) &&
+             isValidOptionalString(data, 'avatarColor', 0, 16) &&
+             isValidOptionalString(data, 'avatarIcon', 0, 24) &&
+             data.status is string && data.status in ['zone', 'top'] &&
+             isValidOptionalBool(data, 'flash') &&
+             data.at is timestamp &&
              data.updatedAt is timestamp;
     }
 
     function isValidAscent(data, routeId) {
       return hasOnlyAllowedFields([
                'routeId', 'status', 'attempts',
-               'gradeIndex', 'grade', 'category',
+               'gradeIndex', 'grade', 'category', 'flash',
                'zonedAt', 'toppedAt', 'updatedAt'
              ]) &&
              hasRequiredFields([
@@ -384,6 +482,7 @@ service cloud.firestore {
              data.gradeIndex is int && data.gradeIndex >= 0 && data.gradeIndex <= 15 &&
              validStringLength(data, 'grade', 1, 20) &&
              data.category is string && data.category in ['custom', 'gym'] &&
+             isValidOptionalBool(data, 'flash') &&
              isValidOptionalTimestamp(data, 'zonedAt') &&
              isValidOptionalTimestamp(data, 'toppedAt') &&
              data.updatedAt is timestamp;
@@ -417,6 +516,54 @@ service cloud.firestore {
 
       // Only the route's original setter can delete it
       allow delete: if isRouteOwner();
+
+      // Public route sends subcollection (who topped / zoned this climb; zero PII)
+      match /sends/{userId} {
+        allow get: if true;
+        allow list: if request.query.limit != null && request.query.limit <= 50;
+
+        allow create: if isOwner(userId) &&
+                         isValidPublicSend(request.resource.data, routeId, userId) &&
+                         exists(/databases/$(database)/documents/routes/$(routeId)) &&
+                         request.resource.data.at == request.time &&
+                         request.resource.data.updatedAt == request.time &&
+                         callerAscentStatusAfter(routeId) == request.resource.data.status;
+
+        allow update: if isOwner(userId) &&
+                         isValidPublicSend(request.resource.data, routeId, userId) &&
+                         areImmutableFieldsUnchanged(['uid', 'routeId']) &&
+                         exists(/databases/$(database)/documents/routes/$(routeId)) &&
+                         (request.resource.data.at == request.time ||
+                          request.resource.data.at == resource.data.at) &&
+                         request.resource.data.updatedAt == request.time &&
+                         callerAscentStatusAfter(routeId) == request.resource.data.status;
+
+        allow delete: if isOwner(userId) &&
+                         (!exists(/databases/$(database)/documents/routes/$(routeId)) ||
+                          callerAscentStatusAfter(routeId) == 'none');
+      }
+    }
+
+    // Collection-group read rule for Climber Mini-Profile recent sends (collectionGroup('sends'))
+    // Safe because default-deny restricts writes so ONLY /routes/{routeId}/sends/{userId} can exist
+    match /{path=**}/sends/{userId} {
+      allow list: if request.query.limit != null && request.query.limit <= 20;
+    }
+
+    // Public Climber Mini-Profiles (strictly get-only to block user enumeration/scraping; zero PII)
+    match /profiles/{userId} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidPublicProfile(request.resource.data) &&
+                       request.resource.data.updatedAt == request.time;
+
+      allow update: if isOwner(userId) &&
+                       isValidPublicProfile(request.resource.data) &&
+                       request.resource.data.updatedAt == request.time;
+
+      allow delete: if isOwner(userId);
     }
 
     // Private user profiles (strictly owner-only; prevents PII/profile scraping)

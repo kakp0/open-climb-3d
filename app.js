@@ -2,21 +2,28 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
 import { generateQrSvg } from './qr.js';
 import {
+  toEpochMs,
   initCloud,
   isCloudConfigured,
   isCloudReady,
   getAuthSession,
   linkOrSignInWithGoogle,
   signOutGoogle,
-  saveUserDisplayName,
+  saveUserProfileToCloud,
+  clearCloudSessionCaches,
   fetchCloudRoutes,
+  fetchCloudRouteById,
   fetchUserAscents,
+  fetchRouteSends,
+  fetchPublicProfile,
+  fetchClimberRecentSends,
   saveCloudRoute,
   deleteCloudRoute,
   syncAscentToCloud,
+  upsertPublicSendDoc,
   saveRuntimeFirebaseConfig,
   clearRuntimeFirebaseConfig,
-} from './cloud.js?v=10';
+} from './cloud.js?v=14';
 
 // Conditional Popover polyfill only when native support is missing
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
@@ -27,20 +34,42 @@ if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
 // JAPANESE KYŪ / DAN GRADING SYSTEM (8級 -> 1級 -> 初段 -> 四段)
 // ============================================================================
 const GRADES = [
-  { idx: 0,  short: '8級',  label: '8級 · 8-Kyu',  cls: 'grade-8q',     band: 'beg' },
-  { idx: 1,  short: '7級',  label: '7級 · 7-Kyu',  cls: 'grade-7q',     band: 'beg' },
-  { idx: 2,  short: '6級',  label: '6級 · 6-Kyu',  cls: 'grade-6q',     band: 'beg' },
-  { idx: 3,  short: '5級',  label: '5級 · 5-Kyu',  cls: 'grade-5q',     band: 'mid' },
-  { idx: 4,  short: '4級',  label: '4級 · 4-Kyu',  cls: 'grade-4q',     band: 'mid' },
-  { idx: 5,  short: '3級',  label: '3級 · 3-Kyu',  cls: 'grade-3q',     band: 'mid' },
-  { idx: 6,  short: '2級',  label: '2級 · 2-Kyu',  cls: 'grade-2q',     band: 'adv' },
-  { idx: 7,  short: '1級',  label: '1級 · 1-Kyu',  cls: 'grade-1q',     band: 'adv' },
-  { idx: 8,  short: '初段', label: '初段 · Shodan', cls: 'grade-shodan', band: 'dan' },
-  { idx: 9,  short: '二段', label: '二段 · 2-Dan',  cls: 'grade-dan',    band: 'dan' },
-  { idx: 10, short: '三段', label: '三段 · 3-Dan',  cls: 'grade-dan',    band: 'dan' },
-  { idx: 11, short: '四段', label: '四段 · 4-Dan',  cls: 'grade-dan',    band: 'dan' },
+  { idx: 0,  short: '8級',  vScale: 'VB',  label: '8級 · 8-Kyu',   cls: 'grade-8q',     band: 'beg' },
+  { idx: 1,  short: '7級',  vScale: 'V0',  label: '7級 · 7-Kyu',   cls: 'grade-7q',     band: 'beg' },
+  { idx: 2,  short: '6級',  vScale: 'V1',  label: '6級 · 6-Kyu',   cls: 'grade-6q',     band: 'beg' },
+  { idx: 3,  short: '5級',  vScale: 'V2',  label: '5級 · 5-Kyu',   cls: 'grade-5q',     band: 'mid' },
+  { idx: 4,  short: '4級',  vScale: 'V3',  label: '4級 · 4-Kyu',   cls: 'grade-4q',     band: 'mid' },
+  { idx: 5,  short: '3級',  vScale: 'V4',  label: '3級 · 3-Kyu',   cls: 'grade-3q',     band: 'mid' },
+  { idx: 6,  short: '2級',  vScale: 'V5',  label: '2級 · 2-Kyu',   cls: 'grade-2q',     band: 'adv' },
+  { idx: 7,  short: '1級',  vScale: 'V6',  label: '1級 · 1-Kyu',   cls: 'grade-1q',     band: 'adv' },
+  { idx: 8,  short: '初段', vScale: 'V7',  label: '初段 · Shodan', cls: 'grade-shodan', band: 'dan' },
+  { idx: 9,  short: '二段', vScale: 'V8',  label: '二段 · 2-Dan',  cls: 'grade-dan',    band: 'dan' },
+  { idx: 10, short: '三段', vScale: 'V9',  label: '三段 · 3-Dan',  cls: 'grade-dan',    band: 'dan' },
+  { idx: 11, short: '四段', vScale: 'V10', label: '四段 · 4-Dan',  cls: 'grade-dan',    band: 'dan' },
 ];
 const GRADE_BY_IDX = Object.fromEntries(GRADES.map((g) => [g.idx, g]));
+
+// Custom Climber Badge Presets (7 warm pigments x 7 monochrome glyphs)
+const BADGE_COLORS = [
+  { id: 'terracotta', name: 'Terracotta', hex: '#C84D26' },
+  { id: 'emerald',    name: 'Pine',       hex: '#1F8A52' },
+  { id: 'indigo',     name: 'Cobalt',     hex: '#5B4BC4' },
+  { id: 'amber',      name: 'Ochre',      hex: '#B57614' },
+  { id: 'sky',        name: 'Slate Blue', hex: '#0284C7' },
+  { id: 'rose',       name: 'Crimson',    hex: '#C9356C' },
+  { id: 'slate',      name: 'Basalt',     hex: '#57534E' },
+];
+
+const BADGE_ICONS = [
+  { id: 'initials',  label: 'Initials',     svg: '' },
+  { id: 'summit',    label: 'Summit',       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19l6.5-11 4.5 7 3-4.5L21 19H3z"/></svg>' },
+  { id: 'hold',      label: 'Hold',         svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M5 17L7.5 8.5L15 5l4 5.5-2.5 7.5H5z"/><circle cx="13" cy="11" r="1.4" fill="currentColor"/></svg>' },
+  { id: 'carabiner', label: 'Carabiner',    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M9 4h5a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5H9a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"/><path d="M19 9l-3 5"/></svg>' },
+  { id: 'hand',      label: 'Chalk Hand',   svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a1.5 1.5 0 0 0-3 0v4M15 10V4.5a1.5 1.5 0 0 0-3 0V10M12 10V5.5a1.5 1.5 0 0 0-3 0V12M9 12v-2a1.5 1.5 0 0 0-3 0v5a6 6 0 0 0 6 6h1.5a5.5 5.5 0 0 0 5.5-5.5V11a1.5 1.5 0 0 0-3 0"/></svg>' },
+  { id: 'bolt',      label: 'Flash',        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>' },
+  { id: 'star',      label: 'First Ascent', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg>' },
+];
+const BADGE_ICON_BY_ID = Object.fromEntries(BADGE_ICONS.map((i) => [i.id, i]));
 
 const TAPE_COLORS = [
   { id: 'green',  name: 'Green',  hex: '#16A34A' },
@@ -180,14 +209,17 @@ const VALID_FOCUS_KEYS = new Set(['overview', ...Object.keys(WALL_VANTAGES)]);
 const ROUTES_KEY  = 'open_climb_routes_v6';
 const ASCENTS_KEY = 'open_climb_ascents_v6';
 const GUEST_KEY   = 'open_climb_guest_v6';
-const THEME_KEY   = 'open_climb_theme_v7';
+const THEME_KEY   = 'open_climb_theme_v10';
+const PREFS_KEY   = 'open_climb_prefs_v10';
+const LAST_WALL_KEY = 'open_climb_last_wall_v10';
+const DRAFT_KEY   = 'open_climb_setter_draft_v10';
 const ASSET_VER   = 'v6';
 
 const isCoarsePointer = () => window.matchMedia('(pointer: coarse)').matches;
 const isDesktopLayout = () => window.matchMedia('(min-width: 960px)').matches;
 const isAdminMode = () => new URLSearchParams(window.location.search).get('admin') === '1';
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const pad2 = (n) => String(Math.max(0, Number(n) || 0)).padStart(2, '0');
+const supportsHaptics = () => typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
 
 const state = {
   data: null,
@@ -196,11 +228,14 @@ const state = {
   activeTab: 'custom', // 'custom' | 'gym'
   profileTab: 'logbook', // 'logbook' | 'settings'
   gradeFilters: { custom: 'all', gym: 'all' },
+  unsentOnly: { custom: false, gym: false },
+  sortBy: 'grade',     // 'grade' | 'newest' | 'popular'
   wallFilter: 'overview',
   sheetDetent: 'browse', // 'browse' | 'full'
 
   settingMode: false,
   editingRouteId: null,
+  editingInitialJson: '',
   activeTool: 'start',
   startVariant: 'start',
   moreVariant: 'zone',
@@ -208,6 +243,13 @@ const state = {
 
   flatZoom: 1.0,
   spotlight: true,
+  prefs: {
+    gradeScale: 'jp',       // 'jp' | 'jp_v'
+    spotlight: true,
+    browseOutlines: false,
+    startWall: 'overview',  // 'overview' | 'last' | 'wall_A'..
+    haptics: true,
+  },
 
   selected: {},
   visibleMask: null,
@@ -218,7 +260,13 @@ const state = {
   activeRouteId: null,
   ascents: {},
 
-  guestProfile: { uid: '', name: '' },
+  guestProfile: {
+    uid: '',
+    name: '',
+    avatarColor: '#C84D26',
+    avatarIcon: 'initials',
+    useGooglePhoto: true,
+  },
   cloudUser: null,   // Linked permanent Google user (null for Guests & Anonymous Firebase users)
   authSession: null, // Active Firebase session (Google OR Anonymous)
   focusedKey: 'overview',
@@ -229,7 +277,20 @@ const state = {
   draftTapeColor: '#16A34A',
   qrPostPublish: false,
   gymQrWall: 'all',
-  themePref: 'light',
+  themePref: 'dark', // Dark-Mode-First default!
+  isPublishing: false,
+
+  logbookFilter: 'all', // 'all' | 'top' | 'zone' | 'set'
+  logbookGradeFilter: null,
+  logbookSearch: '',
+
+  ascentsModalRouteId: null,
+  ascentsFilter: 'all',
+  ascentsList: [],
+
+  climberProfileUid: null,
+  climberTab: 'sets',
+  climberReturnToRouteId: null,
 };
 
 let renderer, scene, camera, controls;
@@ -241,12 +302,31 @@ let toastTimer = null;
 let toastActionCb = null;
 let nameSavedTimer = null;
 let revealTimers = [];
+let activeRevealDelayTimer = null;
 let currentOffsetY = 0;
 let targetOffsetY = 0;
+let stageW = window.innerWidth;
+let stageH = window.innerHeight;
+let liveDragSheetOffsetPx = null;
+let lastTickNow = 0;
+let lastVisibilityRefreshAt = Date.now();
+let hiddenAtMs = 0;
 
 // ============================================================================
-// UTILITY, THEME, TOP-LAYER TOAST & MERCURY LIQUID THUMB HELPERS
+// UTILITY, TOP-LAYER ANIMATIONS, AVATAR BADGES, THEME & MERCURY THUMBS
 // ============================================================================
+function setVisible(el, visible) {
+  if (!el) return;
+  el.dataset.visible = visible ? 'true' : 'false';
+  el.inert = !visible;
+}
+
+function setOpenAttr(el, open) {
+  if (!el) return;
+  el.dataset.open = open ? 'true' : 'false';
+  el.inert = !open;
+}
+
 function announce(msg) {
   if (typeof document.ariaNotify === 'function') {
     try { document.ariaNotify(msg); return; } catch (_) {}
@@ -257,17 +337,54 @@ function announce(msg) {
   requestAnimationFrame(() => { el.textContent = msg; });
 }
 
+/** Cross-browser smooth <dialog> exit (uses [data-closing] fallback so Safari/Firefox animate too!) */
+function closeModalAnimated(dlg, returnValue = undefined) {
+  if (!dlg || !dlg.open || dlg.hasAttribute('data-closing')) return;
+  if (prefersReducedMotion()) {
+    dlg.close(returnValue);
+    return;
+  }
+  dlg.setAttribute('data-closing', '');
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    dlg.removeAttribute('data-closing');
+    if (dlg.open) dlg.close(returnValue);
+  };
+  dlg.addEventListener('transitionend', (e) => {
+    if (e.target === dlg) finish();
+  }, { once: true });
+  setTimeout(finish, 260);
+}
+
+function closePopoverAnimated(pop) {
+  if (!pop) return;
+  try {
+    if (!pop.matches(':popover-open') && !pop.classList.contains(':popover-open')) return;
+  } catch (_) { return; }
+  if (pop.hasAttribute('data-closing')) return;
+  if (prefersReducedMotion()) {
+    try { pop.hidePopover(); } catch (_) {}
+    return;
+  }
+  pop.setAttribute('data-closing', '');
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    pop.removeAttribute('data-closing');
+    try { pop.hidePopover(); } catch (_) {}
+  };
+  pop.addEventListener('transitionend', (e) => { if (e.target === pop) finish(); }, { once: true });
+  setTimeout(finish, 180);
+}
+
 function hideToast() {
   clearTimeout(toastTimer);
   const pill = document.getElementById('toast-pill');
   if (!pill) return;
-  try {
-    if (pill.matches(':popover-open') || pill.classList.contains(':popover-open')) {
-      pill.hidePopover();
-    }
-  } catch (_) {
-    pill.removeAttribute('data-open');
-  }
+  closePopoverAnimated(pill);
 }
 
 function showToast(msg, duration = 2400, { actionLabel = null, onAction = null, allowOverModal = false } = {}) {
@@ -280,9 +397,8 @@ function showToast(msg, duration = 2400, { actionLabel = null, onAction = null, 
   if (!pill || !txt) return;
 
   clearTimeout(toastTimer);
-  // Hide 3D setter hint while toast occupies top slot so zero overlap occurs
-  const hint = document.getElementById('setter-hint-pill');
-  if (hint && !hint.hidden) hint.hidden = true;
+  pill.removeAttribute('data-closing');
+  setVisible(document.getElementById('setter-hint-pill'), false);
 
   txt.textContent = msg;
   if (actionLabel && typeof onAction === 'function') {
@@ -314,6 +430,7 @@ function showToast(msg, duration = 2400, { actionLabel = null, onAction = null, 
 }
 
 function haptic(pattern = 10) {
+  if (!state.prefs.haptics) return;
   try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (_) {}
 }
 
@@ -330,9 +447,68 @@ function fnv1aHash(str) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+function formatGradeHtml(g, compact = false) {
+  if (!g) return '6級';
+  if (state.prefs.gradeScale === 'jp_v' && g.vScale && !compact) {
+    return `${escapeHtml(g.short)}<span class="v-sub">${escapeHtml(g.vScale)}</span>`;
+  }
+  return escapeHtml(g.short);
+}
+
+function formatGradeText(g) {
+  if (!g) return '6級';
+  return (state.prefs.gradeScale === 'jp_v' && g.vScale) ? `${g.short} (${g.vScale})` : g.short;
+}
+
+function formatRelativeTime(ms) {
+  const t = toEpochMs(ms);
+  if (!t) return '';
+  const diff = Date.now() - t;
+  if (diff < 60_000) return 'Just now';
+  if (diff < 3600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86400_000) return `${Math.floor(diff / 3600_000)}h ago`;
+  const days = Math.floor(diff / 86400_000);
+  if (days === 1) return 'Yesterday';
+  if (days < 14) return `${days}d ago`;
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function deterministicBadgeColor(seedStr) {
+  const idx = parseInt(fnv1aHash(String(seedStr || 'climber')).slice(0, 6), 16) % BADGE_COLORS.length;
+  return BADGE_COLORS[idx].hex;
+}
+
+/** Shared avatar renderer: respects Google photo toggle, custom badge color & monochrome SVG glyph! */
+function renderAvatarBadge(el, {
+  name = 'Climber',
+  photo = '',
+  avatarColor = '',
+  avatarIcon = 'initials',
+  useGooglePhoto = true,
+  fallbackChar = '',
+} = {}) {
+  if (!el) return;
+  const cleanName = String(name || 'Climber').trim();
+  if (photo && useGooglePhoto !== false) {
+    el.classList.remove('has-badge');
+    el.style.removeProperty('--badge-bg');
+    el.innerHTML = `<img src="${escapeHtml(photo)}" alt="" referrerpolicy="no-referrer">`;
+    return;
+  }
+  const bg = avatarColor || deterministicBadgeColor(cleanName);
+  const iconDef = BADGE_ICON_BY_ID[avatarIcon];
+  el.classList.add('has-badge');
+  el.style.setProperty('--badge-bg', bg);
+  if (iconDef && iconDef.svg) {
+    el.innerHTML = iconDef.svg;
+  } else {
+    const ch = fallbackChar || (cleanName ? cleanName.charAt(0).toUpperCase() : 'C');
+    el.textContent = ch;
+  }
+}
+
 /**
- * 60fps GPU Mercury Sliding Liquid Thumb with volume-conserving droplet stretch.
- * Sets explicit width (keeping crisp architectural border-radius!) + WAAPI GPU spring transform.
+ * 60fps GPU Mercury Sliding Liquid Thumb with live mid-flight X capture & zero-layout equal-width mode.
  */
 function moveLiquidThumb(trackEl, thumbEl, targetBtn, { instant = false } = {}) {
   if (!trackEl || !thumbEl) return;
@@ -345,15 +521,20 @@ function moveLiquidThumb(trackEl, thumbEl, targetBtn, { instant = false } = {}) 
   thumbEl.style.transformOrigin = 'center center';
   thumbEl.style.opacity = '1';
 
-  const prevX = typeof thumbEl._curX === 'number' ? thumbEl._curX : x;
+  let prevX = typeof thumbEl._curX === 'number' ? thumbEl._curX : x;
   const prevW = typeof thumbEl._curW === 'number' ? thumbEl._curW : w;
-  thumbEl._curX = x;
-  thumbEl._curW = w;
 
   if (thumbEl._anim) {
-    try { thumbEl._anim.cancel(); } catch (_) {}
+    try {
+      const m = new DOMMatrixReadOnly(getComputedStyle(thumbEl).transform);
+      if (Number.isFinite(m.m41)) prevX = m.m41;
+      thumbEl._anim.cancel();
+    } catch (_) {}
     thumbEl._anim = null;
   }
+
+  thumbEl._curX = x;
+  thumbEl._curW = w;
 
   thumbEl.style.width = `${w}px`;
   thumbEl.style.transform = `translate3d(${x}px, 0, 0)`;
@@ -364,25 +545,23 @@ function moveLiquidThumb(trackEl, thumbEl, targetBtn, { instant = false } = {}) 
   }
 
   const midX = (prevX + x) * 0.5;
-  const midW = (prevW + w) * 0.5;
-  const sx = Math.min(1.24, 1 + dx / 220);
+  const sx = Math.min(1.22, 1 + dx / 225);
   const sy = 1 / Math.sqrt(sx);
+  const animateWidth = Math.abs(w - prevW) >= 1;
 
-  thumbEl._anim = thumbEl.animate(
-    [
-      { transform: `translate3d(${prevX}px, 0, 0) scale(1, 1)`, width: `${prevW}px` },
-      {
-        transform: `translate3d(${midX}px, 0, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`,
-        width: `${midW.toFixed(1)}px`,
-        offset: 0.40,
-      },
-      { transform: `translate3d(${x}px, 0, 0) scale(1, 1)`, width: `${w}px` },
-    ],
-    {
-      duration: 330,
-      easing: 'cubic-bezier(0.22, 1.18, 0.36, 1)',
-    }
-  );
+  const kf0 = { transform: `translate3d(${prevX}px, 0, 0) scale(1, 1)` };
+  const kf1 = { transform: `translate3d(${midX}px, 0, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, offset: 0.40 };
+  const kf2 = { transform: `translate3d(${x}px, 0, 0) scale(1, 1)` };
+  if (animateWidth) {
+    kf0.width = `${prevW}px`;
+    kf1.width = `${((prevW + w) * 0.5).toFixed(1)}px`;
+    kf2.width = `${w}px`;
+  }
+
+  thumbEl._anim = thumbEl.animate([kf0, kf1, kf2], {
+    duration: 310,
+    easing: 'cubic-bezier(0.22, 1.18, 0.36, 1)',
+  });
   thumbEl._anim.onfinish = () => { thumbEl._anim = null; };
 }
 
@@ -394,7 +573,11 @@ function syncAllLiquidThumbs(instant = true) {
     ['climb-seg-track', 'climb-seg-thumb', document.getElementById(state.viewMode === 'flat' ? 'view-flat-btn' : 'view-3d-btn')],
     ['setter-seg-track', 'setter-seg-thumb', document.getElementById(state.viewMode === 'flat' ? 'setter-2d-btn' : 'setter-3d-btn')],
     ['setter-tools-track', 'setter-tool-thumb', getActiveSetterToolBtn()],
+    ['category-tablist', 'category-tab-thumb', document.getElementById(state.activeTab === 'gym' ? 'tab-gym' : 'tab-custom')],
+    ['profile-tab-bar', 'profile-tab-thumb', document.getElementById(state.profileTab === 'settings' ? 'ptab-settings' : 'ptab-logbook')],
+    ['climber-tab-bar', 'climber-tab-thumb', document.getElementById(state.climberTab === 'sends' ? 'ctab-sends' : 'ctab-sets')],
     ['theme-seg-control', 'theme-seg-thumb', document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`)],
+    ['grade-scale-control', 'grade-scale-thumb', document.querySelector(`#grade-scale-control button[data-grade-scale="${state.prefs.gradeScale}"]`)],
   ];
   for (const [trackId, thumbId, btn] of pairs) {
     moveLiquidThumb(document.getElementById(trackId), document.getElementById(thumbId), btn, { instant });
@@ -415,7 +598,7 @@ function getResolvedDark() {
 }
 
 function applyThemePreference(pref, persist = true) {
-  const valid = ['light', 'dark', 'light dark'].includes(pref) ? pref : 'light';
+  const valid = ['light', 'dark', 'light dark'].includes(pref) ? pref : 'dark';
   state.themePref = valid;
   const meta = document.querySelector('meta[name="color-scheme"]');
   if (meta) meta.content = valid;
@@ -445,11 +628,18 @@ function applyThemePreference(pref, persist = true) {
 function getCurrentIdentity() {
   if (state.cloudUser) {
     const cleanName = (state.cloudUser.displayName || '').trim() || 'Climber';
+    const usePhoto = typeof state.cloudUser.useGooglePhoto === 'boolean'
+      ? state.cloudUser.useGooglePhoto
+      : state.guestProfile.useGooglePhoto !== false;
     return {
       uid: state.cloudUser.uid,
       name: cleanName,
       googleName: state.cloudUser.googleName || cleanName,
-      photo: state.cloudUser.photoURL || '',
+      photo: usePhoto ? (state.cloudUser.photoURL || '') : '',
+      rawGooglePhoto: state.cloudUser.photoURL || '',
+      avatarColor: state.cloudUser.avatarColor || state.guestProfile.avatarColor || '#C84D26',
+      avatarIcon: state.cloudUser.avatarIcon || state.guestProfile.avatarIcon || 'initials',
+      useGooglePhoto: usePhoto,
       isLinked: true,
       isCloud: true,
       isAnonymous: false,
@@ -464,6 +654,10 @@ function getCurrentIdentity() {
     name: hasCustomName ? rawName : 'Climber',
     googleName: '',
     photo: '',
+    rawGooglePhoto: '',
+    avatarColor: state.guestProfile.avatarColor || '#C84D26',
+    avatarIcon: state.guestProfile.avatarIcon || 'initials',
+    useGooglePhoto: false,
     isLinked: false,
     isCloud: Boolean(anonUid),
     isAnonymous: Boolean(anonUid),
@@ -480,8 +674,23 @@ function loadLocalStore() {
     const savedTheme = localStorage.getItem(THEME_KEY);
     if (savedTheme && ['light', 'dark', 'light dark'].includes(savedTheme)) {
       state.themePref = savedTheme;
+    } else {
+      state.themePref = 'dark';
     }
   } catch (_) {}
+
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
+    if (p && typeof p === 'object') {
+      if (p.gradeScale === 'jp' || p.gradeScale === 'jp_v') state.prefs.gradeScale = p.gradeScale;
+      if (typeof p.spotlight === 'boolean') state.prefs.spotlight = p.spotlight;
+      if (typeof p.browseOutlines === 'boolean') state.prefs.browseOutlines = p.browseOutlines;
+      if (typeof p.startWall === 'string') state.prefs.startWall = p.startWall;
+      if (typeof p.haptics === 'boolean') state.prefs.haptics = p.haptics;
+    }
+  } catch (_) {}
+  state.spotlight = state.prefs.spotlight;
+
   try {
     const g = JSON.parse(localStorage.getItem(GUEST_KEY) || 'null');
     if (g && typeof g === 'object') {
@@ -489,6 +698,9 @@ function loadLocalStore() {
         state.guestProfile.name = String(g.name).slice(0, 32);
       }
       if (g.uid) state.guestProfile.uid = String(g.uid);
+      if (g.avatarColor) state.guestProfile.avatarColor = String(g.avatarColor).slice(0, 16);
+      if (g.avatarIcon) state.guestProfile.avatarIcon = String(g.avatarIcon).slice(0, 24);
+      if (typeof g.useGooglePhoto === 'boolean') state.guestProfile.useGooglePhoto = g.useGooglePhoto;
     }
   } catch (_) {}
   if (!state.guestProfile.uid) {
@@ -499,6 +711,10 @@ function loadLocalStore() {
     const a = JSON.parse(localStorage.getItem(ASCENTS_KEY) || 'null');
     if (a && typeof a === 'object') state.ascents = a;
   } catch (_) {}
+}
+
+function savePrefs() {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch (_) {}
 }
 
 function saveLocalRoutes() {
@@ -516,18 +732,44 @@ function saveGuestProfile() {
   try { localStorage.setItem(GUEST_KEY, JSON.stringify(state.guestProfile)); } catch (_) {}
 }
 
+function saveSetterDraftToSession() {
+  try {
+    if (!state.settingMode || state.editingRouteId) return;
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+      selected: state.selected,
+      gradeIdx: state.draftGradeIdx,
+      category: state.draftCategory,
+      tapeColor: state.draftTapeColor,
+    }));
+  } catch (_) {}
+}
+
+function clearSetterDraftFromSession() {
+  try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
+}
+
 // ============================================================================
-// ACCESSIBLE DESTRUCTIVE CONFIRMATION MODAL (<dialog> with HTML autofocus)
+// ACCESSIBLE DESTRUCTIVE CONFIRMATION MODAL (<dialog> with smooth close!)
 // ============================================================================
 function confirmAction({ title, desc, okLabel = 'Confirm', cancelLabel = 'Keep' }) {
   return new Promise((resolve) => {
     const dlg = document.getElementById('confirm-modal');
+    const form = document.getElementById('confirm-form');
     document.getElementById('confirm-modal-title').textContent = title;
     document.getElementById('confirm-modal-desc').textContent = desc;
     document.getElementById('confirm-cancel-btn').textContent = cancelLabel;
     document.getElementById('confirm-ok-btn').textContent = okLabel;
     dlg.returnValue = '';
+
+    const onSubmit = (e) => {
+      e.preventDefault();
+      const val = e.submitter?.value || 'cancel';
+      closeModalAnimated(dlg, val);
+    };
+    form.addEventListener('submit', onSubmit);
+
     const onClose = () => {
+      form.removeEventListener('submit', onSubmit);
       const ok = dlg.returnValue === 'confirm';
       dlg.returnValue = '';
       resolve(ok);
@@ -821,7 +1063,7 @@ function loadImage(src) {
 function redrawPanelCanvas(pid) {
   const rt = panelRuntime[pid];
   if (!rt || !rt.img) return;
-  const { canvas, ctx, img, holds, tex } = rt;
+  const { canvas, ctx, img, brightCanvas, dimCanvas, holds, tex } = rt;
   const W = canvas.width;
   const H = canvas.height;
 
@@ -831,21 +1073,12 @@ function redrawPanelCanvas(pid) {
   const selectedIds = Object.keys(state.selected);
   const useSpot = state.spotlight && !state.settingMode && selectedIds.length > 0;
 
-  ctx.save();
-  if (useSpot) {
-    if ('filter' in ctx) ctx.filter = 'saturate(0.32) brightness(0.68)';
-    ctx.drawImage(img, 0, 0, W, H);
-    if (!('filter' in ctx)) {
-      ctx.fillStyle = 'rgba(17, 17, 16, 0.38)';
-      ctx.fillRect(0, 0, W, H);
-    }
-  } else {
-    if ('filter' in ctx) ctx.filter = 'brightness(1.09) contrast(1.03)';
-    ctx.drawImage(img, 0, 0, W, H);
-  }
-  ctx.restore();
+  // Blit pre-baked bright/dim canvases with ZERO runtime ctx.filter (eliminates frame-0 GPU freeze!)
+  const baseSrc = useSpot ? (dimCanvas || img) : (brightCanvas || img);
+  ctx.drawImage(baseSrc, 0, 0, W, H);
 
-  if (state.settingMode && holds.length > 0) {
+  const showOutlines = (state.settingMode || (state.prefs.browseOutlines && !useSpot)) && holds.length > 0;
+  if (showOutlines) {
     ctx.save();
     for (const h of holds) {
       if (state.selected[h.id]) continue;
@@ -855,7 +1088,10 @@ function redrawPanelCanvas(pid) {
       ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
       ctx.closePath();
-      ctx.strokeStyle = h.kind === 'volume' ? 'rgba(255, 224, 150, 0.55)' : 'rgba(255, 255, 255, 0.34)';
+      const alphaScale = state.settingMode ? 1 : 0.52;
+      ctx.strokeStyle = h.kind === 'volume'
+        ? `rgba(255, 224, 150, ${(0.55 * alphaScale).toFixed(2)})`
+        : `rgba(255, 255, 255, ${(0.34 * alphaScale).toFixed(2)})`;
       ctx.lineWidth = h.kind === 'volume' ? Math.max(2.6, W * 0.0022) : Math.max(1.6, W * 0.0012);
       ctx.stroke();
     }
@@ -879,8 +1115,7 @@ function redrawPanelCanvas(pid) {
     if (useSpot) {
       ctx.save();
       ctx.clip();
-      if ('filter' in ctx) ctx.filter = 'brightness(1.22) contrast(1.06) saturate(1.12)';
-      ctx.drawImage(img, 0, 0, W, H);
+      ctx.drawImage(brightCanvas || img, 0, 0, W, H);
       ctx.restore();
     }
 
@@ -963,9 +1198,8 @@ const _camDir = new THREE.Vector3();
 
 function updateSpatialPins() {
   if (!camera || !renderer || state.viewMode !== '3d' || !activePinNodes.length) return;
-  const rect = renderer.domElement.getBoundingClientRect();
-  const W = rect.width;
-  const H = rect.height;
+  const W = stageW;
+  const H = stageH;
   if (!W || !H) return;
 
   let offLeftWall = null;
@@ -1079,9 +1313,15 @@ function fireHoldShockwave(holdId, colorHex, doubleEcho = false) {
   if (doubleEcho) setTimeout(spawn, 115);
 }
 
-function startRouteReveal(holdsMap) {
+function cancelRouteReveal() {
+  clearTimeout(activeRevealDelayTimer);
+  activeRevealDelayTimer = null;
   for (const t of revealTimers) clearTimeout(t);
   revealTimers = [];
+}
+
+function startRouteReveal(holdsMap) {
+  cancelRouteReveal();
 
   const entries = Object.entries(holdsMap || {});
   if (entries.length <= 2 || prefersReducedMotion()) {
@@ -1140,32 +1380,33 @@ function getBrowseSheetTargetHeightPx() {
 }
 
 function getUnobstructedWindow() {
-  const host = document.getElementById('gl-host');
-  const W = host?.clientWidth || window.innerWidth;
-  const H = host?.clientHeight || window.innerHeight;
+  const W = stageW || window.innerWidth;
+  const H = stageH || window.innerHeight;
   const topPad = state.appMode === 'create' ? 106 : 56;
 
   let bottomPad = 24;
   if (isDesktopLayout()) {
     bottomPad = state.appMode === 'create' ? 150 : (state.appMode === 'browse' || state.appMode === 'spatial') ? 68 : 24;
   } else {
-    if (state.appMode === 'spatial') {
+    if (liveDragSheetOffsetPx !== null) {
+      const sheetMaxH = Math.max(260, H - 68);
+      const visSheetH = Math.max(112, sheetMaxH - liveDragSheetOffsetPx);
+      bottomPad = Math.max(112, Math.min(H - topPad - 130, visSheetH + 6));
+    } else if (state.appMode === 'spatial') {
       const dock = document.getElementById('spatial-dock-wrap');
       const dockH = dock ? dock.offsetHeight : 112;
       bottomPad = Math.max(112, dockH + 8);
     } else if (state.appMode === 'browse') {
-      const sheet = document.getElementById('panel-shell');
-      const visSheetH = sheet && sheet.classList.contains('is-dragging')
-        ? Math.max(112, H - sheet.getBoundingClientRect().top)
-        : getBrowseSheetTargetHeightPx();
+      const visSheetH = getBrowseSheetTargetHeightPx();
       bottomPad = Math.max(120, Math.min(H - topPad - 130, visSheetH + 6));
     } else if (state.appMode === 'climb') {
-      const dock = document.getElementById('mobile-climb-dock');
-      const dockH = dock && !dock.hidden ? dock.offsetHeight : 136;
-      bottomPad = Math.max(132, dockH + 8);
+      const betaDrawer = document.getElementById('mobile-beta-drawer');
+      const betaInner = document.getElementById('mobile-beta-inner');
+      const extraBeta = (betaDrawer?.dataset.open === 'true' && betaInner) ? betaInner.scrollHeight : 0;
+      bottomPad = Math.max(136, 140 + extraBeta);
     } else if (state.appMode === 'create') {
       const dock = document.getElementById('setter-dock-wrap');
-      const dockH = dock && !dock.hidden ? dock.offsetHeight : 156;
+      const dockH = dock ? dock.offsetHeight : 156;
       bottomPad = Math.max(146, dockH + 8);
     }
   }
@@ -1453,7 +1694,7 @@ function flyToPoint(hit) {
 function syncFitButton() {
   const btn = document.getElementById('fit-cam-btn');
   const inNavMode = state.appMode === 'spatial' || state.appMode === 'browse';
-  if (btn) btn.hidden = !(inNavMode && (state.userOrbited || state.focusedKey !== 'overview'));
+  setVisible(btn, inNavMode && (state.userOrbited || state.focusedKey !== 'overview'));
 }
 
 // ============================================================================
@@ -1542,12 +1783,14 @@ function initThree() {
 
   renderer.domElement.addEventListener('pointerdown', (e) => {
     camTween = null;
-    state.userOrbited = true;
-    syncFitButton();
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (activePointers.size > 1) {
       gestureWasMulti = true;
       downInfo = null;
+      if (!state.userOrbited) {
+        state.userOrbited = true;
+        syncFitButton();
+      }
       spatialDock?.classList.add('is-orbiting');
       return;
     }
@@ -1555,9 +1798,21 @@ function initThree() {
     downInfo = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType };
   });
 
+  renderer.domElement.addEventListener('wheel', () => {
+    camTween = null;
+    if (!state.userOrbited) {
+      state.userOrbited = true;
+      syncFitButton();
+    }
+  }, { passive: true });
+
   renderer.domElement.addEventListener('pointermove', (e) => {
     if (!downInfo || downInfo.id !== e.pointerId) return;
-    if (Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > 10) {
+    if (Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > 8) {
+      if (!state.userOrbited) {
+        state.userOrbited = true;
+        syncFitButton();
+      }
       spatialDock?.classList.add('is-orbiting');
     }
   });
@@ -1611,10 +1866,15 @@ function initThree() {
     downInfo = null;
   });
 
+  stageW = host.clientWidth || window.innerWidth;
+  stageH = host.clientHeight || window.innerHeight;
+
   const ro = new ResizeObserver(() => {
     const w = host.clientWidth;
     const h = host.clientHeight;
     if (!w || !h) return;
+    stageW = w;
+    stageH = h;
     renderer.setSize(w, h);
     updateCameraTargetOffset(true);
     updateSpatialPins();
@@ -1625,9 +1885,13 @@ function initThree() {
   function tick(now) {
     requestAnimationFrame(tick);
 
-    if (Math.abs(targetOffsetY - currentOffsetY) > 0.4) {
-      currentOffsetY += (targetOffsetY - currentOffsetY) * 0.20;
-      applyCameraOffsetNow(host.clientWidth, host.clientHeight, currentOffsetY);
+    const dtSec = lastTickNow ? Math.min(0.05, Math.max(0.004, (now - lastTickNow) / 1000)) : 0.016;
+    lastTickNow = now;
+
+    if (Math.abs(targetOffsetY - currentOffsetY) > 0.35) {
+      const alpha = 1 - Math.exp(-dtSec * 14);
+      currentOffsetY += (targetOffsetY - currentOffsetY) * alpha;
+      applyCameraOffsetNow(stageW, stageH, currentOffsetY);
     }
 
     if (camTween) {
@@ -1649,6 +1913,33 @@ function initThree() {
   requestAnimationFrame(tick);
 }
 
+/** Pre-bake bright & dim wall canvases ONCE per panel so mode switches are 0ms GPU blits! */
+function bakeWallVariants(img) {
+  const W = img.naturalWidth;
+  const H = img.naturalHeight;
+
+  const brightCanvas = document.createElement('canvas');
+  brightCanvas.width = W;
+  brightCanvas.height = H;
+  const bCtx = brightCanvas.getContext('2d');
+  if ('filter' in bCtx) bCtx.filter = 'brightness(1.09) contrast(1.03)';
+  bCtx.drawImage(img, 0, 0, W, H);
+
+  const dimCanvas = document.createElement('canvas');
+  dimCanvas.width = W;
+  dimCanvas.height = H;
+  const dCtx = dimCanvas.getContext('2d');
+  if ('filter' in dCtx) {
+    dCtx.filter = 'saturate(0.32) brightness(0.68)';
+    dCtx.drawImage(img, 0, 0, W, H);
+  } else {
+    dCtx.drawImage(img, 0, 0, W, H);
+    dCtx.fillStyle = 'rgba(17, 17, 16, 0.38)';
+    dCtx.fillRect(0, 0, W, H);
+  }
+  return { brightCanvas, dimCanvas };
+}
+
 /** Progressive non-blocking wall loader with FrontSide hold textures + BackSide solid matte wall backs! */
 function loadGymInto3DProgressive(data, priorityWall = 'overview') {
   const geoms = buildAllPanelGeometries(data.panels);
@@ -1667,8 +1958,6 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
     mesh.userData.panelId = pid;
     scene.add(mesh);
 
-    // Companion BackSide architectural backing on all climbing walls (skip front cutaway 'campus'
-    // so looking into the gym from the front entrance never shows a grey slab blocking Wall A/B!)
     let backMesh = null;
     if (pid !== 'campus') {
       backMesh = new THREE.Mesh(geoms[pid], shellMaterials.panelBackMat);
@@ -1678,20 +1967,21 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
     }
 
     panelRuntime[pid] = {
-      img: null, canvas: null, ctx: null, tex: null,
+      img: null, brightCanvas: null, dimCanvas: null, canvas: null, ctx: null, tex: null,
       mesh, backMesh, geom: geoms[pid], holds: pmeta.holds || [], meta: pmeta,
     };
   }
 
   const pill = document.getElementById('stream-pill');
   const statusEl = document.getElementById('stream-status');
-  if (pill) pill.hidden = false;
+  setVisible(pill, true);
   let loaded = 0;
 
   return Promise.all(
     entries.map(async ([pid, pmeta]) => {
       try {
         const img = await loadImage('./' + pmeta.texture + '?' + ASSET_VER);
+        const { brightCanvas, dimCanvas } = bakeWallVariants(img);
         const canvas = document.createElement('canvas');
         canvas.width = img.naturalWidth;
         canvas.height = img.naturalHeight;
@@ -1704,6 +1994,8 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
 
         const rt = panelRuntime[pid];
         rt.img = img;
+        rt.brightCanvas = brightCanvas;
+        rt.dimCanvas = dimCanvas;
         rt.canvas = canvas;
         rt.ctx = ctx;
         rt.tex = tex;
@@ -1715,7 +2007,7 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
       } finally {
         loaded++;
         if (statusEl) statusEl.textContent = `Loading walls ${loaded}/${entries.length}`;
-        if (loaded >= entries.length && pill) pill.hidden = true;
+        if (loaded >= entries.length) setVisible(pill, false);
       }
     })
   );
@@ -1912,11 +2204,10 @@ function initFlatPinchZoom() {
 // 4-STATE CONSOLIDATED MODE MACHINE: SPATIAL | BROWSE | CLIMB | CREATE
 // ============================================================================
 function closeClimbMorePopover() {
-  try { document.getElementById('climb-more-popover')?.hidePopover(); } catch (_) {}
+  closePopoverAnimated(document.getElementById('climb-more-popover'));
 }
 
 function setAppMode(mode) {
-  // Desktop always has the 380px rail open, so map 'spatial' -> 'browse' on desktop
   const resolved = (mode === 'spatial' && isDesktopLayout()) ? 'browse' : mode;
   state.appMode = resolved;
   state.settingMode = resolved === 'create';
@@ -1925,23 +2216,38 @@ function setAppMode(mode) {
   closeClimbMorePopover();
 
   const isNavMode = resolved === 'spatial' || resolved === 'browse';
-  document.getElementById('top-bar-browse').hidden = !isNavMode;
-  document.getElementById('top-bar-climb').hidden = resolved !== 'climb';
-  document.getElementById('top-bar-create').hidden = resolved !== 'create';
-  document.getElementById('setter-wall-wrap').hidden = resolved !== 'create';
+  const desk = isDesktopLayout();
 
-  document.getElementById('mobile-climb-dock').hidden = resolved !== 'climb' || isDesktopLayout();
-  document.getElementById('setter-dock-wrap').hidden = resolved !== 'create';
+  // Persistent animated chrome: toggle .inert cleanly (ZERO display:none snapping or pointer leaks!)
+  document.getElementById('top-bar-browse').inert = !isNavMode;
+  document.getElementById('top-bar-climb').inert = resolved !== 'climb';
+  document.getElementById('top-bar-create').inert = resolved !== 'create';
+  document.getElementById('setter-wall-wrap').inert = resolved !== 'create';
 
-  const showDeskInspector = resolved === 'climb' && isDesktopLayout();
-  document.getElementById('panel-browse').hidden = showDeskInspector;
-  document.getElementById('panel-inspector').hidden = !showDeskInspector;
+  document.getElementById('spatial-dock-wrap').inert = desk
+    ? (resolved === 'climb' || resolved === 'create')
+    : (resolved !== 'spatial');
+  document.getElementById('mobile-climb-dock').inert = resolved !== 'climb' || desk;
+  document.getElementById('setter-dock-wrap').inert = resolved !== 'create';
+  document.getElementById('panel-shell').inert = !desk && resolved !== 'browse';
+
+  const showDeskInspector = resolved === 'climb' && desk;
+  const browsePane = document.getElementById('panel-browse');
+  const inspPane = document.getElementById('panel-inspector');
+  if (browsePane) {
+    browsePane.dataset.active = String(!showDeskInspector);
+    browsePane.inert = showDeskInspector;
+  }
+  if (inspPane) {
+    inspPane.dataset.active = String(showDeskInspector);
+    inspPane.inert = !showDeskInspector;
+  }
 
   if (isNavMode && state.viewMode === 'flat') {
     setViewMode('3d');
   }
   if (resolved !== 'create') {
-    document.getElementById('setter-hint-pill').hidden = true;
+    setVisible(document.getElementById('setter-hint-pill'), false);
   }
 
   syncFitButton();
@@ -1952,45 +2258,100 @@ function setAppMode(mode) {
   });
 }
 
-function enterSpatialMode({ flyToCurrentWall = false } = {}) {
+function enterSpatialMode({ flyToCurrentWall = false, refreshList = false } = {}) {
+  cancelRouteReveal();
+  const hadHolds = Object.keys(state.selected).length > 0;
+  const wasSetting = state.settingMode;
+  liveDragSheetOffsetPx = null;
   state.activeRouteId = null;
   state.selected = {};
   state.visibleMask = null;
   setAppMode(isDesktopLayout() ? 'browse' : 'spatial');
-  redrawAllPanels();
-  renderRouteLists();
+  if (hadHolds || wasSetting) redrawAllPanels();
+  else rebuildSpatialPinElements();
+  if (refreshList) renderRouteLists();
   if (flyToCurrentWall) {
     requestAnimationFrame(() => flyCameraTo(state.wallFilter || 'overview'));
   }
 }
 
-function enterBrowseMode({ flyToCurrentWall = true } = {}) {
+function enterBrowseMode({ flyToCurrentWall = true, refreshList = false } = {}) {
+  cancelRouteReveal();
+  const hadHolds = Object.keys(state.selected).length > 0;
+  const wasSetting = state.settingMode;
+  liveDragSheetOffsetPx = null;
   state.activeRouteId = null;
   state.selected = {};
   state.visibleMask = null;
   setAppMode('browse');
   if (!isDesktopLayout()) setSheetDetent('browse');
-  redrawAllPanels();
-  renderRouteLists();
+  if (hadHolds || wasSetting) redrawAllPanels();
+  else rebuildSpatialPinElements();
+  if (refreshList) renderRouteLists();
   if (flyToCurrentWall) {
     requestAnimationFrame(() => flyCameraTo(state.wallFilter || 'overview'));
   }
 }
 
-function enterClimbMode(route, { fly = true } = {}) {
+function enterClimbMode(route, { fly = true, slideDir = 0 } = {}) {
   if (!route) return;
+  cancelRouteReveal();
+  liveDragSheetOffsetPx = null;
   state.activeRouteId = route.id;
   state.selected = { ...(route.holds || {}) };
 
-  // Reset mobile Beta drawer cleanly on every climb entry so it never stays stuck open!
+  // Reset mobile Beta drawer cleanly via smooth accordion attribute!
   const betaDrawer = document.getElementById('mobile-beta-drawer');
   const betaToggle = document.getElementById('mobile-beta-toggle');
-  if (betaDrawer) betaDrawer.hidden = true;
+  setOpenAttr(betaDrawer, false);
   if (betaToggle) betaToggle.setAttribute('aria-expanded', 'false');
 
+  // Suppress ascent liquid flood on programmatic climb entry / stepping!
+  const ascRows = [document.getElementById('mobile-ascent-row'), document.getElementById('desk-ascent-row')];
+  for (const row of ascRows) {
+    if (!row) continue;
+    row.classList.add('is-no-anim');
+    for (const b of row.querySelectorAll('.ascent-btn')) {
+      b.style.setProperty('--tx', '50%');
+      b.style.setProperty('--ty', '50%');
+    }
+  }
+
+  const wasBrowseMobile = !isDesktopLayout() && state.appMode === 'browse';
   setAppMode('climb');
   renderClimbView();
-  startRouteReveal(route.holds);
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      for (const row of ascRows) row?.classList.remove('is-no-anim');
+    });
+  });
+
+  if (slideDir !== 0 && !prefersReducedMotion()) {
+    const targetEl = isDesktopLayout()
+      ? document.getElementById('desk-inspector-hero')
+      : document.querySelector('.climb-dock-head');
+    targetEl?.animate(
+      [
+        { opacity: 0.45, transform: `translate3d(${slideDir > 0 ? 16 : -16}px, 0, 0)` },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+    );
+  }
+
+  // On mobile browse -> climb, let the sheet dismiss & climb deck land cleanly before hold ripple starts!
+  if (wasBrowseMobile && !prefersReducedMotion()) {
+    activeRevealDelayTimer = setTimeout(() => {
+      activeRevealDelayTimer = null;
+      if (state.appMode === 'climb' && state.activeRouteId === route.id) {
+        startRouteReveal(route.holds);
+      }
+    }, 100);
+  } else {
+    startRouteReveal(route.holds);
+  }
+
   if (fly) {
     requestAnimationFrame(() => {
       updateCameraTargetOffset(false);
@@ -2002,6 +2363,8 @@ function enterClimbMode(route, { fly = true } = {}) {
 function setViewMode(mode) {
   state.viewMode = mode;
   const isFlat = mode === 'flat';
+  document.body.dataset.view = isFlat ? 'flat' : '3d';
+
   for (const id of ['view-3d-btn', 'setter-3d-btn']) {
     document.getElementById(id)?.setAttribute('aria-pressed', String(!isFlat));
   }
@@ -2011,12 +2374,11 @@ function setViewMode(mode) {
   document.getElementById('gl-host').hidden = isFlat;
   document.getElementById('spatial-pins-layer').hidden = isFlat;
   document.getElementById('edge-indicators-layer').hidden = isFlat;
-  document.getElementById('flat-host').hidden = !isFlat;
-  document.getElementById('flat-zoom-bar').hidden = !isFlat;
+  setVisible(document.getElementById('flat-host'), isFlat);
+  setVisible(document.getElementById('flat-zoom-bar'), isFlat);
 
-  // Hide 3D-only setter hint immediately when switching into 2D!
   if (isFlat) {
-    document.getElementById('setter-hint-pill').hidden = true;
+    setVisible(document.getElementById('setter-hint-pill'), false);
     renderFlatStrip();
     const targetWall = getActiveRoute()?.focus || state.focusedKey;
     if (targetWall && targetWall !== 'overview') scrollToFlatWall(targetWall);
@@ -2039,8 +2401,40 @@ function setViewMode(mode) {
 }
 
 // ============================================================================
-// MOBILE ROUTE TRAY GESTURES (Swipe Up From Dock, Rubber-Band Over-Drag, Swipe Down -> Spatial!)
+// 60FPS MOBILE ROUTE TRAY GESTURES (Reflow Checkpoint, Full-Header Drag,
+// Scroll-Top Pull-Down Handoff & Live Thumb-Tracking Pull-Up From Dock!)
 // ============================================================================
+let sheetCleanupTimer = null;
+
+function commitSheetTransition(sheet, { durationMs = null, easing = null } = {}, applyTargetState) {
+  clearTimeout(sheetCleanupTimer);
+  if (durationMs !== null) sheet.style.setProperty('--sheet-dur', `${durationMs}ms`);
+  else sheet.style.removeProperty('--sheet-dur');
+  if (easing) sheet.style.setProperty('--sheet-ease', easing);
+  else sheet.style.removeProperty('--sheet-ease');
+  sheet.style.setProperty('--sheet-delay', '0ms');
+
+  sheet.classList.remove('is-dragging');
+  // Mandatory reflow checkpoint so the compositor locks the live pixel offset as the transition start!
+  void getComputedStyle(sheet).transform;
+  sheet.style.removeProperty('--sheet-y');
+
+  applyTargetState();
+
+  const cleanup = () => {
+    sheet.style.removeProperty('--sheet-dur');
+    sheet.style.removeProperty('--sheet-ease');
+    sheet.style.removeProperty('--sheet-delay');
+  };
+  sheet.addEventListener('transitionend', (e) => {
+    if (e.target === sheet && e.propertyName === 'transform') {
+      clearTimeout(sheetCleanupTimer);
+      cleanup();
+    }
+  }, { once: true });
+  sheetCleanupTimer = setTimeout(cleanup, (durationMs || 440) + 120);
+}
+
 function setSheetDetent(detent) {
   state.sheetDetent = detent === 'full' ? 'full' : 'browse';
   const sheet = document.getElementById('panel-shell');
@@ -2049,64 +2443,178 @@ function setSheetDetent(detent) {
   updateCameraTargetOffset(false);
 }
 
+function getLiveSheetTranslateY(sheet, fallbackPx) {
+  try {
+    const m = new DOMMatrixReadOnly(getComputedStyle(sheet).transform);
+    if (Number.isFinite(m.m42)) return m.m42;
+  } catch (_) {}
+  return fallbackPx;
+}
+
 function initBottomSheetGestures() {
   const sheet = document.getElementById('panel-shell');
   const grab = document.getElementById('sheet-grab-area');
-  let dragging = false;
-  let startY = 0, startOff = 0, lastY = 0, lastT = 0, velocity = 0;
+  const trayChrome = document.getElementById('tray-mobile-chrome');
+  const browseHead = document.getElementById('browse-head');
+  const browseScroll = document.getElementById('browse-scroll');
+  const trayTrigger = document.getElementById('open-tray-btn');
+
+  let activeDrag = null; // { mode: 'header'|'scroll'|'pullup', pointerId, startX, startY, startOff, lastY, lastT, velocity, moved, captureTarget }
 
   function detentOffsetPx(detent, sheetH) {
-    if (detent === 'full') return 0;
-    return sheetH * 0.26;
+    return detent === 'full' ? 0 : sheetH * 0.26;
   }
 
-  grab.addEventListener('pointerdown', (e) => {
-    if (isDesktopLayout() || state.appMode !== 'browse') return;
-    dragging = true;
-    grab.setPointerCapture(e.pointerId);
-    sheet.classList.add('is-dragging');
-    startY = e.clientY;
-    lastY = e.clientY;
-    lastT = performance.now();
-    velocity = 0;
-    startOff = detentOffsetPx(state.sheetDetent, sheet.offsetHeight);
-  });
-
-  grab.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+  function startLiveDrag(mode, e, captureTarget, initialOff) {
     const sheetH = sheet.offsetHeight || 600;
-    const rawOff = startOff + (e.clientY - startY);
-    // Asymptotic iOS rubber-band resistance above full height!
-    const nextOff = rawOff < 0 ? rawOff * 0.22 : Math.min(sheetH * 1.05, rawOff);
+    const liveOff = initialOff !== null ? initialOff : getLiveSheetTranslateY(sheet, detentOffsetPx(state.sheetDetent, sheetH));
+    activeDrag = {
+      mode,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startOff: liveOff,
+      curOff: liveOff,
+      lastY: e.clientY,
+      lastT: performance.now(),
+      velocity: 0,
+      engaged: mode === 'header' && e.target.closest('#sheet-grab-area') !== null,
+      captureTarget,
+    };
+    if (activeDrag.engaged) {
+      sheet.classList.add('is-dragging');
+      sheet.style.setProperty('--sheet-y', `${liveOff}px`);
+      liveDragSheetOffsetPx = liveOff;
+      try { captureTarget?.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+  }
+
+  function updateLiveDrag(e) {
+    if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+    const dx = e.clientX - activeDrag.startX;
+    const dy = e.clientY - activeDrag.startY;
+
+    if (!activeDrag.engaged) {
+      if (activeDrag.mode === 'header') {
+        if (Math.abs(dy) < 7 && Math.abs(dx) < 7) return;
+        if (Math.abs(dx) > Math.abs(dy)) { activeDrag = null; return; } // let horizontal scrub win!
+      } else if (activeDrag.mode === 'pullup') {
+        if (dy > -8) return;
+        if (Math.abs(dx) > Math.abs(dy)) { activeDrag = null; return; }
+      } else {
+        return;
+      }
+      activeDrag.engaged = true;
+      sheet.classList.add('is-dragging');
+      sheet.style.setProperty('--sheet-y', `${activeDrag.startOff}px`);
+      liveDragSheetOffsetPx = activeDrag.startOff;
+      try { activeDrag.captureTarget?.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+
+    const sheetH = sheet.offsetHeight || 600;
+    const rawOff = activeDrag.startOff + dy;
+    const nextOff = rawOff < 0 ? rawOff * 0.22 : Math.min(sheetH * 1.08, rawOff);
+    activeDrag.curOff = nextOff;
     sheet.style.setProperty('--sheet-y', `${nextOff}px`);
-    const now = performance.now();
-    velocity = (e.clientY - lastY) / Math.max(8, now - lastT);
-    lastY = e.clientY;
-    lastT = now;
-  });
 
-  function finishDrag(e) {
-    if (!dragging) return;
-    dragging = false;
-    sheet.classList.remove('is-dragging');
-    const dy = e.clientY - startY;
-    if (Math.abs(dy) < 8) {
-      setSheetDetent(state.sheetDetent === 'browse' ? 'full' : 'browse');
-      return;
-    }
-    const sheetH = sheet.offsetHeight || 600;
-    const projected = startOff + dy + velocity * 150;
-    if (projected > sheetH * 0.56 || (velocity > 0.55 && dy > 28)) {
-      sheet.style.removeProperty('--sheet-y');
-      haptic(8);
-      enterSpatialMode({ flyToCurrentWall: false });
-      return;
-    }
-    setSheetDetent(projected < sheetH * 0.13 ? 'full' : 'browse');
+    // Zero-layout live camera offset tracking while thumb drags!
+    liveDragSheetOffsetPx = Math.max(0, Math.min(sheetH, nextOff));
+    updateCameraTargetOffset(false);
+
+    const now = performance.now();
+    const dt = Math.max(8, now - activeDrag.lastT);
+    const instV = (e.clientY - activeDrag.lastY) / dt; // px/ms (+ = down, - = up)
+    activeDrag.velocity = activeDrag.velocity * 0.65 + instV * 0.35;
+    activeDrag.lastY = e.clientY;
+    activeDrag.lastT = now;
   }
 
-  grab.addEventListener('pointerup', finishDrag);
-  grab.addEventListener('pointercancel', finishDrag);
+  function finishLiveDrag(e) {
+    if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+    const drag = activeDrag;
+    activeDrag = null;
+    try {
+      if (drag.captureTarget?.hasPointerCapture?.(e.pointerId)) {
+        drag.captureTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch (_) {}
+
+    if (!drag.engaged) {
+      // Stationary tap on grab pill toggles browse <-> full detent
+      if (drag.mode === 'header' && e.target.closest('#sheet-grab-area')) {
+        setSheetDetent(state.sheetDetent === 'browse' ? 'full' : 'browse');
+      }
+      return;
+    }
+
+    // Suppress accidental click on header/trigger buttons after a drag!
+    if (drag.captureTarget) drag.captureTarget._suppressClickUntil = performance.now() + 260;
+
+    const sheetH = sheet.offsetHeight || 600;
+    const staleMs = performance.now() - drag.lastT;
+    const vel = staleMs > 100 ? 0 : drag.velocity;
+    const dy = e.clientY - drag.startY;
+    const curOff = drag.curOff;
+    const projected = curOff + vel * 145;
+
+    liveDragSheetOffsetPx = null;
+
+    if (drag.mode === 'pullup') {
+      const shouldOpen = curOff < sheetH * 0.78 || vel < -0.45;
+      if (shouldOpen) {
+        const nextDetent = projected < sheetH * 0.14 ? 'full' : 'browse';
+        haptic(8);
+        commitSheetTransition(sheet, { durationMs: 360, easing: 'var(--spring-detent)' }, () => {
+          state.sheetDetent = nextDetent;
+          sheet.dataset.detent = nextDetent;
+          setAppMode('browse');
+        });
+      } else {
+        commitSheetTransition(sheet, { durationMs: 210, easing: 'var(--ease-dismiss)' }, () => {
+          setAppMode('spatial');
+        });
+      }
+      return;
+    }
+
+    // Dismiss to Spatial Launch Dock if dragged past threshold or brisk downward flick!
+    if (projected > sheetH * 0.54 || (vel > 0.52 && dy > 26)) {
+      const remaining = Math.max(40, sheetH * 1.08 - curOff);
+      const dur = Math.round(Math.max(150, Math.min(260, remaining / Math.max(0.95, vel))));
+      haptic(8);
+      commitSheetTransition(sheet, { durationMs: dur, easing: 'var(--ease-dismiss)' }, () => {
+        enterSpatialMode({ flyToCurrentWall: false });
+      });
+      return;
+    }
+
+    // Snap smoothly between 'full' and 'browse' detents
+    const nextDetent = projected < sheetH * 0.13 ? 'full' : 'browse';
+    commitSheetTransition(sheet, { durationMs: 360, easing: 'var(--spring-detent)' }, () => {
+      setSheetDetent(nextDetent);
+    });
+  }
+
+  // 1. Full Tray Header Drag (Grab handle + Chrome + Browse Head — excluding horizontal wall scrubber!)
+  for (const el of [trayChrome, browseHead]) {
+    if (!el) continue;
+    el.addEventListener('pointerdown', (e) => {
+      if (isDesktopLayout() || state.appMode !== 'browse') return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (e.target.closest('#tray-wall-bar')) return;
+      startLiveDrag('header', e, el, null);
+    });
+    el.addEventListener('pointermove', updateLiveDrag);
+    el.addEventListener('pointerup', finishLiveDrag);
+    el.addEventListener('pointercancel', finishLiveDrag);
+    el.addEventListener('click', (e) => {
+      if (performance.now() < (el._suppressClickUntil || 0)) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
+  }
+
   grab.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -2114,20 +2622,99 @@ function initBottomSheetGestures() {
     }
   });
 
-  // Swipe-up directly on the collapsed Spatial Morph Pill to expand the Route Tray!
-  const trayTrigger = document.getElementById('open-tray-btn');
-  let tStartY = 0;
-  trayTrigger?.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 1) tStartY = e.touches[0].clientY;
-  }, { passive: true });
-  trayTrigger?.addEventListener('touchend', (e) => {
-    if (!e.changedTouches.length) return;
-    const dy = e.changedTouches[0].clientY - tStartY;
-    if (dy < -24 && state.appMode === 'spatial') {
-      haptic(8);
-      enterBrowseMode({ flyToCurrentWall: false });
-    }
-  }, { passive: true });
+  // 2. Scroll-Top Pull-Down Handoff inside #browse-scroll!
+  if (browseScroll) {
+    let scrollTouch = null;
+    browseScroll.addEventListener('touchstart', (e) => {
+      if (isDesktopLayout() || state.appMode !== 'browse' || e.touches.length !== 1) return;
+      if (browseScroll.scrollTop > 1) return;
+      scrollTouch = {
+        startX: e.touches[0].clientX,
+        startY: e.touches[0].clientY,
+        lastY: e.touches[0].clientY,
+        lastT: performance.now(),
+        velocity: 0,
+        startOff: getLiveSheetTranslateY(sheet, detentOffsetPx(state.sheetDetent, sheet.offsetHeight || 600)),
+        curOff: 0,
+        active: false,
+      };
+    }, { passive: true });
+
+    browseScroll.addEventListener('touchmove', (e) => {
+      if (!scrollTouch || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - scrollTouch.startX;
+      const dy = t.clientY - scrollTouch.startY;
+      if (!scrollTouch.active) {
+        if (browseScroll.scrollTop > 1 || dy < 8 || Math.abs(dx) > Math.abs(dy)) {
+          if (dy < -4 || Math.abs(dx) > 10) scrollTouch = null;
+          return;
+        }
+        scrollTouch.active = true;
+        sheet.classList.add('is-dragging');
+      }
+      if (e.cancelable) e.preventDefault();
+      const sheetH = sheet.offsetHeight || 600;
+      const nextOff = Math.max(0, Math.min(sheetH * 1.08, scrollTouch.startOff + dy));
+      scrollTouch.curOff = nextOff;
+      sheet.style.setProperty('--sheet-y', `${nextOff}px`);
+      liveDragSheetOffsetPx = nextOff;
+      updateCameraTargetOffset(false);
+
+      const now = performance.now();
+      const dt = Math.max(8, now - scrollTouch.lastT);
+      const instV = (t.clientY - scrollTouch.lastY) / dt;
+      scrollTouch.velocity = scrollTouch.velocity * 0.65 + instV * 0.35;
+      scrollTouch.lastY = t.clientY;
+      scrollTouch.lastT = now;
+    }, { passive: false });
+
+    const endScrollDrag = () => {
+      if (!scrollTouch) return;
+      const st = scrollTouch;
+      scrollTouch = null;
+      if (!st.active) return;
+      const sheetH = sheet.offsetHeight || 600;
+      const vel = (performance.now() - st.lastT) > 100 ? 0 : st.velocity;
+      const projected = st.curOff + vel * 145;
+      liveDragSheetOffsetPx = null;
+
+      if (projected > sheetH * 0.54 || vel > 0.52) {
+        const remaining = Math.max(40, sheetH * 1.08 - st.curOff);
+        const dur = Math.round(Math.max(150, Math.min(260, remaining / Math.max(0.95, vel))));
+        haptic(8);
+        commitSheetTransition(sheet, { durationMs: dur, easing: 'var(--ease-dismiss)' }, () => {
+          enterSpatialMode({ flyToCurrentWall: false });
+        });
+      } else {
+        const nextDetent = projected < sheetH * 0.13 ? 'full' : 'browse';
+        commitSheetTransition(sheet, { durationMs: 360, easing: 'var(--spring-detent)' }, () => {
+          setSheetDetent(nextDetent);
+        });
+      }
+    };
+    browseScroll.addEventListener('touchend', endScrollDrag, { passive: true });
+    browseScroll.addEventListener('touchcancel', endScrollDrag, { passive: true });
+  }
+
+  // 3. Live Thumb-Tracking Pull-Up Directly From the Collapsed Spatial Pill!
+  if (trayTrigger) {
+    trayTrigger.addEventListener('pointerdown', (e) => {
+      if (isDesktopLayout() || state.appMode !== 'spatial') return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const sheetH = sheet.offsetHeight || 600;
+      startLiveDrag('pullup', e, trayTrigger, sheetH);
+    });
+    trayTrigger.addEventListener('pointermove', updateLiveDrag);
+    trayTrigger.addEventListener('pointerup', finishLiveDrag);
+    trayTrigger.addEventListener('pointercancel', finishLiveDrag);
+    trayTrigger.addEventListener('click', (e) => {
+      if (performance.now() < (trayTrigger._suppressClickUntil || 0)) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
+  }
 }
 
 // ============================================================================
@@ -2162,6 +2749,8 @@ function updateSpatialDockMorphLabel() {
 
 function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
   state.wallFilter = wallKey || 'overview';
+  try { localStorage.setItem(LAST_WALL_KEY, state.wallFilter); } catch (_) {}
+
   for (const [k, btn] of Object.entries(browseWallBtns)) {
     btn.setAttribute('aria-pressed', String(state.wallFilter === k));
   }
@@ -2183,10 +2772,9 @@ function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
   );
 
   const banner = document.getElementById('wall-filter-banner');
-  if (state.wallFilter === 'overview') {
-    banner.hidden = true;
-  } else {
-    banner.hidden = false;
+  const isFiltered = state.wallFilter !== 'overview';
+  setOpenAttr(banner, isFiltered);
+  if (isFiltered) {
     document.getElementById('wall-filter-text').textContent = `Filtered to ${WALL_LABELS[state.wallFilter] || state.wallFilter}`;
   }
 
@@ -2325,7 +2913,7 @@ function buildWallCapsules() {
     ['wall_D_right', 'D-R'], ['wall_E', 'E'], ['wall_F', 'F'],
   ];
   const selectSetterWall = (k) => {
-    document.getElementById('setter-hint-pill').hidden = true;
+    setVisible(document.getElementById('setter-hint-pill'), false);
     flyCameraTo(k);
     for (const [sk, sb] of Object.entries(setterWallBtns)) {
       sb.setAttribute('aria-pressed', String(sk === k));
@@ -2377,7 +2965,7 @@ function updateSetterCounts() {
 function applyHoldTap(hold) {
   if (!hold || !state.settingMode) return;
   haptic(14);
-  document.getElementById('setter-hint-pill').hidden = true;
+  setVisible(document.getElementById('setter-hint-pill'), false);
   pushUndo();
 
   if (state.activeTool === 'erase' || state.selected[hold.id] === state.activeTool) {
@@ -2387,6 +2975,7 @@ function applyHoldTap(hold) {
     const roleInfo = HOLD_ROLES[state.activeTool];
     if (roleInfo) fireHoldShockwave(hold.id, roleInfo.color, false);
   }
+  saveSetterDraftToSession();
   redrawAllPanels();
 }
 
@@ -2403,7 +2992,7 @@ function renderSetterTools(instantThumb = false) {
 
   const startShort = { start: 'Start', start_l: 'Start L', start_r: 'Start R', start_2: 'Match' };
   document.getElementById('tool-start-label').textContent = startShort[state.startVariant] || 'Start';
-  document.getElementById('setter-start-bar').hidden = !isStart;
+  setOpenAttr(document.getElementById('setter-start-bar'), isStart && !state.openMoreBar);
   for (const btn of document.querySelectorAll('#setter-start-bar [data-start-variant]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.startVariant === state.activeTool));
   }
@@ -2417,7 +3006,7 @@ function renderSetterTools(instantThumb = false) {
   const mInfo = isMore ? moreMeta[state.activeTool] : { label: 'More', color: 'var(--pin-zone)' };
   document.getElementById('tool-more-label').textContent = mInfo.label;
   document.getElementById('tool-more-dot').style.background = mInfo.color;
-  document.getElementById('setter-more-bar').hidden = !state.openMoreBar;
+  setOpenAttr(document.getElementById('setter-more-bar'), state.openMoreBar);
   for (const btn of document.querySelectorAll('#setter-more-bar [data-more-role]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.moreRole === state.activeTool));
   }
@@ -2450,6 +3039,7 @@ function enterSetterMode(routeToEdit = null) {
 
   if (routeToEdit) {
     state.selected = { ...(routeToEdit.holds || {}) };
+    state.editingInitialJson = JSON.stringify(state.selected);
     state.draftCategory = routeToEdit.category || 'custom';
     state.draftGradeIdx = routeToEdit.gradeIndex ?? 3;
     state.draftTapeColor = routeToEdit.tapeColor || '#16A34A';
@@ -2457,10 +3047,21 @@ function enterSetterMode(routeToEdit = null) {
     document.getElementById('route-notes').value = routeToEdit.notes || '';
     document.getElementById('route-tape-label').value = routeToEdit.tapeLabel || '';
   } else {
-    state.selected = {};
-    state.draftCategory = 'custom';
-    state.draftGradeIdx = 3;
-    state.draftTapeColor = '#16A34A';
+    state.editingInitialJson = '{}';
+    let restored = null;
+    try { restored = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch (_) {}
+    if (restored && restored.selected && Object.keys(restored.selected).length > 0) {
+      state.selected = { ...restored.selected };
+      state.draftGradeIdx = Number.isFinite(restored.gradeIdx) ? restored.gradeIdx : 3;
+      state.draftCategory = restored.category === 'gym' ? 'gym' : 'custom';
+      state.draftTapeColor = restored.tapeColor || '#16A34A';
+      showToast('Restored unsaved draft holds', 2000);
+    } else {
+      state.selected = {};
+      state.draftCategory = 'custom';
+      state.draftGradeIdx = 3;
+      state.draftTapeColor = '#16A34A';
+    }
     document.getElementById('route-name').value = '';
     document.getElementById('route-notes').value = '';
     document.getElementById('route-tape-label').value = '';
@@ -2483,30 +3084,38 @@ function enterSetterMode(routeToEdit = null) {
     );
   });
   if (startWall) {
-    document.getElementById('setter-hint-pill').hidden = true;
+    setVisible(document.getElementById('setter-hint-pill'), false);
     flyCameraTo(startWall);
   } else {
-    document.getElementById('setter-hint-pill').hidden = state.viewMode === 'flat';
+    setVisible(document.getElementById('setter-hint-pill'), state.viewMode !== 'flat');
   }
 }
 
 async function requestExitSetterMode() {
   const n = Object.keys(state.selected).length;
-  if (n > 0) {
+  const isDirty = state.editingRouteId
+    ? JSON.stringify(state.selected) !== state.editingInitialJson
+    : n > 0;
+  if (isDirty) {
     const ok = await confirmAction({
       title: 'Discard draft?',
-      desc: `You have ${n} hold${n === 1 ? '' : 's'} placed. Discard your changes?`,
+      desc: state.editingRouteId
+        ? 'Discard your unsaved hold changes on this climb?'
+        : `You have ${n} hold${n === 1 ? '' : 's'} placed. Discard your changes?`,
       okLabel: 'Discard',
       cancelLabel: 'Keep editing',
     });
     if (!ok) return;
   }
+  clearSetterDraftFromSession();
   exitSetterMode(true);
 }
 
 function exitSetterMode(restorePrevious = true) {
   state.openMoreBar = false;
-  document.getElementById('setter-hint-pill').hidden = true;
+  setVisible(document.getElementById('setter-hint-pill'), false);
+  setOpenAttr(document.getElementById('setter-start-bar'), false);
+  setOpenAttr(document.getElementById('setter-more-bar'), false);
 
   const snap = state.savedSnapshot;
   state.savedSnapshot = null;
@@ -2528,7 +3137,7 @@ function exitSetterMode(restorePrevious = true) {
 }
 
 // ============================================================================
-// SERVERLESS URL HASH ROUTE SHARING & QR PLACARD MODALS
+// SERVERLESS URL HASH ROUTE SHARING & PRINTABLE QR PLACARD MODALS
 // ============================================================================
 function encodeRouteToUrl(routeObj) {
   const holdsArr = [];
@@ -2546,6 +3155,7 @@ function encodeRouteToUrl(routeObj) {
     f: routeObj.focus || 'wall_D',
     h: holdsArr,
   };
+  if (routeObj.source === 'cloud' && routeObj.id) payload.cid = routeObj.id;
   if (routeObj.category === 'gym') payload.c = 'g';
   if (routeObj.tapeColor) payload.tc = routeObj.tapeColor;
   if (routeObj.tapeLabel) payload.tl = routeObj.tapeLabel;
@@ -2556,7 +3166,7 @@ function encodeRouteToUrl(routeObj) {
   for (const b of bytes) bin += String.fromCharCode(b);
   const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const url = new URL(window.location.href);
-  url.search = '';
+  url.search = routeObj.source === 'cloud' && routeObj.id ? `?c=${encodeURIComponent(routeObj.id)}` : '';
   url.hash = 'r=' + b64;
   return url.toString();
 }
@@ -2588,6 +3198,7 @@ function decodeRouteFromHash() {
     const detId = 'shared_' + fnv1aHash(jsonStr);
     return {
       id: detId,
+      cloudId: p.cid ? String(p.cid) : null,
       name: String(p.n || 'Shared Climb'),
       gradeIndex: gInfo.idx,
       grade: gInfo.short,
@@ -2616,17 +3227,43 @@ function openRouteShareModal(route, { postPublish = false } = {}) {
   const url = encodeRouteToUrl(route);
 
   document.getElementById('qr-modal-title').textContent = postPublish ? 'Climb Published' : 'Share Climb';
+  const swatch = document.getElementById('qr-climb-grade');
+  if (swatch) {
+    swatch.className = `grade-swatch ${gInfo.cls}`;
+    swatch.innerHTML = formatGradeHtml(gInfo);
+  }
+  document.getElementById('qr-climb-name').textContent = route.name;
+  document.getElementById('qr-climb-sub').textContent = `${WALL_LABELS[route.focus] || 'Gym'} · ${route.setterName || 'Climber'}`;
   document.getElementById('qr-caption').textContent = postPublish
-    ? `"${route.name}" (${gInfo.short}) is live. Scan or send the link.`
-    : `Scan to open "${route.name}" (${gInfo.short}) on any phone.`;
+    ? 'Live on the wall — scan or share this link with your climbing partner.'
+    : 'Scan to open this climb directly on any phone.';
   document.getElementById('share-url-input').value = url;
-  document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, { size: 200 });
+  document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, { size: 204 });
 
   const nativeBtn = document.getElementById('native-share-btn');
   nativeBtn.hidden = typeof navigator.share !== 'function';
   document.getElementById('qr-done-btn').hidden = !postPublish;
 
   document.getElementById('qr-modal').showModal();
+}
+
+/** Build a crisp labeled printable vector placard SVG wrapping the raw QR code */
+function buildGymPlacardSvg(url, wallTitle) {
+  const rawQr = generateQrSvg(url, { size: 380 });
+  const innerMatch = rawQr.match(/<svg[^>]*viewBox="([^"]+)"[^>]*>([\s\S]*?)<\/svg>/i);
+  const vb = innerMatch ? innerMatch[1] : '0 0 380 380';
+  const qrInner = innerMatch ? innerMatch[2] : '';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 760" width="600" height="760">
+  <rect width="600" height="760" rx="36" fill="#FFFFFF"/>
+  <rect x="14" y="14" width="572" height="732" rx="28" fill="none" stroke="#E5E0D8" stroke-width="3"/>
+  <text x="300" y="78" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="3" fill="#CC522B">OPEN CLIMB 3D</text>
+  <text x="300" y="138" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="48" font-weight="800" fill="#1C1917">${escapeHtml(wallTitle.toUpperCase())}</text>
+  <rect x="92" y="176" width="416" height="416" rx="22" fill="#FFFFFF" stroke="#ECE8E1" stroke-width="2"/>
+  <svg x="110" y="194" width="380" height="380" viewBox="${vb}">${qrInner}</svg>
+  <text x="300" y="654" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="24" font-weight="600" fill="#1C1917">Scan to browse climbs &amp; log sends</text>
+  <text x="300" y="694" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="18" font-weight="500" fill="#6C665E">Interactive 3D gym topo · No app install required</text>
+</svg>`;
 }
 
 function renderGymQrModal() {
@@ -2648,12 +3285,13 @@ function renderGymQrModal() {
     });
     host.appendChild(b);
   }
+  const activeLabel = picks.find(([id]) => id === state.gymQrWall)?.[1] || 'All Walls';
   const u = new URL(window.location.href);
   u.hash = '';
   u.search = state.gymQrWall === 'all' ? '' : `?wall=${state.gymQrWall.toUpperCase()}`;
   const url = u.toString();
   document.getElementById('gym-qr-url-input').value = url;
-  document.getElementById('gym-qr-svg-host').innerHTML = generateQrSvg(url, { size: 200 });
+  document.getElementById('gym-qr-svg-host').innerHTML = buildGymPlacardSvg(url, activeLabel);
 }
 
 // ============================================================================
@@ -2822,7 +3460,16 @@ function mergeCloudRoutes(cloudList) {
 }
 
 function sortRoutes(list) {
-  return [...list].sort((a, b) => (a.gradeIndex - b.gradeIndex) || String(a.name).localeCompare(String(b.name)));
+  return [...list].sort((a, b) => {
+    if (state.sortBy === 'newest') {
+      const diff = (toEpochMs(b.createdAtMs) || 0) - (toEpochMs(a.createdAtMs) || 0);
+      if (diff !== 0) return diff;
+    } else if (state.sortBy === 'popular') {
+      const diff = (Number(b.topCount) || 0) - (Number(a.topCount) || 0);
+      if (diff !== 0) return diff;
+    }
+    return (a.gradeIndex - b.gradeIndex) || String(a.name).localeCompare(String(b.name));
+  });
 }
 
 function getActiveRoute() {
@@ -2833,8 +3480,19 @@ function getAscentStatus(routeId) {
   return state.ascents[routeId]?.status || 'none';
 }
 
+function isRouteFlashed(routeId) {
+  return Boolean(state.ascents[routeId]?.status === 'top' && state.ascents[routeId]?.flash);
+}
+
 function routeHasZoneHold(route) {
   return Boolean(route && Object.values(route.holds || {}).includes('zone'));
+}
+
+function isRouteOwnedByMe(route) {
+  if (!route || route.source === 'seed') return false;
+  if (route.source === 'local') return !String(route.id).startsWith('shared_');
+  const me = getCurrentIdentity();
+  return Boolean(me.isCloud && route.setterUid && route.setterUid === me.uid);
 }
 
 function canEditRoute(route) {
@@ -2846,14 +3504,47 @@ function canEditRoute(route) {
 
 function getFilteredRoutesForTab(category) {
   const gf = state.gradeFilters[category] || 'all';
-  return state.routes.filter((r) => {
+  const unsent = Boolean(state.unsentOnly[category]);
+  const filtered = state.routes.filter((r) => {
     if (r.category !== category) return false;
     if (!routeMatchesWall(r, state.wallFilter)) return false;
+    if (unsent && getAscentStatus(r.id) === 'top') return false;
     const g = getGradeInfo(r.gradeIndex);
-    if (gf === 'todo') return getAscentStatus(r.id) !== 'top';
-    if (gf !== 'all') return g.band === gf;
+    if (gf !== 'all' && g.band !== gf) return false;
     return true;
   });
+  return sortRoutes(filtered);
+}
+
+function computeMyProfileStats() {
+  let topCount = 0, zoneCount = 0, faCount = 0, bestGradeIdx = -1;
+  const me = getCurrentIdentity();
+  for (const [rid, v] of Object.entries(state.ascents)) {
+    if (v.status === 'top') {
+      topCount++;
+      const r = state.routes.find((x) => x.id === rid);
+      const gi = r ? r.gradeIndex : (typeof v.gradeIndex === 'number' ? v.gradeIndex : -1);
+      if (gi > bestGradeIdx) bestGradeIdx = gi;
+    } else if (v.status === 'zone') {
+      zoneCount++;
+    }
+  }
+  for (const r of state.routes) {
+    if (r.firstAscents?.[0]?.uid === me.uid) faCount++;
+  }
+  return { topCount, zoneCount, faCount, bestGradeIdx };
+}
+
+function syncMyPublicProfileQuietly() {
+  const me = getCurrentIdentity();
+  if (!state.authSession || !isCloudReady() || (!me.isLinked && !me.hasCustomName)) return;
+  saveUserProfileToCloud({
+    displayName: me.name,
+    avatarColor: me.avatarColor,
+    avatarIcon: me.avatarIcon,
+    useGooglePhoto: me.useGooglePhoto,
+    stats: computeMyProfileStats(),
+  }).catch(() => {});
 }
 
 function setButtonFloodOrigin(btn, evt) {
@@ -2886,23 +3577,29 @@ async function toggleAscent(kind, evt = null) {
   }
 
   haptic(next === 'top' ? [14, 34, 20] : 12);
+  const prevFlash = Boolean(state.ascents[route.id]?.flash);
+  const nextFlash = next === 'top' ? prevFlash : false;
   state.ascents[route.id] = {
     status: next,
-    zonedAt: next === 'zone' || next === 'top' ? (state.ascents[route.id]?.zonedAt || Date.now()) : null,
+    flash: nextFlash,
+    gradeIndex: route.gradeIndex,
+    grade: route.grade,
+    zonedAt: next === 'zone' || next === 'top' ? (toEpochMs(state.ascents[route.id]?.zonedAt) || Date.now()) : null,
     toppedAt: next === 'top' ? Date.now() : null,
+    updatedAt: Date.now(),
   };
   saveLocalAscents();
 
   // Staggered Double Concentric 3D Wall Hold Echo!
   if (next === 'top') {
     const topHoldId = Object.entries(route.holds || {}).find(([, r]) => r === 'top')?.[0];
-    if (topHoldId) fireHoldShockwave(topHoldId, '#126B3E', true);
+    if (topHoldId) fireHoldShockwave(topHoldId, '#1F8A52', true);
   } else if (next === 'zone') {
     const zoneHoldId = Object.entries(route.holds || {}).find(([, r]) => r === 'zone')?.[0];
     if (zoneHoldId) fireHoldShockwave(zoneHoldId, '#6D28D9', true);
   }
 
-  // Strict FA integrity: use me.isLinked (!isAnonymous) or explicit custom name — NEVER stamp anonymous "FA Climber"!
+  // Strict FA integrity: use me.isLinked or explicit custom name — NEVER stamp anonymous "FA Climber"!
   const me = getCurrentIdentity();
   const eligibleForFa = me.isLinked || (me.hasCustomName && route.source !== 'seed');
   let fas = Array.isArray(route.firstAscents) ? [...route.firstAscents] : [];
@@ -2950,6 +3647,10 @@ async function toggleAscent(kind, evt = null) {
   if (state.authSession && isCloudReady()) {
     const res = await syncAscentToCloud(route, prev, next, {
       climberName: me.hasCustomName ? me.name : '',
+      avatarColor: me.avatarColor,
+      avatarIcon: me.avatarIcon,
+      photo: me.photo,
+      flash: nextFlash,
       allowFaClaim: me.isLinked || me.hasCustomName,
     });
     if (res) {
@@ -2960,33 +3661,52 @@ async function toggleAscent(kind, evt = null) {
       renderRouteLists();
       renderAccountModalStats();
     }
+    syncMyPublicProfileQuietly();
+  }
+}
+
+async function toggleFlash() {
+  const route = getActiveRoute();
+  if (!route || getAscentStatus(route.id) !== 'top') return;
+  const nextFlash = !isRouteFlashed(route.id);
+  state.ascents[route.id].flash = nextFlash;
+  state.ascents[route.id].updatedAt = Date.now();
+  saveLocalAscents();
+  haptic(10);
+  renderClimbView();
+  renderRouteLists();
+  renderAccountModalStats();
+  showToast(nextFlash ? 'Tagged as Flash (1st try)' : 'Removed Flash tag', 1500);
+
+  if (state.authSession && isCloudReady()) {
+    const me = getCurrentIdentity();
+    await syncAscentToCloud(route, 'top', 'top', {
+      climberName: me.hasCustomName ? me.name : '',
+      avatarColor: me.avatarColor,
+      avatarIcon: me.avatarIcon,
+      photo: me.photo,
+      flash: nextFlash,
+      allowFaClaim: false,
+    });
   }
 }
 
 // ============================================================================
-// UI RENDERING: TOKYO TOPO LEDGER CATALOG & CLIMB VIEW (MOBILE + DESKTOP)
+// UI RENDERING: CATALOG, INDEPENDENT UNSENT + SORT, CLIMB VIEW & SOCIAL SHEETS
 // ============================================================================
 function renderFilterChipsForTab(category, containerId) {
   const el = document.getElementById(containerId);
   const activeFilter = state.gradeFilters[category] || 'all';
+  const unsentOn = Boolean(state.unsentOnly[category]);
   const filters = [
-    { id: 'all',  label: 'Any' },
-    { id: 'beg',  label: '8–6級' },
-    { id: 'mid',  label: '5–3級' },
-    { id: 'adv',  label: '2–1級' },
-    { id: 'dan',  label: '初段+' },
-    { sep: true },
-    { id: 'todo', label: 'Unsent' },
+    { id: 'all', label: 'Any' },
+    { id: 'beg', label: '8–6級' },
+    { id: 'mid', label: '5–3級' },
+    { id: 'adv', label: '2–1級' },
+    { id: 'dan', label: '初段+' },
   ];
   el.innerHTML = '';
   for (const f of filters) {
-    if (f.sep) {
-      const sep = document.createElement('span');
-      sep.className = 'filter-sep';
-      sep.setAttribute('aria-hidden', 'true');
-      el.appendChild(sep);
-      continue;
-    }
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'filter-chip';
@@ -2998,6 +3718,21 @@ function renderFilterChipsForTab(category, containerId) {
     });
     el.appendChild(b);
   }
+  const sep = document.createElement('span');
+  sep.className = 'filter-sep';
+  sep.setAttribute('aria-hidden', 'true');
+  el.appendChild(sep);
+
+  const uBtn = document.createElement('button');
+  uBtn.type = 'button';
+  uBtn.className = 'filter-chip';
+  uBtn.textContent = 'Unsent';
+  uBtn.setAttribute('aria-pressed', String(unsentOn));
+  uBtn.addEventListener('click', () => {
+    state.unsentOnly[category] = !state.unsentOnly[category];
+    renderRouteLists();
+  });
+  el.appendChild(uBtn);
 }
 
 function renderSingleRouteList(category, listElId, filterElId) {
@@ -3014,18 +3749,19 @@ function renderSingleRouteList(category, listElId, filterElId) {
     const li = document.createElement('li');
     li.className = 'empty-list-box';
     const hasWall = state.wallFilter !== 'overview';
-    const hasGrade = (state.gradeFilters[category] || 'all') !== 'all';
+    const hasGrade = (state.gradeFilters[category] || 'all') !== 'all' || state.unsentOnly[category];
     const msg = hasWall
-      ? `No ${category === 'gym' ? 'gym tape' : 'custom'} climbs on ${WALL_LABELS[state.wallFilter]}.`
+      ? `No ${category === 'gym' ? 'gym tape' : 'custom'} climbs match on ${WALL_LABELS[state.wallFilter]}.`
       : `No ${category === 'gym' ? 'gym tape' : 'custom'} climbs match this filter.`;
     li.innerHTML = `<span>${escapeHtml(msg)}</span>`;
     if (hasWall || hasGrade) {
       const reset = document.createElement('button');
       reset.type = 'button';
       reset.className = 'btn-tonal';
-      reset.textContent = hasWall ? 'Show all walls' : 'Show all grades';
+      reset.textContent = hasWall ? 'Show all walls' : 'Reset filters';
       reset.addEventListener('click', () => {
         state.gradeFilters[category] = 'all';
+        state.unsentOnly[category] = false;
         if (hasWall) setWallFilter('overview', { fly: true });
         else renderRouteLists();
       });
@@ -3038,6 +3774,7 @@ function renderSingleRouteList(category, listElId, filterElId) {
   for (const r of filtered) {
     const g = getGradeInfo(r.gradeIndex);
     const st = getAscentStatus(r.id);
+    const flashed = isRouteFlashed(r.id);
     const wallTxt = WALL_LABELS[r.focus] || 'Gym';
     const holdN = Object.keys(r.holds || {}).length;
     const sendsTxt = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : `${holdN} holds`;
@@ -3052,7 +3789,9 @@ function renderSingleRouteList(category, listElId, filterElId) {
       : '';
 
     const statusHtml = st === 'top'
-      ? `<span class="row-status-tag is-top">Topped</span>`
+      ? (flashed
+        ? `<span class="row-status-tag is-flash">⚡ Flash</span>`
+        : `<span class="row-status-tag is-top">Topped</span>`)
       : st === 'zone'
         ? `<span class="row-status-tag is-zone">Zoned</span>`
         : '';
@@ -3064,7 +3803,7 @@ function renderSingleRouteList(category, listElId, filterElId) {
 
     btn.innerHTML = `
       <span class="route-row-main">
-        <span class="grade-swatch ${g.cls}">${escapeHtml(g.short)}</span>
+        <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
         <span class="route-row-text">
           <span class="route-row-name">${escapeHtml(r.name)}</span>
           <span class="route-row-sub">${tapeDot}${escapeHtml(wallTxt)}${tapePart}${setterPart} · ${escapeHtml(sendsTxt)}</span>
@@ -3085,6 +3824,10 @@ function renderSingleRouteList(category, listElId, filterElId) {
 }
 
 function renderRouteLists() {
+  const sortNames = { grade: 'Grade', newest: 'Newest', popular: 'Popular' };
+  const sortLbl = document.getElementById('catalog-sort-label');
+  if (sortLbl) sortLbl.textContent = sortNames[state.sortBy] || 'Grade';
+
   renderSingleRouteList('custom', 'route-list-custom', 'filter-custom');
   renderSingleRouteList('gym', 'route-list-gym', 'filter-gym');
   updateSpatialDockMorphLabel();
@@ -3114,6 +3857,7 @@ function renderClimbView() {
 
   const g = getGradeInfo(r.gradeIndex);
   const st = getAscentStatus(r.id);
+  const flashed = isRouteFlashed(r.id);
   const hasZone = routeHasZoneHold(r);
   const editable = canEditRoute(r);
   const wallTxt = WALL_LABELS[r.focus] || 'Gym';
@@ -3135,19 +3879,40 @@ function renderClimbView() {
     if (b) b.disabled = !hasNext;
   }
 
-  // ---- Mobile Climb Deck ----
+  // ---- Mobile Climb Deck (now includes Gym Tape indicator too!) ----
   const mGrade = document.getElementById('mobile-climb-grade');
   mGrade.className = `grade-swatch ${g.cls}`;
-  mGrade.textContent = g.short;
+  mGrade.innerHTML = formatGradeHtml(g);
   document.getElementById('mobile-climb-name').textContent = r.name;
-  document.getElementById('mobile-climb-meta').textContent = `${wallTxt} · ${r.setterName || 'Gym'} · ${sendsText}`;
+
+  const tapeInline = r.category === 'gym' && r.tapeLabel
+    ? `<span class="tape-dot" style="background:${escapeHtml(r.tapeColor || '#16A34A')}"></span>${escapeHtml(r.tapeLabel)} · `
+    : '';
+  document.getElementById('mobile-climb-meta').innerHTML =
+    `${tapeInline}${escapeHtml(wallTxt)} · ${escapeHtml(r.setterName || 'Gym')} · ${escapeHtml(sendsText)}`;
   document.getElementById('mobile-beta-notes').textContent = notesText;
   document.getElementById('mobile-beta-edit-btn').hidden = !editable;
+
+  // Setter row (interactive if setterUid is present!)
+  const me = getCurrentIdentity();
+  const isMeSetter = r.setterUid && r.setterUid === me.uid;
+  const setterBadgeOpts = {
+    name: r.setterName || 'Home Gym',
+    photo: isMeSetter ? me.photo : (r.setterPhoto || ''),
+    avatarColor: isMeSetter ? me.avatarColor : '',
+    avatarIcon: isMeSetter ? me.avatarIcon : 'initials',
+    useGooglePhoto: isMeSetter ? me.useGooglePhoto : true,
+  };
+  renderAvatarBadge(document.getElementById('mobile-setter-avatar'), setterBadgeOpts);
+  renderAvatarBadge(document.getElementById('desk-setter-avatar'), setterBadgeOpts);
+  document.getElementById('mobile-setter-label').textContent = `Set by ${r.setterName || 'Home Gym'}`;
+  const canInspectSetter = Boolean(r.setterUid || r.setterName);
+  document.getElementById('mobile-setter-chev').hidden = !canInspectSetter;
 
   // ---- Desktop Inspector ----
   const dGrade = document.getElementById('desk-climb-grade');
   dGrade.className = `grade-swatch is-lg ${g.cls}`;
-  dGrade.textContent = g.short;
+  dGrade.innerHTML = formatGradeHtml(g);
   document.getElementById('desk-wall-tag').textContent = wallTxt;
   const dTape = document.getElementById('desk-tape-pill');
   if (r.category === 'gym' && r.tapeLabel) {
@@ -3159,9 +3924,18 @@ function renderClimbView() {
   document.getElementById('desk-climb-name').textContent = r.name;
   document.getElementById('desk-climb-meta').textContent = `Set by ${r.setterName || 'Gym'} · ${holdN} holds`;
   document.getElementById('desk-climb-notes').textContent = notesText;
-  document.getElementById('desk-sends-count').textContent = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : '';
 
-  // Hold Key folded inside Mobile Beta drawer & Desktop Inspector
+  const mySt = getAscentStatus(r.id);
+  const effTopCount = Math.max(Number(r.topCount || 0), mySt === 'top' ? 1 : 0);
+  const effZoneCount = Math.max(Number(r.zoneCount || 0), mySt !== 'none' ? 1 : 0);
+  const totalAscents = effTopCount + Math.max(0, effZoneCount - effTopCount);
+  const sendsLabel = effTopCount > 0
+    ? `${effTopCount} Topped`
+    : (totalAscents > 0 ? `${totalAscents} Zoned` : 'Ascents');
+  document.getElementById('desk-sends-count').textContent = totalAscents > 0 ? `${sendsLabel} ›` : 'View ›';
+  document.getElementById('mobile-sends-label').textContent = sendsLabel;
+
+  // Hold Key
   const legendItems = buildRoleLegendItems(r.holds);
   const legendHtml = legendItems.map((it) =>
     `<span class="legend-item"><span class="role-dot" style="background:${it.color}"></span><span>${it.label}</span></span>`
@@ -3169,16 +3943,33 @@ function renderClimbView() {
   document.getElementById('desk-role-legend').innerHTML = legendHtml;
   document.getElementById('mobile-role-legend').innerHTML = legendHtml;
 
-  // Verified First Ascent Podium (never shows anonymous "Guest"!)
+  // Verified First Ascent Podium (interactive badges on Desktop; whole row opens Ascents Sheet on Mobile!)
   const fas = (Array.isArray(r.firstAscents) ? r.firstAscents : []).filter((f) => f && f.name && f.name.toLowerCase() !== 'guest');
   const medals = ['FA', '#2', '#3'];
-  const faHtml = fas.length
-    ? fas.slice(0, 3).map((f, i) => `<span class="fa-badge"><span>${medals[i]}</span><span>${escapeHtml(f.name)}</span></span>`).join('')
-    : `<span class="fa-empty">${r.source === 'cloud' ? 'First Ascent open' : 'Log your send to track progress'}</span>`;
-  document.getElementById('mobile-fa-row').innerHTML = faHtml;
-  document.getElementById('desk-fa-row').innerHTML = faHtml;
+  const mobileFaHtml = fas.length
+    ? fas.slice(0, 2).map((f, i) => `<span class="fa-badge is-sm"><span>${medals[i]}</span><span>${escapeHtml(f.name)}</span></span>`).join('')
+    : `<span class="fa-empty">${r.source === 'cloud' ? 'First Ascent open' : 'Community ascents'}</span>`;
+  document.getElementById('mobile-fa-row').innerHTML = mobileFaHtml;
 
-  // Ascent Keys
+  const deskFaRow = document.getElementById('desk-fa-row');
+  deskFaRow.innerHTML = '';
+  if (fas.length) {
+    fas.slice(0, 3).forEach((f, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fa-badge is-clickable';
+      btn.innerHTML = `<span>${medals[i]}</span><span>${escapeHtml(f.name)}</span>`;
+      btn.addEventListener('click', () => {
+        if (f.uid) openClimberModal(f.uid, { name: f.name, photo: f.photo || '' });
+        else openAscentsModal(r);
+      });
+      deskFaRow.appendChild(btn);
+    });
+  } else {
+    deskFaRow.innerHTML = `<span class="fa-empty">${r.source === 'cloud' ? 'First Ascent open — be the first to top it' : 'Log your send to track progress'}</span>`;
+  }
+
+  // Ascent Keys & Quiet Non-Blocking Flash Toggle
   const isTopped = st === 'top';
   const isZonedOnly = st === 'zone';
   for (const prefix of ['mobile', 'desk']) {
@@ -3191,10 +3982,24 @@ function renderClimbView() {
 
     tBtn.setAttribute('aria-pressed', String(isTopped));
     document.getElementById(`${prefix}-top-label`).textContent = isTopped ? 'Topped' : (hasZone ? 'Top' : 'Mark Topped');
+
+    const flBtn = document.getElementById(`${prefix}-flash-btn`);
+    if (flBtn) {
+      flBtn.hidden = !isTopped;
+      flBtn.setAttribute('aria-pressed', String(flashed));
+      const flLbl = document.getElementById(`${prefix}-flash-label`);
+      if (flLbl) {
+        flLbl.textContent = prefix === 'desk'
+          ? (flashed ? 'Flashed (1st try)' : 'Tag as Flash (1st try)')
+          : (flashed ? 'Flashed' : 'Tag Flash');
+      }
+    }
   }
+  document.getElementById('mobile-drawer-foot').hidden = !(isTopped || editable);
 
   document.getElementById('pop-edit-btn').hidden = !editable;
   document.getElementById('pop-delete-btn').hidden = !editable;
+  document.getElementById('pop-delete-sep').hidden = !editable;
   document.getElementById('desk-edit-btn').hidden = !editable;
   document.getElementById('desk-delete-btn').hidden = !editable;
   document.getElementById('pop-spotlight-label').textContent = state.spotlight ? 'Brighten full wall' : 'Dim surrounding wall';
@@ -3208,8 +4013,401 @@ function stepClimb(delta) {
   const next = list[idx + delta];
   if (next) {
     haptic(8);
-    enterClimbMode(next, { fly: true });
+    enterClimbMode(next, { fly: true, slideDir: delta });
   }
+}
+
+// ============================================================================
+// SOCIAL SHEETS: ROUTE ASCENTS ("TOPPED BY / ZONED BY") & CLIMBER MINI-PROFILE
+// ============================================================================
+function renderAscentsModalList() {
+  const route = state.routes.find((r) => r.id === state.ascentsModalRouteId);
+  if (!route) return;
+
+  const listEl = document.getElementById('ascents-list');
+  const emptyEl = document.getElementById('ascents-empty-note');
+  const filterBar = document.getElementById('ascents-filter-bar');
+  const guestFoot = document.getElementById('ascents-guest-foot');
+  const guestText = document.getElementById('ascents-guest-text');
+  const addNameBtn = document.getElementById('ascents-add-name-btn');
+
+  for (const b of filterBar.querySelectorAll('button[data-ascent-filter]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.ascentFilter === state.ascentsFilter));
+  }
+
+  const all = state.ascentsList;
+  const hasZones = all.some((x) => x.status === 'zone');
+  filterBar.hidden = !(all.length > 0 && hasZones);
+
+  const visible = all.filter((item) => {
+    if (state.ascentsFilter === 'top') return item.status === 'top';
+    if (state.ascentsFilter === 'zone') return item.status === 'zone';
+    return true;
+  });
+
+  listEl.innerHTML = '';
+  for (const item of visible) {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ascent-person-btn';
+
+    const main = document.createElement('span');
+    main.className = 'ascent-person-main';
+
+    const av = document.createElement('span');
+    av.className = 'avatar-dot is-sm';
+    av.setAttribute('aria-hidden', 'true');
+    renderAvatarBadge(av, {
+      name: item.name,
+      photo: item.photo,
+      avatarColor: item.avatarColor,
+      avatarIcon: item.avatarIcon,
+      useGooglePhoto: Boolean(item.photo),
+    });
+
+    const txt = document.createElement('span');
+    txt.className = 'ascent-person-text';
+    const when = formatRelativeTime(item.atMs);
+    txt.innerHTML = `
+      <span class="ascent-person-name">${escapeHtml(item.name)}</span>
+      ${when ? `<span class="sub-meta">${escapeHtml(when)}</span>` : ''}
+    `;
+    main.append(av, txt);
+
+    const trail = document.createElement('span');
+    trail.className = 'ascent-person-trail';
+    const badgeCls = item.status === 'top' ? (item.flash ? 'is-flash' : 'is-top') : 'is-zone';
+    const badgeLbl = item.status === 'top' ? (item.flash ? '⚡ Flash' : 'Topped') : 'Zoned';
+    trail.innerHTML = `
+      <span class="row-status-tag ${badgeCls}">${badgeLbl}</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+    `;
+
+    btn.append(main, trail);
+    btn.addEventListener('click', () => {
+      closeModalAnimated(document.getElementById('ascents-modal'));
+      setTimeout(() => {
+        openClimberModal(item.uid, {
+          name: item.name,
+          photo: item.photo,
+          avatarColor: item.avatarColor,
+          avatarIcon: item.avatarIcon,
+        }, { fromRouteId: route.id });
+      }, 170);
+    });
+    li.appendChild(btn);
+    listEl.appendChild(li);
+  }
+
+  listEl.hidden = visible.length === 0;
+  emptyEl.hidden = visible.length > 0;
+
+  // Anonymous/unnamed guest footer
+  const totalCloudTops = Number(route.topCount || 0);
+  const namedTops = all.filter((x) => x.status === 'top').length;
+  const anonDiff = Math.max(0, totalCloudTops - namedTops);
+  const me = getCurrentIdentity();
+  const myStatus = getAscentStatus(route.id);
+  const iAmUnnamedSender = myStatus !== 'none' && !me.isLinked && !me.hasCustomName;
+
+  if (anonDiff > 0 || iAmUnnamedSender) {
+    guestFoot.hidden = false;
+    guestText.textContent = iAmUnnamedSender
+      ? 'Your send is anonymous — add a climber name to appear here.'
+      : `+ ${anonDiff} anonymous guest send${anonDiff === 1 ? '' : 's'}`;
+    addNameBtn.hidden = !iAmUnnamedSender;
+  } else {
+    guestFoot.hidden = true;
+  }
+}
+
+async function openAscentsModal(route) {
+  if (!route) return;
+  state.ascentsModalRouteId = route.id;
+  state.ascentsFilter = 'all';
+  state.ascentsList = [];
+
+  const g = getGradeInfo(route.gradeIndex);
+  const sw = document.getElementById('ascents-grade-swatch');
+  sw.className = `grade-swatch ${g.cls}`;
+  sw.innerHTML = formatGradeHtml(g);
+  document.getElementById('ascents-modal-title').textContent = route.name;
+
+  const mySt = getAscentStatus(route.id);
+  const topCount = Math.max(Number(route.topCount || 0), mySt === 'top' ? 1 : 0);
+  const zoneTotal = Math.max(Number(route.zoneCount || 0), mySt !== 'none' ? 1 : 0);
+  const zoneOnlyCount = Math.max(0, zoneTotal - topCount);
+  document.getElementById('ascents-modal-sub').textContent =
+    `${topCount} Topped${zoneOnlyCount ? ` · ${zoneOnlyCount} Zoned` : ''}`;
+
+  // Podium strip
+  const podium = document.getElementById('ascents-podium');
+  const fas = (Array.isArray(route.firstAscents) ? route.firstAscents : []).filter((f) => f && f.name && f.name.toLowerCase() !== 'guest');
+  const medals = ['★ FA', '#2 Ascent', '#3 Ascent'];
+  podium.innerHTML = '';
+  if (fas.length) {
+    podium.hidden = false;
+    fas.slice(0, 3).forEach((f, i) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'podium-card';
+      const av = document.createElement('span');
+      av.className = 'avatar-dot is-sm';
+      renderAvatarBadge(av, { name: f.name, photo: f.photo || '', useGooglePhoto: Boolean(f.photo) });
+      card.innerHTML = `<span class="podium-rank">${medals[i]}</span>`;
+      card.appendChild(av);
+      const nm = document.createElement('span');
+      nm.className = 'podium-name';
+      nm.textContent = f.name;
+      card.appendChild(nm);
+      card.addEventListener('click', () => {
+        if (!f.uid) return;
+        closeModalAnimated(document.getElementById('ascents-modal'));
+        setTimeout(() => openClimberModal(f.uid, { name: f.name, photo: f.photo || '' }, { fromRouteId: route.id }), 170);
+      });
+      podium.appendChild(card);
+    });
+  } else {
+    podium.hidden = true;
+  }
+
+  const loadingEl = document.getElementById('ascents-loading');
+  const listEl = document.getElementById('ascents-list');
+  const emptyEl = document.getElementById('ascents-empty-note');
+  listEl.hidden = true;
+  emptyEl.hidden = true;
+  loadingEl.hidden = route.source !== 'cloud';
+
+  const dlg = document.getElementById('ascents-modal');
+  if (!dlg.open) dlg.showModal();
+
+  let sends = [];
+  if (route.source === 'cloud' && isCloudReady()) {
+    sends = await fetchRouteSends(route.id);
+  }
+
+  // Merge verified FAs & current named local send if not yet in sends subcollection
+  const byUid = new Map();
+  for (const s of sends) byUid.set(s.uid, s);
+
+  const me = getCurrentIdentity();
+  const myAsc = state.ascents[route.id];
+  if (myAsc && (myAsc.status === 'top' || myAsc.status === 'zone') && (me.isLinked || me.hasCustomName) && !byUid.has(me.uid)) {
+    byUid.set(me.uid, {
+      uid: me.uid,
+      routeId: route.id,
+      name: me.name,
+      photo: me.photo,
+      avatarColor: me.avatarColor,
+      avatarIcon: me.avatarIcon,
+      status: myAsc.status,
+      flash: Boolean(myAsc.flash),
+      atMs: toEpochMs(myAsc.status === 'top' ? myAsc.toppedAt : myAsc.zonedAt),
+    });
+  }
+  for (const f of fas) {
+    if (f.uid && !byUid.has(f.uid)) {
+      byUid.set(f.uid, {
+        uid: f.uid,
+        routeId: route.id,
+        name: f.name,
+        photo: f.photo || '',
+        avatarColor: '',
+        avatarIcon: 'initials',
+        status: 'top',
+        flash: false,
+        atMs: toEpochMs(f.at),
+      });
+    }
+  }
+
+  state.ascentsList = [...byUid.values()].sort((a, b) => (b.atMs || 0) - (a.atMs || 0));
+  loadingEl.hidden = true;
+  renderAscentsModalList();
+}
+
+function activateClimberTab(tabId, instant = false) {
+  state.climberTab = tabId === 'sends' ? 'sends' : 'sets';
+  const isSends = state.climberTab === 'sends';
+  document.getElementById('ctab-sets').setAttribute('aria-selected', String(!isSends));
+  document.getElementById('ctab-sends').setAttribute('aria-selected', String(isSends));
+  document.getElementById('cpanel-sets').hidden = isSends;
+  document.getElementById('cpanel-sends').hidden = !isSends;
+  moveLiquidThumb(
+    document.getElementById('climber-tab-bar'),
+    document.getElementById('climber-tab-thumb'),
+    document.getElementById(isSends ? 'ctab-sends' : 'ctab-sets'),
+    { instant }
+  );
+}
+
+function jumpToClimbFromModal(dlg, route) {
+  closeModalAnimated(dlg);
+  if (!routeMatchesWall(route, state.wallFilter)) {
+    setWallFilter('overview', { fly: false, instantThumb: true });
+  }
+  if (state.gradeFilters[route.category] !== 'all' || state.unsentOnly[route.category]) {
+    state.gradeFilters[route.category] = 'all';
+    state.unsentOnly[route.category] = false;
+  }
+  activateCategoryTab(route.category, true);
+  renderRouteLists();
+  enterClimbMode(route, { fly: true });
+}
+
+async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } = {}) {
+  const me = getCurrentIdentity();
+  const isMe = Boolean(uid && uid === me.uid);
+  state.climberProfileUid = uid || null;
+  state.climberReturnToRouteId = fromRouteId;
+
+  const backBtn = document.getElementById('climber-back-btn');
+  backBtn.hidden = !fromRouteId;
+
+  const displayName = (isMe ? me.name : fallbackInfo.name) || 'Climber';
+  document.getElementById('climber-modal-title').textContent = isMe ? 'Your Public Card' : 'Climber';
+  document.getElementById('climber-name').textContent = displayName;
+  document.getElementById('climber-role-sub').textContent = isMe ? 'How other climbers see you' : 'Gym Climber';
+  renderAvatarBadge(document.getElementById('climber-avatar'), {
+    name: displayName,
+    photo: isMe ? me.photo : (fallbackInfo.photo || ''),
+    avatarColor: isMe ? me.avatarColor : (fallbackInfo.avatarColor || ''),
+    avatarIcon: isMe ? me.avatarIcon : (fallbackInfo.avatarIcon || 'initials'),
+    useGooglePhoto: isMe ? me.useGooglePhoto : Boolean(fallbackInfo.photo),
+  });
+
+  // Populate Set Climbs immediately from loaded catalog!
+  const setRoutes = state.routes.filter((r) =>
+    (uid && r.setterUid === uid) ||
+    (!uid && fallbackInfo.name && r.setterName === fallbackInfo.name)
+  );
+  const faCountLocal = uid
+    ? state.routes.filter((r) => r.firstAscents?.[0]?.uid === uid).length
+    : 0;
+
+  document.getElementById('climber-sets').textContent = String(setRoutes.length);
+  document.getElementById('climber-fas').textContent = String(faCountLocal);
+  document.getElementById('climber-tops').textContent = isMe ? String(computeMyProfileStats().topCount) : '—';
+
+  const setsList = document.getElementById('climber-sets-list');
+  const setsEmpty = document.getElementById('climber-sets-empty');
+  const dlg = document.getElementById('climber-modal');
+  setsList.innerHTML = '';
+  for (const r of setRoutes) {
+    const g = getGradeInfo(r.gradeIndex);
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'route-row-btn';
+    b.innerHTML = `
+      <span class="route-row-main">
+        <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
+        <span class="route-row-text">
+          <span class="route-row-name">${escapeHtml(r.name)}</span>
+          <span class="route-row-sub">${escapeHtml(WALL_LABELS[r.focus] || 'Gym')} · ${r.topCount || 0} send${r.topCount === 1 ? '' : 's'}</span>
+        </span>
+      </span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+    `;
+    b.addEventListener('click', () => jumpToClimbFromModal(dlg, r));
+    li.appendChild(b);
+    setsList.appendChild(li);
+  }
+  setsList.hidden = setRoutes.length === 0;
+  setsEmpty.hidden = setRoutes.length > 0;
+
+  // Default to Recent Sends if they have 0 set climbs!
+  activateClimberTab(setRoutes.length > 0 ? 'sets' : 'sends', true);
+
+  const sendsLoading = document.getElementById('climber-sends-loading');
+  const sendsList = document.getElementById('climber-sends-list');
+  const sendsEmpty = document.getElementById('climber-sends-empty');
+  sendsList.innerHTML = '';
+  sendsList.hidden = true;
+  sendsEmpty.hidden = true;
+  sendsLoading.hidden = !(uid && isCloudReady());
+
+  if (!dlg.open) dlg.showModal();
+  requestAnimationFrame(() => activateClimberTab(state.climberTab, true));
+
+  // Lazy-fetch public profile & recent sends in parallel
+  let pubProfile = null;
+  let recentSends = [];
+  if (uid && isCloudReady()) {
+    [pubProfile, recentSends] = await Promise.all([
+      fetchPublicProfile(uid),
+      fetchClimberRecentSends(uid),
+    ]);
+  }
+  if (state.climberProfileUid !== uid) return;
+
+  if (pubProfile) {
+    document.getElementById('climber-name').textContent = pubProfile.displayName || displayName;
+    renderAvatarBadge(document.getElementById('climber-avatar'), {
+      name: pubProfile.displayName || displayName,
+      photo: pubProfile.photoURL || '',
+      avatarColor: pubProfile.avatarColor || '',
+      avatarIcon: pubProfile.avatarIcon || 'initials',
+      useGooglePhoto: pubProfile.useGooglePhoto,
+    });
+    document.getElementById('climber-tops').textContent = String(pubProfile.topCount || recentSends.filter((s) => s.status === 'top').length);
+    document.getElementById('climber-fas').textContent = String(Math.max(faCountLocal, pubProfile.faCount || 0));
+    if (pubProfile.bestGradeIdx >= 0) {
+      const bg = getGradeInfo(pubProfile.bestGradeIdx);
+      document.getElementById('climber-role-sub').textContent = `Best ${formatGradeText(bg)}`;
+    }
+  } else {
+    const topsInSends = recentSends.filter((s) => s.status === 'top').length;
+    if (!isMe) document.getElementById('climber-tops').textContent = String(topsInSends);
+  }
+
+  // Fallback to local ascents if inspecting own public card
+  if (isMe && !recentSends.length) {
+    for (const [rid, a] of Object.entries(state.ascents)) {
+      if (a.status === 'top' || a.status === 'zone') {
+        recentSends.push({
+          uid: me.uid,
+          routeId: rid,
+          status: a.status,
+          flash: Boolean(a.flash),
+          atMs: toEpochMs(a.status === 'top' ? a.toppedAt : a.zonedAt),
+        });
+      }
+    }
+    recentSends.sort((a, b) => (b.atMs || 0) - (a.atMs || 0));
+  }
+
+  sendsLoading.hidden = true;
+  let shownSends = 0;
+  for (const s of recentSends) {
+    const r = state.routes.find((x) => x.id === s.routeId);
+    if (!r) continue;
+    shownSends++;
+    const g = getGradeInfo(r.gradeIndex);
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'route-row-btn';
+    const when = formatRelativeTime(s.atMs);
+    const badgeCls = s.status === 'top' ? (s.flash ? 'is-flash' : 'is-top') : 'is-zone';
+    const badgeLbl = s.status === 'top' ? (s.flash ? '⚡ Flash' : 'Topped') : 'Zoned';
+    b.innerHTML = `
+      <span class="route-row-main">
+        <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
+        <span class="route-row-text">
+          <span class="route-row-name">${escapeHtml(r.name)}</span>
+          <span class="route-row-sub">${escapeHtml(WALL_LABELS[r.focus] || 'Gym')}${when ? ` · ${escapeHtml(when)}` : ''}</span>
+        </span>
+      </span>
+      <span class="row-status-tag ${badgeCls}">${badgeLbl}</span>
+    `;
+    b.addEventListener('click', () => jumpToClimbFromModal(dlg, r));
+    li.appendChild(b);
+    sendsList.appendChild(li);
+  }
+  sendsList.hidden = shownSends === 0;
+  sendsEmpty.hidden = shownSends > 0;
 }
 
 async function handleDeleteActiveRoute() {
@@ -3230,24 +4428,53 @@ async function handleDeleteActiveRoute() {
   }
   saveLocalRoutes();
   showToast(`Deleted "${r.name}"`);
-  enterBrowseMode({ flyToCurrentWall: true });
+  enterBrowseMode({ flyToCurrentWall: true, refreshList: true });
 }
 
 // ============================================================================
-// ACCESSIBLE CATEGORY TABS & 2-TAB PROFILE SHEET (LOGBOOK | SETTINGS)
+// ACCESSIBLE TABS WITH MERCURY THUMBS & WAI-ARIA ARROW KEYS
 // ============================================================================
-function activateCategoryTab(targetId) {
+function wireTabKeyboardNav(tablistEl, tabEls, onActivate) {
+  if (!tablistEl) return;
+  tablistEl.addEventListener('keydown', (e) => {
+    const idx = tabEls.findIndex((t) => t === document.activeElement);
+    if (idx === -1) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (idx + 1) % tabEls.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + tabEls.length) % tabEls.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabEls.length - 1;
+    if (next !== -1) {
+      e.preventDefault();
+      tabEls[next].focus();
+      onActivate(next);
+    }
+  });
+}
+
+function activateCategoryTab(targetId, instant = false) {
   state.activeTab = targetId;
   const pairs = [
     ['custom', document.getElementById('tab-custom'), document.getElementById('panel-custom')],
     ['gym',    document.getElementById('tab-gym'),    document.getElementById('panel-gym')],
   ];
+  let activeBtn = null;
   for (const [id, tab, panel] of pairs) {
     const selected = id === targetId;
     tab?.setAttribute('aria-selected', String(selected));
-    if (selected) panel?.removeAttribute('hidden');
-    else panel?.setAttribute('hidden', 'until-found');
+    if (selected) {
+      activeBtn = tab;
+      panel?.removeAttribute('hidden');
+    } else {
+      panel?.setAttribute('hidden', 'until-found');
+    }
   }
+  moveLiquidThumb(
+    document.getElementById('category-tablist'),
+    document.getElementById('category-tab-thumb'),
+    activeBtn,
+    { instant }
+  );
 }
 
 function initCategoryTabs() {
@@ -3257,66 +4484,181 @@ function initCategoryTabs() {
     { id: 'gym',    tab: document.getElementById('tab-gym'),    panel: document.getElementById('panel-gym') },
   ];
   for (const item of items) {
-    item.tab.addEventListener('click', () => activateCategoryTab(item.id));
-    item.panel.addEventListener('beforematch', () => activateCategoryTab(item.id));
+    item.tab.addEventListener('click', () => activateCategoryTab(item.id, false));
+    item.panel.addEventListener('beforematch', () => activateCategoryTab(item.id, true));
   }
-  tablist.addEventListener('keydown', (e) => {
-    const idx = items.findIndex((t) => t.tab === document.activeElement);
-    if (idx === -1) return;
-    let next = -1;
-    if (e.key === 'ArrowRight') next = (idx + 1) % items.length;
-    else if (e.key === 'ArrowLeft') next = (idx - 1 + items.length) % items.length;
-    else if (e.key === 'Home') next = 0;
-    else if (e.key === 'End') next = items.length - 1;
-    if (next !== -1) {
-      e.preventDefault();
-      items[next].tab.focus();
-      activateCategoryTab(items[next].id);
-    }
-  });
+  wireTabKeyboardNav(tablist, items.map((i) => i.tab), (idx) => activateCategoryTab(items[idx].id, false));
 }
 
-function activateProfileTab(tabId) {
+function activateProfileTab(tabId, instant = false) {
   state.profileTab = tabId === 'settings' ? 'settings' : 'logbook';
   const isSettings = state.profileTab === 'settings';
-  document.getElementById('ptab-logbook').setAttribute('aria-selected', String(!isSettings));
-  document.getElementById('ptab-settings').setAttribute('aria-selected', String(isSettings));
+  const logBtn = document.getElementById('ptab-logbook');
+  const setBtn = document.getElementById('ptab-settings');
+  logBtn.setAttribute('aria-selected', String(!isSettings));
+  setBtn.setAttribute('aria-selected', String(isSettings));
   document.getElementById('ppanel-logbook').hidden = isSettings;
   document.getElementById('ppanel-settings').hidden = !isSettings;
 
+  moveLiquidThumb(
+    document.getElementById('profile-tab-bar'),
+    document.getElementById('profile-tab-thumb'),
+    isSettings ? setBtn : logBtn,
+    { instant }
+  );
+
   if (isSettings) {
     requestAnimationFrame(() => {
-      moveLiquidThumb(
-        document.getElementById('theme-seg-control'),
-        document.getElementById('theme-seg-thumb'),
-        document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`),
-        { instant: true }
-      );
+      syncSettingsSegmentedThumbs(true);
     });
   }
 }
 
+function syncSettingsSegmentedThumbs(instant = true) {
+  moveLiquidThumb(
+    document.getElementById('theme-seg-control'),
+    document.getElementById('theme-seg-thumb'),
+    document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`),
+    { instant }
+  );
+  moveLiquidThumb(
+    document.getElementById('grade-scale-control'),
+    document.getElementById('grade-scale-thumb'),
+    document.querySelector(`#grade-scale-control button[data-grade-scale="${state.prefs.gradeScale}"]`),
+    { instant }
+  );
+}
+
 function openProfileModal(tabId = 'logbook', { focusName = false } = {}) {
   renderAccountUI();
-  activateProfileTab(tabId);
+  syncPreferencesUI();
+  activateProfileTab(tabId, true);
   const dlg = document.getElementById('account-modal');
   if (!dlg.open) dlg.showModal();
   requestAnimationFrame(() => {
+    activateProfileTab(state.profileTab, true);
     if (tabId === 'settings') {
-      moveLiquidThumb(
-        document.getElementById('theme-seg-control'),
-        document.getElementById('theme-seg-thumb'),
-        document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`),
-        { instant: true }
-      );
-      if (focusName) document.getElementById('user-name-input')?.focus();
+      syncSettingsSegmentedThumbs(true);
+      if (focusName && !isCoarsePointer()) document.getElementById('user-name-input')?.focus();
     }
   });
 }
 
 // ============================================================================
-// UNIFIED DISPLAY NAME EDITOR (BOTH GUESTS & GOOGLE USERS) + OPTIONAL SYNC
+// CUSTOM CLIMBER BADGE, PREFERENCES, LOGBOOK PYRAMID & DATA PORTABILITY
 // ============================================================================
+function initBadgeCustomizer() {
+  const colorHost = document.getElementById('badge-color-picker');
+  const iconHost = document.getElementById('badge-icon-picker');
+  if (!colorHost || !iconHost) return;
+
+  colorHost.innerHTML = '';
+  for (const c of BADGE_COLORS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'badge-color-opt';
+    b.style.background = c.hex;
+    b.dataset.badgeColor = c.hex;
+    b.setAttribute('aria-label', `${c.name} badge color`);
+    b.addEventListener('click', () => applyBadgeChange({ avatarColor: c.hex, useGooglePhoto: false }));
+    colorHost.appendChild(b);
+  }
+
+  iconHost.innerHTML = '';
+  for (const ic of BADGE_ICONS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'badge-icon-opt';
+    b.dataset.badgeIcon = ic.id;
+    b.setAttribute('aria-label', `${ic.label} badge icon`);
+    b.innerHTML = ic.svg ? ic.svg : 'Aa';
+    b.addEventListener('click', () => applyBadgeChange({ avatarIcon: ic.id, useGooglePhoto: false }));
+    iconHost.appendChild(b);
+  }
+}
+
+function renderBadgeCustomizerState() {
+  const me = getCurrentIdentity();
+  for (const b of document.querySelectorAll('#badge-color-picker [data-badge-color]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.badgeColor === me.avatarColor));
+  }
+  for (const b of document.querySelectorAll('#badge-icon-picker [data-badge-icon]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.badgeIcon === me.avatarIcon));
+  }
+  const photoRow = document.getElementById('use-google-photo-row');
+  const photoCb = document.getElementById('pref-use-google-photo');
+  if (photoRow && photoCb) {
+    photoRow.hidden = !me.rawGooglePhoto;
+    photoCb.checked = me.useGooglePhoto;
+  }
+  renderAvatarBadge(document.getElementById('settings-avatar-preview'), {
+    name: me.hasCustomName ? me.name : 'Climber',
+    photo: me.photo,
+    avatarColor: me.avatarColor,
+    avatarIcon: me.avatarIcon,
+    useGooglePhoto: me.useGooglePhoto,
+  });
+}
+
+function applyBadgeChange({ avatarColor, avatarIcon, useGooglePhoto } = {}) {
+  if (avatarColor !== undefined) {
+    state.guestProfile.avatarColor = avatarColor;
+    if (state.cloudUser) state.cloudUser = { ...state.cloudUser, avatarColor };
+  }
+  if (avatarIcon !== undefined) {
+    state.guestProfile.avatarIcon = avatarIcon;
+    if (state.cloudUser) state.cloudUser = { ...state.cloudUser, avatarIcon };
+  }
+  if (typeof useGooglePhoto === 'boolean') {
+    state.guestProfile.useGooglePhoto = useGooglePhoto;
+    if (state.cloudUser) state.cloudUser = { ...state.cloudUser, useGooglePhoto };
+  }
+  saveGuestProfile();
+  haptic(8);
+  renderAccountUI();
+  if (state.appMode === 'climb') renderClimbView();
+  syncMyPublicProfileQuietly();
+}
+
+function applyGradeScale(scale, persist = true) {
+  const valid = scale === 'jp_v' ? 'jp_v' : 'jp';
+  state.prefs.gradeScale = valid;
+  if (persist) savePrefs();
+  let activeBtn = null;
+  for (const b of document.querySelectorAll('#grade-scale-control button')) {
+    const isAct = b.dataset.gradeScale === valid;
+    b.setAttribute('aria-pressed', String(isAct));
+    if (isAct) activeBtn = b;
+  }
+  moveLiquidThumb(
+    document.getElementById('grade-scale-control'),
+    document.getElementById('grade-scale-thumb'),
+    activeBtn,
+    { instant: !persist }
+  );
+  renderRouteLists();
+  renderAccountModalStats();
+  if (state.appMode === 'climb') renderClimbView();
+}
+
+function syncPreferencesUI() {
+  for (const b of document.querySelectorAll('#grade-scale-control button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.gradeScale === state.prefs.gradeScale));
+  }
+  const sp = document.getElementById('pref-spotlight');
+  if (sp) sp.checked = Boolean(state.prefs.spotlight);
+  const ol = document.getElementById('pref-outlines');
+  if (ol) ol.checked = Boolean(state.prefs.browseOutlines);
+  const sw = document.getElementById('pref-start-wall');
+  if (sw) sw.value = state.prefs.startWall || 'overview';
+  const hapRow = document.getElementById('pref-haptics-row');
+  const hapCb = document.getElementById('pref-haptics');
+  if (hapRow && hapCb) {
+    hapRow.hidden = !supportsHaptics();
+    hapCb.checked = Boolean(state.prefs.haptics);
+  }
+}
+
 async function handleDisplayNameSubmit(e) {
   e.preventDefault();
   const input = document.getElementById('user-name-input');
@@ -3325,22 +4667,26 @@ async function handleDisplayNameSubmit(e) {
   if (state.cloudUser) {
     const clean = raw || state.cloudUser.googleName || 'Climber';
     state.cloudUser = { ...state.cloudUser, displayName: clean };
-    await saveUserDisplayName(clean);
   } else {
     state.guestProfile.name = raw;
     saveGuestProfile();
-    if (raw && state.authSession && isCloudReady()) {
-      await saveUserDisplayName(raw);
-    }
   }
 
-  // Propagate updated display name immediately to all routes owned by this climber!
   const me = getCurrentIdentity();
+  if (state.authSession && isCloudReady() && (me.isLinked || me.hasCustomName)) {
+    await saveUserProfileToCloud({
+      displayName: me.name,
+      avatarColor: me.avatarColor,
+      avatarIcon: me.avatarIcon,
+      useGooglePhoto: me.useGooglePhoto,
+      stats: computeMyProfileStats(),
+    });
+  }
+
+  // Propagate updated display name to owned routes AND backfill recent public sends!
   const ownedToSync = [];
   for (const r of state.routes) {
-    const isOwned = (r.source === 'local' && !String(r.id).startsWith('shared_')) ||
-      (r.source === 'cloud' && r.setterUid && r.setterUid === me.uid);
-    if (isOwned) {
+    if (isRouteOwnedByMe(r)) {
       r.setterName = me.name;
       if (r.source === 'cloud' && state.authSession && isCloudReady()) {
         ownedToSync.push(r);
@@ -3352,7 +4698,6 @@ async function handleDisplayNameSubmit(e) {
   renderRouteLists();
   if (state.appMode === 'climb') renderClimbView();
 
-  // Inline "Saved" indicator (never trapped behind modal backdrop!)
   const tag = document.getElementById('name-saved-tag');
   if (tag) {
     tag.hidden = false;
@@ -3365,20 +4710,43 @@ async function handleDisplayNameSubmit(e) {
   for (const cr of ownedToSync) {
     try { await saveCloudRoute(cr, me.name); } catch (_) {}
   }
+
+  // Retroactively credit named public sends on cloud routes already sent by this climber
+  if (state.authSession && isCloudReady() && (me.isLinked || me.hasCustomName)) {
+    const recentCloudSends = Object.entries(state.ascents)
+      .filter(([, a]) => a.status === 'top' || a.status === 'zone')
+      .slice(0, 12);
+    for (const [rid, a] of recentCloudSends) {
+      const r = state.routes.find((x) => x.id === rid);
+      if (r && r.source === 'cloud') {
+        upsertPublicSendDoc(rid, {
+          status: a.status,
+          name: me.name,
+          photo: me.photo,
+          avatarColor: me.avatarColor,
+          avatarIcon: me.avatarIcon,
+          flash: Boolean(a.flash),
+        }).catch(() => {});
+      }
+    }
+  }
 }
 
 async function triggerGoogleLinkFlow() {
   const preferredNickname = (state.guestProfile.name || '').trim();
   const prevUidSnapshot = state.authSession?.isAnonymous ? state.authSession.uid : null;
-  // Snapshot any cloud routes created anonymously BEFORE credential switch so 'merged' never loses ownership!
   const anonOwnedRoutes = prevUidSnapshot
     ? state.routes.filter((r) => r.source === 'cloud' && r.setterUid === prevUidSnapshot).map((r) => ({ ...r }))
     : [];
 
   try {
-    const res = await linkOrSignInWithGoogle({ preferredNickname });
+    const res = await linkOrSignInWithGoogle({
+      preferredNickname,
+      avatarColor: state.guestProfile.avatarColor,
+      avatarIcon: state.guestProfile.avatarIcon,
+      useGooglePhoto: state.guestProfile.useGooglePhoto,
+    });
     if (res?.user) {
-      // If returning Google account triggered 'merged', re-save anonymous routes under the new Google UID!
       if (res.mode === 'merged' && anonOwnedRoutes.length > 0) {
         for (const ar of anonOwnedRoutes) {
           try {
@@ -3391,6 +4759,7 @@ async function triggerGoogleLinkFlow() {
         }
       }
       await handleAuthSessionChange(res.user);
+      syncMyPublicProfileQuietly();
       const msg = res.mode === 'linked'
         ? `Linked Google (${res.user.displayName})`
         : res.mode === 'merged'
@@ -3428,14 +4797,20 @@ function renderAccountUI() {
   document.getElementById('firebase-connect-fold').hidden = !isAdminMode();
   syncSection.hidden = !configured;
 
+  const badgeSpec = {
+    name: me.hasCustomName ? me.name : 'Profile',
+    photo: me.photo,
+    avatarColor: me.avatarColor,
+    avatarIcon: me.avatarIcon,
+    useGooglePhoto: me.useGooglePhoto,
+    fallbackChar: me.hasCustomName ? me.name.charAt(0).toUpperCase() : 'C',
+  };
+  renderAvatarBadge(topAvatar, { ...badgeSpec, fallbackChar: me.hasCustomName ? me.name.charAt(0).toUpperCase() : 'P' });
+  renderAvatarBadge(modalAvatar, badgeSpec);
+
   if (user) {
     const firstWord = (me.name || 'Climber').split(' ')[0];
     topLabel.textContent = firstWord;
-    const avatarHtml = user.photoURL
-      ? `<img src="${escapeHtml(user.photoURL)}" alt="" referrerpolicy="no-referrer">`
-      : escapeHtml(me.name.charAt(0).toUpperCase());
-    topAvatar.innerHTML = avatarHtml;
-    modalAvatar.innerHTML = avatarHtml;
     modalName.textContent = me.name;
     statusText.textContent = 'Google Synced';
     statusText.classList.add('is-live');
@@ -3449,9 +4824,6 @@ function renderAccountUI() {
     guestRefresh.hidden = false;
   } else {
     topLabel.textContent = me.hasCustomName ? me.name : 'Profile';
-    const initial = me.hasCustomName ? me.name.charAt(0).toUpperCase() : 'P';
-    topAvatar.textContent = initial;
-    modalAvatar.textContent = me.hasCustomName ? initial : 'C';
     modalName.textContent = me.hasCustomName ? me.name : 'Guest Climber';
 
     statusText.textContent = isAnonCloud ? 'Guest · Cloud Ready' : 'Saved on device';
@@ -3465,98 +4837,345 @@ function renderAccountUI() {
     guestRefresh.hidden = !configured;
   }
 
+  renderBadgeCustomizerState();
   renderAccountModalStats();
 }
 
+function renderGradePyramid(perGrade) {
+  const card = document.getElementById('grade-pyramid-card');
+  const host = document.getElementById('grade-pyramid-bars');
+  const clearBtn = document.getElementById('pyramid-clear-btn');
+  if (!card || !host) return;
+
+  const activeGrades = [...perGrade.entries()]
+    .filter(([, c]) => (c.top + c.zone) > 0)
+    .sort((a, b) => b[0] - a[0]); // Hardest grade on top!
+
+  if (!activeGrades.length) {
+    card.hidden = true;
+    return;
+  }
+
+  card.hidden = false;
+  clearBtn.hidden = state.logbookGradeFilter === null;
+  const maxTotal = Math.max(1, ...activeGrades.map(([, c]) => c.top + c.zone));
+  host.innerHTML = '';
+
+  for (const [gi, counts] of activeGrades) {
+    const g = getGradeInfo(gi);
+    const total = counts.top + counts.zone;
+    const topPct = (counts.top / maxTotal) * 100;
+    const zonePct = (counts.zone / maxTotal) * 100;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pyramid-row';
+    btn.setAttribute('aria-pressed', String(state.logbookGradeFilter === gi));
+    btn.innerHTML = `
+      <span class="pyramid-grade">${escapeHtml(g.short)}</span>
+      <span class="pyramid-track">
+        <span class="pyramid-fill-top" style="width:${topPct.toFixed(1)}%"></span>
+        <span class="pyramid-fill-zone" style="width:${zonePct.toFixed(1)}%"></span>
+      </span>
+      <span class="pyramid-count">${total}</span>
+    `;
+    btn.addEventListener('click', () => {
+      state.logbookGradeFilter = state.logbookGradeFilter === gi ? null : gi;
+      renderAccountModalStats();
+    });
+    host.appendChild(btn);
+  }
+}
+
 function renderAccountModalStats() {
-  // Exact non-double-counted stats: Topped = status==='top', Zoned = status==='zone'!
-  let tops = 0, zones = 0, fas = 0;
+  let tops = 0, zones = 0, fas = 0, bestGradeIdx = -1;
   const sentEntries = [];
+  const perGrade = new Map();
 
   for (const [rid, v] of Object.entries(state.ascents)) {
+    const route = state.routes.find((r) => r.id === rid);
+    const gi = route ? route.gradeIndex : (typeof v.gradeIndex === 'number' ? v.gradeIndex : null);
     if (v.status === 'top') {
       tops++;
-      sentEntries.push({ rid, status: 'top', at: v.toppedAt || 0 });
+      if (gi !== null) {
+        if (gi > bestGradeIdx) bestGradeIdx = gi;
+        const c = perGrade.get(gi) || { top: 0, zone: 0 };
+        c.top++;
+        perGrade.set(gi, c);
+      }
+      sentEntries.push({ rid, status: 'top', flash: Boolean(v.flash), at: toEpochMs(v.toppedAt || v.updatedAt) });
     } else if (v.status === 'zone') {
       zones++;
-      sentEntries.push({ rid, status: 'zone', at: v.zonedAt || 0 });
+      if (gi !== null) {
+        const c = perGrade.get(gi) || { top: 0, zone: 0 };
+        c.zone++;
+        perGrade.set(gi, c);
+      }
+      sentEntries.push({ rid, status: 'zone', flash: false, at: toEpochMs(v.zonedAt || v.updatedAt) });
     }
   }
 
   const me = getCurrentIdentity();
+  const mySetRoutes = state.routes.filter((r) => isRouteOwnedByMe(r));
   for (const r of state.routes) {
     if (r.firstAscents?.[0]?.uid === me.uid) fas++;
   }
 
   document.getElementById('prof-tops').textContent = String(tops);
   document.getElementById('prof-zones').textContent = String(zones);
-  document.getElementById('prof-fas').textContent = String(fas);
+  document.getElementById('prof-best').textContent = bestGradeIdx >= 0 ? getGradeInfo(bestGradeIdx).short : '—';
+  document.getElementById('prof-set').textContent = String(mySetRoutes.length);
 
-  // Earned quiet backup row (ONLY shown to Guests with >= 1 send or custom climb when cloud is ready!)
-  const ownedCustom = state.routes.filter((r) =>
-    (r.source === 'local' && !String(r.id).startsWith('shared_')) ||
-    (r.source === 'cloud' && r.setterUid && r.setterUid === me.uid)
-  ).length;
+  const faPill = document.getElementById('modal-fa-pill');
+  if (faPill) {
+    faPill.hidden = fas === 0;
+    faPill.textContent = `★ ${fas} FA`;
+  }
+
+  renderGradePyramid(perGrade);
+
+  // Sync Logbook filter chips
+  for (const b of document.querySelectorAll('#logbook-filter-bar [data-log-filter]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.logFilter === state.logbookFilter));
+  }
+
+  // Earned quiet backup row
   const backupRow = document.getElementById('logbook-backup-row');
-  const showBackup = !state.cloudUser && isCloudConfigured() && isCloudReady() && (tops + zones + ownedCustom > 0);
+  const showBackup = !state.cloudUser && isCloudConfigured() && isCloudReady() && (tops + zones + mySetRoutes.length > 0);
   backupRow.hidden = !showBackup;
   if (showBackup) {
     const parts = [];
     if (tops) parts.push(`${tops} top${tops === 1 ? '' : 's'}`);
     if (zones) parts.push(`${zones} zone${zones === 1 ? '' : 's'}`);
-    if (ownedCustom) parts.push(`${ownedCustom} climb${ownedCustom === 1 ? '' : 's'}`);
+    if (mySetRoutes.length) parts.push(`${mySetRoutes.length} climb${mySetRoutes.length === 1 ? '' : 's'}`);
     document.getElementById('logbook-backup-sub').textContent = `Carries over ${parts.join(', ')} to any device`;
   }
 
-  // Interactive Logbook Ledger (clears conflicting wall filter so < / > paging works!)
+  // Progressive Search (revealed once user has >= 6 total logbook/set items)
+  const searchInput = document.getElementById('logbook-search-input');
+  const totalActivityCount = sentEntries.length + mySetRoutes.length;
+  if (searchInput) {
+    searchInput.hidden = totalActivityCount < 6;
+    if (searchInput.hidden && state.logbookSearch) {
+      state.logbookSearch = '';
+      searchInput.value = '';
+    }
+  }
+
+  // Build filtered rows based on All | Topped | Zoned | Set by Me + Pyramid grade + Search
   const logList = document.getElementById('logbook-list');
   const emptyNote = document.getElementById('logbook-empty-note');
-  sentEntries.sort((a, b) => b.at - a.at);
-  logList.innerHTML = '';
+  const q = (state.logbookSearch || '').trim().toLowerCase();
+  const dlg = document.getElementById('account-modal');
 
-  let shown = 0;
-  for (const item of sentEntries) {
-    const route = state.routes.find((r) => r.id === item.rid);
-    if (!route) continue;
-    shown++;
+  let rows = [];
+  if (state.logbookFilter === 'set') {
+    rows = mySetRoutes.map((route) => ({
+      route,
+      kind: 'set',
+      flash: false,
+      at: toEpochMs(route.createdAtMs || route.updatedAtMs),
+    }));
+  } else {
+    sentEntries.sort((a, b) => (b.at || 0) - (a.at || 0));
+    for (const item of sentEntries) {
+      if (state.logbookFilter === 'top' && item.status !== 'top') continue;
+      if (state.logbookFilter === 'zone' && item.status !== 'zone') continue;
+      const route = state.routes.find((r) => r.id === item.rid);
+      if (route) rows.push({ route, kind: item.status, flash: item.flash, at: item.at });
+    }
+  }
+
+  if (state.logbookGradeFilter !== null) {
+    rows = rows.filter((x) => x.route.gradeIndex === state.logbookGradeFilter);
+  }
+  if (q) {
+    rows = rows.filter((x) => {
+      const wName = (WALL_LABELS[x.route.focus] || '').toLowerCase();
+      return x.route.name.toLowerCase().includes(q) || wName.includes(q) || x.route.grade.toLowerCase().includes(q);
+    });
+  }
+
+  logList.innerHTML = '';
+  for (const item of rows) {
+    const { route } = item;
     const g = getGradeInfo(route.gradeIndex);
     const li = document.createElement('li');
+    const wrap = document.createElement('div');
+    wrap.className = 'route-row-wrap';
+
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'route-row-btn';
+    const when = formatRelativeTime(item.at);
+    const subParts = [WALL_LABELS[route.focus] || 'Gym'];
+    if (item.kind === 'set') subParts.push(`${route.topCount || 0} send${route.topCount === 1 ? '' : 's'}`);
+    else if (when) subParts.push(when);
+
+    const tagCls = item.kind === 'set'
+      ? 'is-set'
+      : item.kind === 'top'
+        ? (item.flash ? 'is-flash' : 'is-top')
+        : 'is-zone';
+    const tagLbl = item.kind === 'set'
+      ? 'Set'
+      : item.kind === 'top'
+        ? (item.flash ? '⚡ Flash' : 'Topped')
+        : 'Zoned';
+
     b.innerHTML = `
       <span class="route-row-main">
-        <span class="grade-swatch ${g.cls}">${escapeHtml(g.short)}</span>
+        <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
         <span class="route-row-text">
           <span class="route-row-name">${escapeHtml(route.name)}</span>
-          <span class="route-row-sub">${escapeHtml(WALL_LABELS[route.focus] || 'Gym')}</span>
+          <span class="route-row-sub">${escapeHtml(subParts.join(' · '))}</span>
         </span>
       </span>
-      <span class="row-status-tag ${item.status === 'top' ? 'is-top' : 'is-zone'}">${item.status === 'top' ? 'Topped' : 'Zoned'}</span>
+      <span class="row-status-tag ${tagCls}">${tagLbl}</span>
     `;
-    b.addEventListener('click', () => {
-      document.getElementById('account-modal').close();
-      // Clear conflicting wall filter & match category tab so Climb < / > stepping never breaks!
-      if (!routeMatchesWall(route, state.wallFilter)) {
-        setWallFilter('overview', { fly: false, instantThumb: true });
-      }
-      if (state.gradeFilters[route.category] !== 'all') {
-        state.gradeFilters[route.category] = 'all';
-      }
-      activateCategoryTab(route.category);
-      renderRouteLists();
-      enterClimbMode(route, { fly: true });
-    });
-    li.appendChild(b);
+    b.addEventListener('click', () => jumpToClimbFromModal(dlg, route));
+    wrap.appendChild(b);
+
+    // Quick Share QR button right on your own set climbs!
+    if (item.kind === 'set') {
+      const sh = document.createElement('button');
+      sh.type = 'button';
+      sh.className = 'row-share-btn';
+      sh.setAttribute('aria-label', `Share ${route.name} QR code`);
+      sh.title = 'Share QR';
+      sh.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h6"/></svg>`;
+      sh.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeModalAnimated(dlg);
+        setTimeout(() => openRouteShareModal(route), 170);
+      });
+      wrap.appendChild(sh);
+    }
+
+    li.appendChild(wrap);
     logList.appendChild(li);
   }
-  logList.hidden = shown === 0;
-  emptyNote.hidden = shown > 0;
+
+  logList.hidden = rows.length === 0;
+  emptyNote.hidden = rows.length > 0;
+  if (rows.length === 0) {
+    emptyNote.textContent = state.logbookFilter === 'set'
+      ? 'Tap + to set your first climb on any wall.'
+      : (state.logbookGradeFilter !== null || q)
+        ? 'No matching climbs in this filter.'
+        : 'Log a Zone or Top on any climb to build your logbook.';
+  }
+}
+
+function exportLogbookJson() {
+  const payload = {
+    app: 'Open Climb 3D',
+    version: 10,
+    exportedAt: new Date().toISOString(),
+    profile: state.guestProfile,
+    prefs: state.prefs,
+    ascents: state.ascents,
+    localRoutes: state.routes.filter((r) => r.source === 'local'),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `open-climb-logbook-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('Exported logbook backup (JSON)', 2200, { allowOverModal: true });
+}
+
+async function importLogbookJsonFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || (!data.ascents && !data.localRoutes)) {
+      throw new Error('Not a valid Open Climb backup file.');
+    }
+    if (data.ascents && typeof data.ascents === 'object') {
+      state.ascents = { ...state.ascents, ...data.ascents };
+      saveLocalAscents();
+    }
+    if (Array.isArray(data.localRoutes)) {
+      const existingIds = new Set(state.routes.map((r) => r.id));
+      for (const r of data.localRoutes) {
+        if (r && r.id && r.holds && !existingIds.has(r.id)) {
+          state.routes.push({ ...r, source: 'local' });
+        }
+      }
+      state.routes = sortRoutes(state.routes);
+      saveLocalRoutes();
+    }
+    renderRouteLists();
+    renderAccountUI();
+    if (state.appMode === 'climb') renderClimbView();
+    showToast('Logbook backup imported', 2400, { allowOverModal: true });
+  } catch (err) {
+    showToast('Import failed: ' + err.message, 3000, { allowOverModal: true });
+  }
+}
+
+async function handleResetLocalCache() {
+  const ok = await confirmAction({
+    title: 'Reset local cache?',
+    desc: 'Clears local guest sends, cached climbs, and preferences on this browser. Linked Google cloud data stays safe.',
+    okLabel: 'Reset Cache',
+    cancelLabel: 'Keep',
+  });
+  if (!ok) return;
+  clearCloudSessionCaches();
+  clearSetterDraftFromSession();
+  state.ascents = {};
+  state.guestProfile.name = '';
+  state.guestProfile.avatarColor = '#C84D26';
+  state.guestProfile.avatarIcon = 'initials';
+  saveLocalAscents();
+  saveGuestProfile();
+  try {
+    localStorage.removeItem(ROUTES_KEY);
+    localStorage.removeItem(LAST_WALL_KEY);
+  } catch (_) {}
+  loadInitialRoutes();
+  if (state.authSession && isCloudReady()) {
+    const fresh = await fetchCloudRoutes({ force: true });
+    mergeCloudRoutes(fresh);
+  }
+  renderRouteLists();
+  renderAccountUI();
+  showToast('Local cache cleared', 2200, { allowOverModal: true });
+}
+
+async function seedStarterRoutesToCloud() {
+  if (!state.authSession || !isCloudReady()) {
+    showToast('Cloud sync not ready yet', 2200, { allowOverModal: true });
+    return;
+  }
+  const seeds = buildSeedRoutes();
+  let count = 0;
+  for (const s of seeds) {
+    try {
+      await saveCloudRoute({ ...s, source: 'local' }, s.setterName, { customDocId: s.id });
+      count++;
+    } catch (err) {
+      console.warn('Seed upload skipped:', s.id, err.message);
+    }
+  }
+  const fresh = await fetchCloudRoutes({ force: true });
+  mergeCloudRoutes(fresh);
+  showToast(`Seeded ${count}/${seeds.length} starter climbs to Firestore`, 2800, { allowOverModal: true });
 }
 
 async function handleAuthSessionChange(session) {
   state.authSession = session || null;
   state.cloudUser = session && !session.isAnonymous ? session : null;
+  if (state.cloudUser) {
+    if (state.cloudUser.avatarColor) state.guestProfile.avatarColor = state.cloudUser.avatarColor;
+    if (state.cloudUser.avatarIcon) state.guestProfile.avatarIcon = state.cloudUser.avatarIcon;
+    if (typeof state.cloudUser.useGooglePhoto === 'boolean') state.guestProfile.useGooglePhoto = state.cloudUser.useGooglePhoto;
+    saveGuestProfile();
+  }
   renderAccountUI();
   if (!isCloudReady()) return;
 
@@ -3595,6 +5214,10 @@ async function handleAuthSessionChange(session) {
           if (route) {
             await syncAscentToCloud(route, 'none', localVal.status, {
               climberName: me.hasCustomName ? me.name : '',
+              avatarColor: me.avatarColor,
+              avatarIcon: me.avatarIcon,
+              photo: me.photo,
+              flash: Boolean(localVal.flash),
               allowFaClaim: me.isLinked || me.hasCustomName,
             });
           }
@@ -3612,7 +5235,7 @@ async function handleAuthSessionChange(session) {
 }
 
 // ============================================================================
-// PUBLISH CLIMB MODAL (Sticky Footer + Enter-to-Submit Form)
+// PUBLISH CLIMB MODAL (Color-Tinted Grades + Double-Submit Lock + Back Nav)
 // ============================================================================
 function populateSaveModalControls() {
   const grid = document.getElementById('grade-pill-grid');
@@ -3620,12 +5243,13 @@ function populateSaveModalControls() {
   for (const g of GRADES) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'grade-pick-btn';
+    b.className = `grade-pick-btn ${g.cls}`;
     b.textContent = g.short;
     b.dataset.gradeIdx = String(g.idx);
     b.setAttribute('aria-pressed', String(state.draftGradeIdx === g.idx));
     b.addEventListener('click', () => {
       state.draftGradeIdx = g.idx;
+      saveSetterDraftToSession();
       for (const el of grid.querySelectorAll('button')) {
         el.setAttribute('aria-pressed', String(el === b));
       }
@@ -3644,6 +5268,7 @@ function populateSaveModalControls() {
     b.setAttribute('aria-pressed', String(state.draftTapeColor === tc.hex));
     b.addEventListener('click', () => {
       state.draftTapeColor = tc.hex;
+      saveSetterDraftToSession();
       for (const el of picker.querySelectorAll('button')) el.setAttribute('aria-pressed', 'false');
       b.setAttribute('aria-pressed', 'true');
     });
@@ -3682,7 +5307,7 @@ function openSaveModal() {
   const warn = document.getElementById('save-warn-note');
   if (!startCount || !topCount) {
     const missing = [!startCount ? 'Start' : '', !topCount ? 'Top' : ''].filter(Boolean).join(' & ');
-    warn.textContent = `No ${missing} hold tagged yet — you can still publish or go back to add one.`;
+    warn.textContent = `No ${missing} hold tagged yet — you can still publish or tap Back to add one.`;
     warn.hidden = false;
   } else {
     warn.hidden = true;
@@ -3694,7 +5319,7 @@ function openSaveModal() {
 
   const isGymCb = document.getElementById('save-is-gym-tape');
   isGymCb.checked = state.draftCategory === 'gym';
-  document.getElementById('tape-fields-wrap').hidden = !isGymCb.checked;
+  setOpenAttr(document.getElementById('tape-fields-wrap'), isGymCb.checked);
 
   const me = getCurrentIdentity();
   const nameWrap = document.getElementById('save-setter-name-wrap');
@@ -3711,108 +5336,151 @@ function openSaveModal() {
 
   const isEdit = Boolean(state.editingRouteId);
   document.getElementById('save-modal-title').textContent = isEdit ? 'Update Climb' : 'Publish Climb';
-  document.getElementById('save-confirm-btn').textContent = isEdit ? 'Save Changes' : 'Publish Climb';
+  const btn = document.getElementById('save-confirm-btn');
+  btn.disabled = false;
+  btn.textContent = isEdit ? 'Save Changes' : 'Publish Climb';
+
   document.getElementById('save-modal').showModal();
+  if (!isCoarsePointer()) {
+    requestAnimationFrame(() => document.getElementById('route-name')?.focus());
+  }
 }
 
 async function confirmSaveRoute() {
-  const gInfo = getGradeInfo(state.draftGradeIdx);
-  const name = document.getElementById('route-name').value.trim() || `${gInfo.short} Climb`;
-  const notes = document.getElementById('route-notes').value.trim();
-  const isGym = document.getElementById('save-is-gym-tape').checked;
-  state.draftCategory = isGym ? 'gym' : 'custom';
-  const tapeLabel = document.getElementById('route-tape-label').value.trim();
-  const focus = detectPrimaryWallFromHolds(state.selected);
-
-  const inlineName = document.getElementById('save-setter-name')?.value?.trim();
-  if (inlineName && !state.cloudUser) {
-    state.guestProfile.name = inlineName.slice(0, 32);
-    saveGuestProfile();
-    renderAccountUI();
+  if (state.isPublishing) return;
+  state.isPublishing = true;
+  const confirmBtn = document.getElementById('save-confirm-btn');
+  if (confirmBtn) {
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Publishing…';
   }
 
-  const me = getCurrentIdentity();
-  const isNew = !state.editingRouteId;
-  const existing = state.editingRouteId ? state.routes.find((r) => r.id === state.editingRouteId) : null;
-  let savedRoute;
+  try {
+    const gInfo = getGradeInfo(state.draftGradeIdx);
+    const name = document.getElementById('route-name').value.trim() || `${gInfo.short} Climb`;
+    const notes = document.getElementById('route-notes').value.trim();
+    const isGym = document.getElementById('save-is-gym-tape').checked;
+    state.draftCategory = isGym ? 'gym' : 'custom';
+    const tapeLabel = document.getElementById('route-tape-label').value.trim();
+    const focus = detectPrimaryWallFromHolds(state.selected);
 
-  if (existing) {
-    existing.name = name;
-    existing.gradeIndex = gInfo.idx;
-    existing.grade = gInfo.short;
-    existing.category = state.draftCategory;
-    existing.tapeColor = isGym ? state.draftTapeColor : '';
-    existing.tapeLabel = isGym ? tapeLabel : '';
-    existing.notes = notes;
-    existing.focus = focus;
-    existing.holds = { ...state.selected };
-    savedRoute = existing;
-  } else {
-    savedRoute = {
-      id: 'r_' + Date.now(),
-      name,
-      gradeIndex: gInfo.idx,
-      grade: gInfo.short,
-      category: state.draftCategory,
-      tapeColor: isGym ? state.draftTapeColor : '',
-      tapeLabel: isGym ? tapeLabel : '',
-      notes,
-      focus,
-      holds: { ...state.selected },
-      setterUid: me.isCloud ? me.uid : null,
-      setterName: me.name,
-      setterPhoto: me.photo,
-      topCount: 0,
-      zoneCount: 0,
-      firstAscents: [],
-      source: 'local',
-    };
-    state.routes.push(savedRoute);
-  }
-
-  if (state.authSession && isCloudReady()) {
-    try {
-      const cloudId = await saveCloudRoute(savedRoute, me.name);
-      if (cloudId) {
-        savedRoute.id = cloudId;
-        savedRoute.source = 'cloud';
-        savedRoute.setterUid = state.authSession.uid;
-      }
-    } catch (err) {
-      console.warn('Cloud publish failed, saved locally:', err);
+    const inlineName = document.getElementById('save-setter-name')?.value?.trim();
+    if (inlineName && !state.cloudUser) {
+      state.guestProfile.name = inlineName.slice(0, 32);
+      saveGuestProfile();
+      renderAccountUI();
     }
-  }
 
-  state.routes = sortRoutes(state.routes);
-  saveLocalRoutes();
-  document.getElementById('save-modal').close();
-  exitSetterMode(false);
+    const me = getCurrentIdentity();
+    const isNew = !state.editingRouteId;
+    const existing = state.editingRouteId ? state.routes.find((r) => r.id === state.editingRouteId) : null;
+    let savedRoute;
 
-  activateCategoryTab(savedRoute.category);
-  renderRouteLists();
-  enterClimbMode(savedRoute, { fly: true });
-  haptic([14, 30, 18]);
+    if (existing) {
+      existing.name = name;
+      existing.gradeIndex = gInfo.idx;
+      existing.grade = gInfo.short;
+      existing.category = state.draftCategory;
+      existing.tapeColor = isGym ? state.draftTapeColor : '';
+      existing.tapeLabel = isGym ? tapeLabel : '';
+      existing.notes = notes;
+      existing.focus = focus;
+      existing.holds = { ...state.selected };
+      existing.updatedAtMs = Date.now();
+      savedRoute = existing;
+    } else {
+      savedRoute = {
+        id: 'r_' + Date.now(),
+        name,
+        gradeIndex: gInfo.idx,
+        grade: gInfo.short,
+        category: state.draftCategory,
+        tapeColor: isGym ? state.draftTapeColor : '',
+        tapeLabel: isGym ? tapeLabel : '',
+        notes,
+        focus,
+        holds: { ...state.selected },
+        setterUid: me.isCloud ? me.uid : null,
+        setterName: me.name,
+        setterPhoto: me.photo,
+        topCount: 0,
+        zoneCount: 0,
+        firstAscents: [],
+        createdAtMs: Date.now(),
+        updatedAtMs: Date.now(),
+        source: 'local',
+      };
+      state.routes.push(savedRoute);
+    }
 
-  if (isNew) {
-    openRouteShareModal(savedRoute, { postPublish: true });
-  } else {
-    showToast(`Updated "${savedRoute.name}"`, 2000);
+    if (state.authSession && isCloudReady()) {
+      try {
+        const cloudId = await saveCloudRoute(savedRoute, me.name);
+        if (cloudId) {
+          savedRoute.id = cloudId;
+          savedRoute.source = 'cloud';
+          savedRoute.setterUid = state.authSession.uid;
+        }
+        syncMyPublicProfileQuietly();
+      } catch (err) {
+        console.warn('Cloud publish failed, saved locally:', err);
+      }
+    }
+
+    clearSetterDraftFromSession();
+    state.routes = sortRoutes(state.routes);
+    saveLocalRoutes();
+    closeModalAnimated(document.getElementById('save-modal'));
+    exitSetterMode(false);
+
+    activateCategoryTab(savedRoute.category, true);
+    renderRouteLists();
+    enterClimbMode(savedRoute, { fly: true });
+    haptic([14, 30, 18]);
+
+    if (isNew) {
+      setTimeout(() => openRouteShareModal(savedRoute, { postPublish: true }), 220);
+    } else {
+      showToast(`Updated "${savedRoute.name}"`, 2000);
+    }
+  } finally {
+    state.isPublishing = false;
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = state.editingRouteId ? 'Save Changes' : 'Publish Climb';
+    }
   }
 }
 
 // ============================================================================
-// DIALOG LIGHT-DISMISS, POPOVER FALLBACK, COPY BUTTONS & SWIPE
+// DIALOG ANIMATED ESCAPE & LIGHT-DISMISS, POPOVER FALLBACK, COPY & SWIPE
 // ============================================================================
-function initDialogLightDismissFallback() {
-  if ('closedBy' in HTMLDialogElement.prototype) return;
+function initDialogAnimatedDismiss() {
   const outside = (e, dialog) => {
     const r = dialog.getBoundingClientRect();
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
   };
-  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
-    let pressedOutside = false;
-    dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
-    dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+  for (const dialog of document.querySelectorAll('dialog.modal-dialog')) {
+    // Intercept Escape key to play smooth animated exit across ALL browsers!
+    dialog.addEventListener('cancel', (e) => {
+      if (prefersReducedMotion()) return;
+      e.preventDefault();
+      closeModalAnimated(dialog, 'cancel');
+    });
+
+    if (dialog.getAttribute('closedby') === 'any') {
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => {
+        pressedOutside = e.target === dialog && outside(e, dialog);
+      });
+      dialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && e.target === dialog && outside(e, dialog)) {
+          e.preventDefault();
+          closeModalAnimated(dialog);
+        }
+        pressedOutside = false;
+      });
+    }
   }
 }
 
@@ -3901,17 +5569,32 @@ async function boot() {
   applyThemePreference(state.themePref, false);
   buildWallCapsules();
   populateSaveModalControls();
+  initBadgeCustomizer();
   initCategoryTabs();
   initBottomSheetGestures();
-  initDialogLightDismissFallback();
+  initDialogAnimatedDismiss();
   initPopoverAnchorFallback();
   initCopyButtons();
   initFlatPinchZoom();
   initClimbDockSwipe();
   initThree();
 
-  const urlWallParam = (new URLSearchParams(window.location.search).get('wall') || '').toLowerCase();
-  const initialWall = URL_WALL_MAP[urlWallParam] || 'overview';
+  const params = new URLSearchParams(window.location.search);
+  const urlWallParam = (params.get('wall') || '').toLowerCase();
+  const urlCloudRouteId = (params.get('c') || '').trim();
+
+  let initialWall = URL_WALL_MAP[urlWallParam] || null;
+  if (!initialWall) {
+    if (state.prefs.startWall === 'last') {
+      try {
+        const lastW = localStorage.getItem(LAST_WALL_KEY);
+        if (lastW && VALID_FOCUS_KEYS.has(lastW)) initialWall = lastW;
+      } catch (_) {}
+    } else if (VALID_FOCUS_KEYS.has(state.prefs.startWall)) {
+      initialWall = state.prefs.startWall;
+    }
+  }
+  initialWall = initialWall || 'overview';
 
   const resp = await fetch(`./gym_data.json?${ASSET_VER}`);
   state.data = await resp.json();
@@ -3922,25 +5605,27 @@ async function boot() {
 
   loadInitialRoutes();
   renderAccountUI();
+  syncPreferencesUI();
+
+  const pendingCloudId = urlCloudRouteId || shared?.cloudId || null;
 
   if (shared) {
-    const existing = state.routes.find((r) => r.id === shared.id);
+    const existing = state.routes.find((r) => r.id === (pendingCloudId || shared.id));
     const targetRoute = existing || shared;
     if (!existing) {
       state.routes = sortRoutes([shared, ...state.routes]);
       saveLocalRoutes();
     }
-    activateCategoryTab(targetRoute.category);
+    activateCategoryTab(targetRoute.category, true);
     renderRouteLists();
     enterClimbMode(targetRoute, { fly: true });
-    showToast(`Opened "${targetRoute.name}" (${targetRoute.grade})`, 2400);
+    showToast(`Opened "${targetRoute.name}" (${formatGradeText(getGradeInfo(targetRoute.gradeIndex))})`, 2400);
   } else {
-    // Mobile launches in State 1 (Consolidated Spatial Dock: ~86% 3D wall!); Desktop launches in Browse rail!
     setWallFilter(initialWall, { fly: false, instantThumb: true });
     if (isDesktopLayout()) {
-      enterBrowseMode({ flyToCurrentWall: false });
+      enterBrowseMode({ flyToCurrentWall: false, refreshList: true });
     } else {
-      enterSpatialMode({ flyToCurrentWall: false });
+      enterSpatialMode({ flyToCurrentWall: false, refreshList: true });
     }
     requestAnimationFrame(() => {
       updateCameraTargetOffset(true);
@@ -3951,17 +5636,55 @@ async function boot() {
 
   document.fonts?.ready?.then(() => syncAllLiquidThumbs(true));
 
-  // Optional Google Cloud + Anonymous Guest sync in background (zero blocking!)
-  initCloud({ onAuthChange: handleAuthSessionChange }).then(() => renderAccountUI());
+  // Background cloud sync + ?c=<id> / cid live cloud route hydration
+  initCloud({ onAuthChange: handleAuthSessionChange }).then(async () => {
+    renderAccountUI();
+    if (pendingCloudId && isCloudReady()) {
+      const liveRoute = state.routes.find((r) => r.id === pendingCloudId) || await fetchCloudRouteById(pendingCloudId);
+      if (liveRoute) {
+        mergeCloudRoutes([liveRoute]);
+        if (!shared || state.activeRouteId === shared.id || state.activeRouteId === liveRoute.id) {
+          activateCategoryTab(liveRoute.category, true);
+          enterClimbMode(liveRoute, { fly: !shared });
+        }
+      }
+    }
+  });
+
+  // Throttled silent cloud refresh when returning to the tab after >2 minutes
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAtMs = Date.now();
+    } else if (document.visibilityState === 'visible' && isCloudReady()) {
+      const awayMs = hiddenAtMs ? Date.now() - hiddenAtMs : 0;
+      if (awayMs > 120_000 && (Date.now() - lastVisibilityRefreshAt) > 120_000) {
+        lastVisibilityRefreshAt = Date.now();
+        try {
+          const fresh = await fetchCloudRoutes({ force: true });
+          mergeCloudRoutes(fresh);
+        } catch (_) {}
+      }
+    }
+  });
 
   // ---- Wire Events ----
   document.getElementById('toast-action-btn').addEventListener('click', () => {
     hideToast();
     if (toastActionCb) toastActionCb();
   });
+  document.getElementById('toast-close-btn').addEventListener('click', hideToast);
 
   document.getElementById('fit-cam-btn').addEventListener('click', () => flyCameraTo(state.wallFilter || 'overview'));
   document.getElementById('wall-filter-clear').addEventListener('click', () => setWallFilter('overview', { fly: true }));
+
+  // Catalog sort toggle (Grade -> Newest -> Popular)
+  document.getElementById('catalog-sort-btn').addEventListener('click', () => {
+    const order = ['grade', 'newest', 'popular'];
+    const idx = order.indexOf(state.sortBy);
+    state.sortBy = order[(idx + 1) % order.length];
+    haptic(6);
+    renderRouteLists();
+  });
 
   // Spatial Dock -> Route Tray & Detached '+' Set Orb
   document.getElementById('open-tray-btn').addEventListener('click', () => {
@@ -3984,6 +5707,19 @@ async function boot() {
   document.getElementById('climb-share-btn').addEventListener('click', () => openRouteShareModal(getActiveRoute()));
   document.getElementById('desk-share-btn').addEventListener('click', () => openRouteShareModal(getActiveRoute()));
 
+  // Interactive Social Actions in Mobile & Desktop Climb View
+  const openActiveSetterProfile = () => {
+    const r = getActiveRoute();
+    if (!r) return;
+    openClimberModal(r.setterUid || null, { name: r.setterName || 'Home Gym', photo: r.setterPhoto || '' });
+  };
+  document.getElementById('mobile-setter-btn').addEventListener('click', openActiveSetterProfile);
+  document.getElementById('desk-setter-btn').addEventListener('click', openActiveSetterProfile);
+  document.getElementById('mobile-ascents-btn').addEventListener('click', () => openAscentsModal(getActiveRoute()));
+  document.getElementById('desk-ascents-open-btn').addEventListener('click', () => openAscentsModal(getActiveRoute()));
+  document.getElementById('mobile-flash-btn').addEventListener('click', toggleFlash);
+  document.getElementById('desk-flash-btn').addEventListener('click', toggleFlash);
+
   // Overflow Popover items
   document.getElementById('pop-recenter-btn').addEventListener('click', () => {
     closeClimbMorePopover();
@@ -3992,6 +5728,9 @@ async function boot() {
   document.getElementById('pop-spotlight-btn').addEventListener('click', () => {
     closeClimbMorePopover();
     state.spotlight = !state.spotlight;
+    state.prefs.spotlight = state.spotlight;
+    savePrefs();
+    syncPreferencesUI();
     redrawAllPanels();
     renderClimbView();
   });
@@ -4014,14 +5753,15 @@ async function boot() {
   });
   document.getElementById('desk-delete-btn').addEventListener('click', handleDeleteActiveRoute);
 
-  // Mobile Beta Drawer toggle + Prev/Next climb stepping
+  // Smooth Grid-Row Mobile Beta Drawer toggle + Prev/Next climb stepping
   document.getElementById('mobile-beta-toggle').addEventListener('click', (e) => {
     const btn = e.currentTarget;
     const drawer = document.getElementById('mobile-beta-drawer');
-    const nextOpen = drawer.hidden;
-    drawer.hidden = !nextOpen;
+    const nextOpen = drawer.dataset.open !== 'true';
+    setOpenAttr(drawer, nextOpen);
     btn.setAttribute('aria-expanded', String(nextOpen));
-    requestAnimationFrame(() => updateCameraTargetOffset(false));
+    haptic(6);
+    updateCameraTargetOffset(false);
   });
   document.getElementById('mobile-prev-btn').addEventListener('click', () => stepClimb(-1));
   document.getElementById('mobile-next-btn').addEventListener('click', () => stepClimb(1));
@@ -4100,15 +5840,18 @@ async function boot() {
     if (!ok) return;
     pushUndo();
     state.selected = {};
+    clearSetterDraftFromSession();
     redrawAllPanels();
   });
   document.getElementById('setter-cancel-btn').addEventListener('click', requestExitSetterMode);
   document.getElementById('setter-save-btn').addEventListener('click', openSaveModal);
 
-  // Publish Modal Form (Enter key submits cleanly!)
-  document.getElementById('save-modal-close').addEventListener('click', () => document.getElementById('save-modal').close());
+  // Publish Modal Form (Back returns to Setter Mode without clearing holds!)
+  const saveModal = document.getElementById('save-modal');
+  document.getElementById('save-modal-close').addEventListener('click', () => closeModalAnimated(saveModal));
+  document.getElementById('save-back-btn').addEventListener('click', () => closeModalAnimated(saveModal));
   document.getElementById('save-is-gym-tape').addEventListener('change', (e) => {
-    document.getElementById('tape-fields-wrap').hidden = !e.target.checked;
+    setOpenAttr(document.getElementById('tape-fields-wrap'), e.target.checked);
   });
   document.getElementById('save-route-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -4116,76 +5859,211 @@ async function boot() {
   });
 
   // Share / QR Modal
-  document.getElementById('qr-modal-close').addEventListener('click', () => document.getElementById('qr-modal').close());
-  document.getElementById('qr-done-btn').addEventListener('click', () => document.getElementById('qr-modal').close());
+  const qrModal = document.getElementById('qr-modal');
+  document.getElementById('qr-modal-close').addEventListener('click', () => closeModalAnimated(qrModal));
+  document.getElementById('qr-done-btn').addEventListener('click', () => closeModalAnimated(qrModal));
   document.getElementById('native-share-btn').addEventListener('click', async () => {
     const url = document.getElementById('share-url-input').value;
     const active = getActiveRoute();
     const title = active ? `${active.name} (${active.grade})` : 'Open Climb';
     try { await navigator.share({ title, url }); } catch (_) {}
   });
-
-  // 2-Tab Profile Sheet (Logbook | Settings)
-  const accountModal = document.getElementById('account-modal');
-  document.getElementById('account-open-btn').addEventListener('click', () => openProfileModal('logbook'));
-  document.getElementById('account-modal-close').addEventListener('click', () => accountModal.close());
-  document.getElementById('ptab-logbook').addEventListener('click', () => activateProfileTab('logbook'));
-  document.getElementById('ptab-settings').addEventListener('click', () => activateProfileTab('settings'));
-  document.getElementById('jump-to-settings-btn').addEventListener('click', () => {
-    activateProfileTab('settings');
-    requestAnimationFrame(() => document.getElementById('user-name-input')?.focus());
+  document.getElementById('qr-download-btn').addEventListener('click', () => {
+    const svgHtml = document.getElementById('qr-svg-host').innerHTML;
+    const active = getActiveRoute();
+    const slug = (active?.name || 'climb').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32);
+    const blob = new Blob([svgHtml], { type: 'image/svg+xml' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `open-climb-${slug || 'qr'}.svg`;
+    a.click();
+    URL.revokeObjectURL(a.href);
   });
+
+  // 2-Tab Profile Sheet (Logbook | Settings) + WAI-ARIA Arrow Keys
+  const accountModal = document.getElementById('account-modal');
+  const ptabLog = document.getElementById('ptab-logbook');
+  const ptabSet = document.getElementById('ptab-settings');
+  document.getElementById('account-open-btn').addEventListener('click', () => openProfileModal('logbook'));
+  document.getElementById('account-modal-close').addEventListener('click', () => closeModalAnimated(accountModal));
+  ptabLog.addEventListener('click', () => activateProfileTab('logbook', false));
+  ptabSet.addEventListener('click', () => activateProfileTab('settings', false));
+  wireTabKeyboardNav(document.getElementById('profile-tab-bar'), [ptabLog, ptabSet], (idx) =>
+    activateProfileTab(idx === 1 ? 'settings' : 'logbook', false)
+  );
+  const jumpToSettings = () => {
+    activateProfileTab('settings', false);
+    if (!isCoarsePointer()) requestAnimationFrame(() => document.getElementById('user-name-input')?.focus());
+  };
+  document.getElementById('jump-to-settings-btn').addEventListener('click', jumpToSettings);
+  document.getElementById('modal-avatar-btn').addEventListener('click', jumpToSettings);
   document.getElementById('logbook-backup-row').addEventListener('click', () => {
-    activateProfileTab('settings');
+    activateProfileTab('settings', false);
     triggerGoogleLinkFlow();
   });
 
-  // Unified Display Name Form (Enter OR Save button works for BOTH Guests & Google users!)
-  document.getElementById('display-name-form').addEventListener('submit', handleDisplayNameSubmit);
+  // Logbook Filter Chips, Pyramid Reset & Search
+  for (const b of document.querySelectorAll('#logbook-filter-bar [data-log-filter]')) {
+    b.addEventListener('click', () => {
+      state.logbookFilter = b.dataset.logFilter;
+      haptic(6);
+      renderAccountModalStats();
+    });
+  }
+  document.getElementById('pyramid-clear-btn').addEventListener('click', () => {
+    state.logbookGradeFilter = null;
+    renderAccountModalStats();
+  });
+  document.getElementById('logbook-search-input').addEventListener('input', (e) => {
+    state.logbookSearch = e.target.value;
+    renderAccountModalStats();
+  });
 
-  // Account & Sync controls inside Settings tab
+  // Route Ascents Sheet & Climber Mini-Profile Sheet
+  const ascentsModal = document.getElementById('ascents-modal');
+  document.getElementById('ascents-modal-close').addEventListener('click', () => closeModalAnimated(ascentsModal));
+  for (const b of document.querySelectorAll('#ascents-filter-bar [data-ascent-filter]')) {
+    b.addEventListener('click', () => {
+      state.ascentsFilter = b.dataset.ascentFilter;
+      renderAscentsModalList();
+    });
+  }
+  document.getElementById('ascents-add-name-btn').addEventListener('click', () => {
+    closeModalAnimated(ascentsModal);
+    setTimeout(() => openProfileModal('settings', { focusName: true }), 180);
+  });
+
+  const climberModal = document.getElementById('climber-modal');
+  const ctabSets = document.getElementById('ctab-sets');
+  const ctabSends = document.getElementById('ctab-sends');
+  document.getElementById('climber-modal-close').addEventListener('click', () => closeModalAnimated(climberModal));
+  document.getElementById('climber-back-btn').addEventListener('click', () => {
+    const returnId = state.climberReturnToRouteId;
+    closeModalAnimated(climberModal);
+    if (returnId) {
+      const r = state.routes.find((x) => x.id === returnId);
+      if (r) setTimeout(() => openAscentsModal(r), 180);
+    }
+  });
+  ctabSets.addEventListener('click', () => activateClimberTab('sets', false));
+  ctabSends.addEventListener('click', () => activateClimberTab('sends', false));
+  wireTabKeyboardNav(document.getElementById('climber-tab-bar'), [ctabSets, ctabSends], (idx) =>
+    activateClimberTab(idx === 1 ? 'sends' : 'sets', false)
+  );
+
+  // Unified Display Name & Badge Customizer Form
+  document.getElementById('display-name-form').addEventListener('submit', handleDisplayNameSubmit);
+  document.getElementById('pref-use-google-photo').addEventListener('change', (e) => {
+    applyBadgeChange({ useGooglePhoto: e.target.checked });
+  });
+
+  // Appearance, Grade Scale & Climbing Preferences
+  for (const b of document.querySelectorAll('#theme-seg-control button')) {
+    b.addEventListener('click', () => applyThemePreference(b.dataset.themeChoice, true));
+  }
+  for (const b of document.querySelectorAll('#grade-scale-control button')) {
+    b.addEventListener('click', () => applyGradeScale(b.dataset.gradeScale, true));
+  }
+  document.getElementById('pref-spotlight').addEventListener('change', (e) => {
+    state.prefs.spotlight = e.target.checked;
+    state.spotlight = e.target.checked;
+    savePrefs();
+    redrawAllPanels();
+    if (state.appMode === 'climb') renderClimbView();
+  });
+  document.getElementById('pref-outlines').addEventListener('change', (e) => {
+    state.prefs.browseOutlines = e.target.checked;
+    savePrefs();
+    redrawAllPanels();
+  });
+  document.getElementById('pref-start-wall').addEventListener('change', (e) => {
+    state.prefs.startWall = e.target.value;
+    savePrefs();
+  });
+  document.getElementById('pref-haptics').addEventListener('change', (e) => {
+    state.prefs.haptics = e.target.checked;
+    savePrefs();
+  });
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === THEME_KEY) applyThemePreference(e.newValue || 'dark', false);
+  });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (state.themePref === 'light dark') applyThemePreference('light dark', false);
+  });
+
+  // Account, Sign-Out Security Fix & JSON Backup Portability
   document.getElementById('google-signin-btn').addEventListener('click', triggerGoogleLinkFlow);
   document.getElementById('google-signout-btn').addEventListener('click', async () => {
+    const ok = await confirmAction({
+      title: 'Sign out of Google?',
+      desc: 'Clears your synced sends from this browser so a shared device starts fresh as Guest. Your cloud data stays safe.',
+      okLabel: 'Sign Out',
+      cancelLabel: 'Stay Signed In',
+    });
+    if (!ok) return;
+    // Wipe cached ascents & guest name BEFORE signOutGoogle() so they never leak to a fresh anon UID!
+    state.ascents = {};
+    state.guestProfile.name = '';
+    saveLocalAscents();
+    saveGuestProfile();
     await signOutGoogle();
+    renderRouteLists();
+    renderAccountUI();
     showToast('Signed out — continuing as Guest', 2200, { allowOverModal: true });
   });
+
   const refreshCloud = async () => {
-    const list = await fetchCloudRoutes();
+    const list = await fetchCloudRoutes({ force: true });
     mergeCloudRoutes(list);
     showToast('Climbs synced', 1600, { allowOverModal: true });
   };
   document.getElementById('cloud-refresh-btn').addEventListener('click', refreshCloud);
   document.getElementById('guest-refresh-btn').addEventListener('click', refreshCloud);
 
-  // Appearance 3-State Switcher + Cross-Tab & System Sync
-  for (const b of document.querySelectorAll('#theme-seg-control button')) {
-    b.addEventListener('click', () => applyThemePreference(b.dataset.themeChoice, true));
-  }
-  window.addEventListener('storage', (e) => {
-    if (e.key === THEME_KEY) applyThemePreference(e.newValue || 'light', false);
+  document.getElementById('export-logbook-btn').addEventListener('click', exportLogbookJson);
+  const importFile = document.getElementById('import-logbook-file');
+  document.getElementById('import-logbook-btn').addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', () => {
+    if (importFile.files?.[0]) importLogbookJsonFile(importFile.files[0]);
+    importFile.value = '';
   });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if (state.themePref === 'light dark') applyThemePreference('light dark', false);
-  });
+  document.getElementById('reset-guest-btn').addEventListener('click', handleResetLocalCache);
 
-  // Gym Wall QR Placards (Neutral row inside Settings -> Gym Tools)
+  // Gym Wall QR Placards (Printable SVG + Back to Settings!)
+  const gymQrModal = document.getElementById('gym-qr-modal');
   document.getElementById('open-gym-qr-btn').addEventListener('click', () => {
-    accountModal.close();
+    closeModalAnimated(accountModal);
     renderGymQrModal();
-    document.getElementById('gym-qr-modal').showModal();
+    setTimeout(() => gymQrModal.showModal(), 170);
   });
-  document.getElementById('gym-qr-close').addEventListener('click', () => document.getElementById('gym-qr-modal').close());
+  document.getElementById('gym-qr-back-btn').addEventListener('click', () => {
+    closeModalAnimated(gymQrModal);
+    setTimeout(() => openProfileModal('settings'), 170);
+  });
+  document.getElementById('gym-qr-close').addEventListener('click', () => closeModalAnimated(gymQrModal));
   document.getElementById('gym-qr-download-btn').addEventListener('click', () => {
     const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;
     const blob = new Blob([svgHtml], { type: 'image/svg+xml' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `open-climb-qr-${state.gymQrWall}.svg`;
+    a.download = `open-climb-placard-${state.gymQrWall}.svg`;
     a.click();
     URL.revokeObjectURL(a.href);
   });
+  document.getElementById('gym-qr-print-btn').addEventListener('click', () => {
+    const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;
+    const win = window.open('', '_blank', 'width=680,height=840');
+    if (!win) {
+      showToast('Allow popups to print placard, or download SVG', 2600, { allowOverModal: true });
+      return;
+    }
+    win.document.write(`<!doctype html><html><head><title>Open Climb QR Placard</title><style>body{margin:0;display:grid;place-items:center;min-height:100vh;background:#fff}svg{width:min(92vw,560px);height:auto}@media print{body{background:#fff}}</style></head><body>${svgHtml}<script>window.onload=function(){window.print();}<\/script></body></html>`);
+    win.document.close();
+  });
 
-  // Admin Firebase Config (only reachable with ?admin=1)
+  // Admin Tools (?admin=1)
+  document.getElementById('admin-seed-cloud-btn').addEventListener('click', seedStarterRoutesToCloud);
   document.getElementById('firebase-cfg-save').addEventListener('click', async () => {
     try {
       const parsed = JSON.parse(document.getElementById('firebase-cfg-input').value.trim());
@@ -4216,7 +6094,7 @@ async function boot() {
     if (state.appMode === 'climb') renderClimbView();
   });
 
-  // Keyboard shortcuts (Undo + Escape in Create; Arrows + Escape in Climb; Escape in Mobile Browse Tray)
+  // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (e.target && e.target.matches('input, textarea, select')) return;
     if (document.querySelector('dialog[open]')) return;
