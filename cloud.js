@@ -1,15 +1,16 @@
 /**
- * Optional Google Cloud / Firebase Spark Free-Tier Sync Layer (v7.1).
+ * Optional Google Cloud / Firebase Spark Free-Tier Sync Layer (v8).
  *
- * Design principles:
- *  - 100% OPTIONAL: Guests browse & climb immediately with zero login walls.
- *  - ANONYMOUS GUEST UPGRADE: Silently establishes a Firebase Anonymous Auth session when enabled,
- *    then upgrades that exact UID in-place via linkWithPopup() when the climber links Google
- *    (with automatic credential-already-in-use merge fallback for returning Google accounts).
- *  - QUOTA FRUGAL: Single batch route read on boot, atomic transactions for Top/Zone & FA podium.
+ * Key upgrades in v8:
+ *  - Preserves custom climbing nicknames stored in /users/{uid}.displayName (never blindly
+ *    overwriting them with the raw Google account name on reload!).
+ *  - Exposes saveUserDisplayName() so BOTH Guests and Google-linked climbers can edit their
+ *    nickname and propagate it cleanly to their profile & owned cloud routes.
+ *  - Handles returning Google sign-in (auth/credential-already-in-use) by preserving anonymous
+ *    guest routes before switching credentials so climbers never lose ownership.
  */
 
-import { FIREBASE_CONFIG } from './firebase-config.js?v=9';
+import { FIREBASE_CONFIG } from './firebase-config.js?v=10';
 
 const RUNTIME_CFG_KEY = 'open_climb_firebase_cfg_v6';
 const SDK_VER = '11.6.1';
@@ -18,7 +19,7 @@ let fbApp = null;
 let fbAuth = null;
 let fbDb = null;
 let sdk = null;
-let currentAuthUser = null; // { uid, displayName, photoURL, isAnonymous }
+let currentAuthUser = null; // { uid, displayName, googleName, photoURL, isAnonymous }
 let cloudReady = false;
 let anonAttempted = false;
 
@@ -46,7 +47,7 @@ export function saveRuntimeFirebaseConfig(cfgObj) {
     projectId: String(cfgObj.projectId).trim(),
     storageBucket: String(cfgObj.storageBucket || '').trim(),
     messagingSenderId: String(cfgObj.messagingSenderId || '').trim(),
-    appId: String(cfgObj.appId || '').trim(),
+    appId: String(cfgObj.appId).trim(),
   };
   localStorage.setItem(RUNTIME_CFG_KEY, JSON.stringify(clean));
   return clean;
@@ -91,14 +92,78 @@ async function loadFirebaseSdk() {
   return sdk;
 }
 
-function serializeAuthUser(user) {
+function serializeAuthUser(user, storedDisplayName = '') {
   if (!user) return null;
+  const googleName = (user.displayName || '').slice(0, 48);
+  const effectiveName = (storedDisplayName || googleName || '').slice(0, 48);
   return {
     uid: user.uid,
     isAnonymous: Boolean(user.isAnonymous),
-    displayName: (user.displayName || '').slice(0, 48),
+    displayName: effectiveName,
+    googleName,
     photoURL: user.photoURL || '',
   };
+}
+
+/** Read stored custom nickname from /users/{uid}; create initial doc only if missing! */
+async function syncOrReadUserProfile(user, preferredNickname = '') {
+  if (!user || !fbDb || !sdk) return serializeAuthUser(user, preferredNickname);
+  if (user.isAnonymous) {
+    // Don't burn Firestore writes on idle anonymous visitors; read stored name only if present
+    try {
+      const snap = await sdk.getDoc(sdk.doc(fbDb, 'users', user.uid));
+      const stored = snap.exists() ? String(snap.data().displayName || '').trim() : '';
+      return serializeAuthUser(user, stored || preferredNickname);
+    } catch (_) {
+      return serializeAuthUser(user, preferredNickname);
+    }
+  }
+
+  try {
+    const ref = sdk.doc(fbDb, 'users', user.uid);
+    const snap = await sdk.getDoc(ref);
+    const existingName = snap.exists() ? String(snap.data().displayName || '').trim() : '';
+    const finalName = (existingName || preferredNickname || user.displayName || 'Climber').slice(0, 48);
+    if (!snap.exists() || (!existingName && finalName)) {
+      await sdk.setDoc(
+        ref,
+        {
+          displayName: finalName,
+          photoURL: user.photoURL || '',
+          updatedAt: sdk.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+    return serializeAuthUser(user, finalName);
+  } catch (_) {
+    return serializeAuthUser(user, preferredNickname);
+  }
+}
+
+/** Persist an explicit Display Name / Climbing Nickname for BOTH Guests and Google users! */
+export async function saveUserDisplayName(newName) {
+  const clean = String(newName || '').trim().slice(0, 48);
+  if (!clean) return false;
+  if (currentAuthUser) {
+    currentAuthUser = { ...currentAuthUser, displayName: clean };
+  }
+  if (!cloudReady || !fbDb || !sdk || !currentAuthUser) return true;
+  try {
+    await sdk.setDoc(
+      sdk.doc(fbDb, 'users', currentAuthUser.uid),
+      {
+        displayName: clean,
+        photoURL: currentAuthUser.photoURL || '',
+        updatedAt: sdk.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('Could not save profile nickname to cloud:', err.message);
+    return false;
+  }
 }
 
 export async function initCloud({ onAuthChange } = {}) {
@@ -116,41 +181,22 @@ export async function initCloud({ onAuthChange } = {}) {
     fbDb = s.getFirestore(fbApp);
     cloudReady = true;
 
-    // Complete redirect-based Google sign-in / linking if returning from strict mobile browsers
     try {
       await s.getRedirectResult(fbAuth);
     } catch (_) {}
 
     s.onAuthStateChanged(fbAuth, async (user) => {
-      // Silently create an Anonymous guest session on first visit (zero popup, zero login wall!)
       if (!user && !anonAttempted) {
         anonAttempted = true;
         try {
           await s.signInAnonymously(fbAuth);
-          return; // onAuthStateChanged will fire immediately with the anonymous user
+          return;
         } catch (err) {
-          // Anonymous auth disabled or offline — continue seamlessly in local guest mode
-          console.info('Anonymous auth unavailable, continuing with local guest cache:', err.code || err.message);
+          console.info('Anonymous auth unavailable, using local device cache:', err.code || err.message);
         }
       }
 
-      currentAuthUser = serializeAuthUser(user);
-
-      // Sync minimal public-safe user doc for permanent Google users (skip write for idle anon visitors!)
-      if (currentAuthUser && !currentAuthUser.isAnonymous) {
-        try {
-          await s.setDoc(
-            s.doc(fbDb, 'users', currentAuthUser.uid),
-            {
-              displayName: currentAuthUser.displayName || 'Climber',
-              photoURL: currentAuthUser.photoURL,
-              updatedAt: s.serverTimestamp(),
-            },
-            { merge: true }
-          );
-        } catch (_) {}
-      }
-
+      currentAuthUser = user ? await syncOrReadUserProfile(user) : null;
       onAuthChange?.(currentAuthUser);
     });
 
@@ -164,67 +210,48 @@ export async function initCloud({ onAuthChange } = {}) {
 }
 
 /**
- * Link an anonymous guest session to Google in-place (preserving exact UID, climbs & sends!),
- * OR cleanly sign into / merge with an existing Google account if already registered.
+ * Link an anonymous guest UID to Google in-place via linkWithPopup(),
+ * preserving any chosen guest nickname and handling returning Google accounts cleanly!
  */
-export async function linkOrSignInWithGoogle() {
+export async function linkOrSignInWithGoogle({ preferredNickname = '' } = {}) {
   if (!cloudReady || !fbAuth || !sdk) {
     throw new Error('Cloud sync is not configured.');
   }
   const provider = new sdk.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-
   const cur = fbAuth.currentUser;
+  const prevAnonUid = cur && cur.isAnonymous ? cur.uid : null;
 
-  // Case 1: Upgrade active Anonymous Guest UID in-place via linkWithPopup!
   if (cur && cur.isAnonymous) {
     try {
       const res = await sdk.linkWithPopup(cur, provider);
-      currentAuthUser = serializeAuthUser(res.user);
-      if (currentAuthUser && !currentAuthUser.isAnonymous) {
-        try {
-          await sdk.setDoc(
-            sdk.doc(fbDb, 'users', currentAuthUser.uid),
-            {
-              displayName: currentAuthUser.displayName || 'Climber',
-              photoURL: currentAuthUser.photoURL,
-              updatedAt: sdk.serverTimestamp(),
-            },
-            { merge: true }
-          );
-        } catch (_) {}
-      }
-      return { user: currentAuthUser, mode: 'linked' };
+      currentAuthUser = await syncOrReadUserProfile(res.user, preferredNickname);
+      return { user: currentAuthUser, mode: 'linked', prevAnonUid };
     } catch (err) {
-      // Returning climber whose Google account already exists -> sign in & merge guest progress!
       if (err.code === 'auth/credential-already-in-use' || err.code === 'auth/email-already-in-use') {
         const cred = sdk.GoogleAuthProvider.credentialFromError(err);
-        if (cred) {
-          const res = await sdk.signInWithCredential(fbAuth, cred);
-          currentAuthUser = serializeAuthUser(res.user);
-          return { user: currentAuthUser, mode: 'merged' };
-        }
-        const res = await sdk.signInWithPopup(fbAuth, provider);
-        currentAuthUser = serializeAuthUser(res.user);
-        return { user: currentAuthUser, mode: 'merged' };
+        const res = cred
+          ? await sdk.signInWithCredential(fbAuth, cred)
+          : await sdk.signInWithPopup(fbAuth, provider);
+        currentAuthUser = await syncOrReadUserProfile(res.user, preferredNickname);
+        return { user: currentAuthUser, mode: 'merged', prevAnonUid };
       }
       if (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request') {
         await sdk.linkWithRedirect(cur, provider);
-        return { user: null, mode: 'redirect' };
+        return { user: null, mode: 'redirect', prevAnonUid };
       }
       throw err;
     }
   }
 
-  // Case 2: Standard Google Sign-In
   try {
     const res = await sdk.signInWithPopup(fbAuth, provider);
-    currentAuthUser = serializeAuthUser(res.user);
-    return { user: currentAuthUser, mode: 'signed-in' };
+    currentAuthUser = await syncOrReadUserProfile(res.user, preferredNickname);
+    return { user: currentAuthUser, mode: 'signed-in', prevAnonUid: null };
   } catch (err) {
     if (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request') {
       await sdk.signInWithRedirect(fbAuth, provider);
-      return { user: null, mode: 'redirect' };
+      return { user: null, mode: 'redirect', prevAnonUid: null };
     }
     throw err;
   }
@@ -233,13 +260,11 @@ export async function linkOrSignInWithGoogle() {
 export async function signOutGoogle() {
   if (!cloudReady || !fbAuth || !sdk) return;
   await sdk.signOut(fbAuth);
-  // Start a fresh anonymous guest session cleanly after signing out
   try {
     await sdk.signInAnonymously(fbAuth);
   } catch (_) {}
 }
 
-/** Fetch public routes once (frugal on daily read quota). */
 export async function fetchCloudRoutes() {
   if (!cloudReady || !fbDb || !sdk) return [];
   const q = sdk.query(
@@ -274,7 +299,6 @@ export async function fetchCloudRoutes() {
   return out;
 }
 
-/** Fetch signed-in (Google or Anonymous) user's personal Zone/Top ascent logbook. */
 export async function fetchUserAscents(uid) {
   if (!cloudReady || !fbDb || !sdk || !uid) return {};
   const snap = await sdk.getDocs(sdk.collection(fbDb, 'users', uid, 'ascents'));
@@ -285,7 +309,6 @@ export async function fetchUserAscents(uid) {
   return map;
 }
 
-/** Create or update a route document owned by the active Firebase user (Google or Anonymous). */
 export async function saveCloudRoute(route, fallbackDisplayName = 'Climber') {
   if (!cloudReady || !fbDb || !sdk || !currentAuthUser) return null;
   const isUpdate = route.source === 'cloud' && route.setterUid === currentAuthUser.uid;
@@ -293,9 +316,9 @@ export async function saveCloudRoute(route, fallbackDisplayName = 'Climber') {
     ? sdk.doc(fbDb, 'routes', route.id)
     : sdk.doc(sdk.collection(fbDb, 'routes'));
 
-  const setterDisplay = (!currentAuthUser.isAnonymous && currentAuthUser.displayName)
-    ? currentAuthUser.displayName
-    : String(route.setterName || fallbackDisplayName || 'Climber').slice(0, 48);
+  const setterDisplay = String(
+    currentAuthUser.displayName || route.setterName || fallbackDisplayName || 'Climber'
+  ).slice(0, 48);
 
   const now = sdk.serverTimestamp();
   const basePayload = {
@@ -334,10 +357,6 @@ export async function deleteCloudRoute(routeId) {
   await sdk.deleteDoc(sdk.doc(fbDb, 'routes', routeId));
 }
 
-/**
- * Record personal Zone / Top status + atomically claim or revoke First Ascent podium (top 3)
- * and update community counts on cloud routes inside ONE single Firestore transaction.
- */
 export async function syncAscentToCloud(route, prevStatus, nextStatus, { attempts = 1, climberName = '', allowFaClaim = true } = {}) {
   if (!cloudReady || !fbDb || !sdk || !currentAuthUser) return null;
   const now = sdk.serverTimestamp();
@@ -359,9 +378,11 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, { attempt
     return null;
   }
 
-  const faName = (!currentAuthUser.isAnonymous && currentAuthUser.displayName)
-    ? currentAuthUser.displayName
-    : String(climberName || '').trim().slice(0, 48);
+  const faName = String(
+    (!currentAuthUser.isAnonymous && currentAuthUser.displayName)
+      ? currentAuthUser.displayName
+      : (climberName || '')
+  ).trim().slice(0, 48);
 
   const routeRef = sdk.doc(fbDb, 'routes', route.id);
   try {

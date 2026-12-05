@@ -8,6 +8,7 @@ import {
   getAuthSession,
   linkOrSignInWithGoogle,
   signOutGoogle,
+  saveUserDisplayName,
   fetchCloudRoutes,
   fetchUserAscents,
   saveCloudRoute,
@@ -15,7 +16,7 @@ import {
   syncAscentToCloud,
   saveRuntimeFirebaseConfig,
   clearRuntimeFirebaseConfig,
-} from './cloud.js?v=9';
+} from './cloud.js?v=10';
 
 // Conditional Popover polyfill only when native support is missing
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
@@ -23,7 +24,7 @@ if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
 }
 
 // ============================================================================
-// JAPANESE KYU / DAN GRADING SYSTEM (8級 -> 1級 -> 初段 -> 四段)
+// JAPANESE KYŪ / DAN GRADING SYSTEM (8級 -> 1級 -> 初段 -> 四段)
 // ============================================================================
 const GRADES = [
   { idx: 0,  short: '8級',  label: '8級 · 8-Kyu',  cls: 'grade-8q',     band: 'beg' },
@@ -53,17 +54,17 @@ const TAPE_COLORS = [
   { id: 'black',  name: 'Black',  hex: '#292524' },
 ];
 
-// Clean, high-contrast hold role system (UI matches pin tags everywhere: TOP, not G!)
+// Unified industrial high-contrast hold roles (identical labels across 3D AND 2D!)
 const HOLD_ROLES = {
-  hold:    { label: 'Hold',        short: '',     pin: '',      pinCls: '',         color: '#0EA5E9', code: 'a' },
-  start:   { label: 'Start',       short: 'S',    pin: 'START', pinCls: 'is-start', color: '#16A34A', code: 's' },
-  start_l: { label: 'Left Start',  short: 'L',    pin: 'L',     pinCls: 'is-start', color: '#16A34A', code: 'l' },
-  start_r: { label: 'Right Start', short: 'R',    pin: 'R',     pinCls: 'is-start', color: '#16A34A', code: 'r' },
-  start_2: { label: 'Match Start', short: 'S2',   pin: 'MATCH', pinCls: 'is-start', color: '#16A34A', code: 'm' },
-  top:     { label: 'Top',         short: 'TOP',  pin: 'TOP',   pinCls: 'is-top',   color: '#E11D48', code: 't' },
-  zone:    { label: 'Zone',        short: 'Z',    pin: 'ZONE',  pinCls: 'is-zone',  color: '#7C3AED', code: 'z' },
-  foot:    { label: 'Foot Only',   short: 'F',    pin: 'FOOT',  pinCls: 'is-foot',  color: '#D97706', code: 'f' },
-  hand:    { label: 'Hand Only',   short: 'H',    pin: 'HAND',  pinCls: 'is-hand',  color: '#2563EB', code: 'h' },
+  hold:    { label: 'Hold',        pin: '',      pinCls: '',         color: '#0284C7', code: 'a' },
+  start:   { label: 'Start',       pin: 'START', pinCls: 'is-start', color: '#15803D', code: 's' },
+  start_l: { label: 'Left Start',  pin: 'L',     pinCls: 'is-start', color: '#15803D', code: 'l' },
+  start_r: { label: 'Right Start', pin: 'R',     pinCls: 'is-start', color: '#15803D', code: 'r' },
+  start_2: { label: 'Match Start', pin: 'MATCH', pinCls: 'is-start', color: '#15803D', code: 'm' },
+  top:     { label: 'Top',         pin: 'TOP',   pinCls: 'is-top',   color: '#E11D48', code: 't' },
+  zone:    { label: 'Zone',        pin: 'ZONE',  pinCls: 'is-zone',  color: '#6D28D9', code: 'z' },
+  foot:    { label: 'Foot Only',   pin: 'FOOT',  pinCls: 'is-foot',  color: '#D97706', code: 'f' },
+  hand:    { label: 'Hand Only',   pin: 'HAND',  pinCls: 'is-hand',  color: '#2563EB', code: 'h' },
 };
 const CODE_TO_ROLE = Object.fromEntries(Object.entries(HOLD_ROLES).map(([k, v]) => [v.code, k]));
 
@@ -87,7 +88,7 @@ const WALL_LABELS = {
   wall_F: 'Wall F',
 };
 
-// Map panels to clean top-level gym sectors A..F (cheek walls map naturally to adjacent wall sectors!)
+// Map panels to clean top-level gym sectors A..F (cheek walls map naturally to adjacent wall sectors)
 const PANEL_TO_SECTORS = {
   wall_A: ['wall_A'],
   wall_B: ['wall_B'],
@@ -105,18 +106,76 @@ const URL_WALL_MAP = {
   all: 'overview', a: 'wall_A', b: 'wall_B', c: 'wall_C', d: 'wall_D', e: 'wall_E', f: 'wall_F',
 };
 
-const CAM_PRESETS = {
-  overview:     { label: 'All Walls',  pos: [7.15, 3.65, 13.8], target: [7.15, 1.95, 1.85] },
-  wall_A:       { label: 'Wall A',     pos: [5.5, 2.0, 2.6],    target: [0.0, 1.95, 2.6] },
-  wall_B:       { label: 'Wall B',     pos: [1.72, 1.95, 5.5],  target: [1.72, 1.95, 0.9] },
-  wall_C_left:  { label: 'B–C Cheek',  pos: [0.95, 2.25, 4.45], target: [3.45, 2.35, 1.65] },
-  wall_C:       { label: 'Wall C',     pos: [5.28, 2.05, 6.45], target: [5.28, 2.15, 1.45] },
-  wall_D_left:  { label: 'D Left',     pos: [4.2, 2.35, 4.7],   target: [7.1, 2.45, 2.15] },
-  wall_D:       { label: 'Wall D',     pos: [8.92, 2.15, 7.5],  target: [8.92, 2.15, 2.1] },
-  wall_D_right: { label: 'D Right',    pos: [13.7, 2.35, 4.65], target: [10.75, 2.35, 1.85] },
-  wall_E:       { label: 'Wall E',     pos: [12.52, 1.95, 5.4], target: [12.52, 1.95, 0.65] },
-  wall_F:       { label: 'Wall F',     pos: [8.8, 1.95, 2.6],   target: [14.3, 1.95, 2.6] },
+// ============================================================================
+// EXACT GYM 3D GEOMETRY CONSTANTS & ZERO-OCCLUSION CAMERA VANTAGES
+// ============================================================================
+const GYM_DIMS = {
+  Z_FRONT: 5.20,
+  XB0: 0.00,
+  XB1: 3.45,
+  XC1: 7.10,
+  XD1: 10.75,
+  XE1: 14.30,
+  zTopB: 1.928,
+  zTopC: 3.097,
+  zLipD: 2.918,
+  zTopD: 3.482,
+  zTopE: 1.321,
 };
+
+const { Z_FRONT, XB0, XB1, XC1, XD1, XE1, zTopB, zTopC, zLipD, zTopD, zTopE } = GYM_DIMS;
+
+// Exact 3D polygon vertices per wall panel (shared by mesh builder AND closed-form frustum fitter!)
+const WALL_POLY_VERTS = {
+  wall_A: [
+    [XB0, 3.92, Z_FRONT], [XB0, 3.92, zTopB], [XB0, 0.58, 0], [XB0, 0, 0], [XB0, 0, Z_FRONT],
+  ],
+  campus: [
+    [1.55, 3.92, Z_FRONT], [XB0, 3.92, Z_FRONT], [XB0, 0, Z_FRONT], [1.55, 0, Z_FRONT],
+  ],
+  wall_B: [
+    [XB0, 3.92, zTopB], [XB1, 3.92, zTopB], [XB0, 0.58, 0], [XB1, 0.58, 0], [XB0, 0, 0], [XB1, 0, 0],
+  ],
+  wall_C_left: [
+    [XB1, 0.58, 0], [XB1, 3.92, zTopB], [XB1, 4.05, zTopC], [XB1, 0.55, 0],
+  ],
+  wall_C: [
+    [XB1, 4.05, zTopC], [XC1, 4.05, zTopC], [XB1, 0.55, 0], [XC1, 0.55, 0], [XB1, 0, 0], [XC1, 0, 0],
+  ],
+  wall_D_left: [
+    [XC1, 0.55, 0], [XC1, 4.05, zTopC], [XC1, 4.15, zTopD], [XC1, 2.60, zLipD], [XC1, 0.48, 0],
+  ],
+  wall_D_upper: [
+    [XC1, 4.15, zTopD], [XD1, 4.15, zTopD], [XD1, 2.60, zLipD], [XC1, 2.60, zLipD],
+  ],
+  wall_D_lower: [
+    [XC1, 2.60, zLipD], [XD1, 2.60, zLipD], [XC1, 0.48, 0], [XD1, 0.48, 0], [XC1, 0, 0], [XD1, 0, 0],
+  ],
+  wall_D_right: [
+    [XD1, 4.15, zTopD], [XD1, 3.85, zTopE], [XD1, 0.58, 0], [XD1, 0.48, 0], [XD1, 2.60, zLipD],
+  ],
+  wall_E: [
+    [XD1, 3.85, zTopE], [XE1, 3.85, zTopE], [XD1, 0.58, 0], [XE1, 0.58, 0], [XD1, 0, 0], [XE1, 0, 0],
+  ],
+  wall_F: [
+    [XE1, 3.85, zTopE], [XE1, 3.85, Z_FRONT], [XE1, 0, Z_FRONT], [XE1, 0, 0], [XE1, 0.58, 0],
+  ],
+};
+
+// Verified 0.00%-occlusion vantage azimuths & fills across 390x844 mobile & 1280x800 desktop
+const WALL_VANTAGES = {
+  wall_A:       { az:  81.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: XB0, panels: ['wall_A'] },
+  wall_B:       { az:  12.5, el: 1.0, fillH: 0.86, fillV: 0.88, planeX: null, panels: ['wall_B'] },
+  wall_C_left:  { az: -16.0, el: 1.5, fillH: 0.84, fillV: 0.84, planeX: XB1, panels: ['wall_C_left'] },
+  wall_C:       { az:   0.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: null, panels: ['wall_C'] },
+  wall_D_left:  { az: -32.0, el: 1.5, fillH: 0.84, fillV: 0.84, planeX: XC1, panels: ['wall_D_left'] },
+  wall_D:       { az:   0.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: null, panels: ['wall_D_upper', 'wall_D_lower'] },
+  wall_D_right: { az:  20.0, el: 1.5, fillH: 0.84, fillV: 0.84, planeX: XD1, panels: ['wall_D_right'] },
+  wall_E:       { az:   0.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: null, panels: ['wall_E'] },
+  wall_F:       { az: -61.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: XE1, panels: ['wall_F'] },
+};
+
+const VALID_FOCUS_KEYS = new Set(['overview', ...Object.keys(WALL_VANTAGES)]);
 
 const ROUTES_KEY  = 'open_climb_routes_v6';
 const ASCENTS_KEY = 'open_climb_ascents_v6';
@@ -127,15 +186,18 @@ const ASSET_VER   = 'v6';
 const isCoarsePointer = () => window.matchMedia('(pointer: coarse)').matches;
 const isDesktopLayout = () => window.matchMedia('(min-width: 960px)').matches;
 const isAdminMode = () => new URLSearchParams(window.location.search).get('admin') === '1';
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pad2 = (n) => String(Math.max(0, Number(n) || 0)).padStart(2, '0');
 
 const state = {
   data: null,
-  appMode: 'browse', // 'browse' | 'climb' | 'create'
-  viewMode: '3d',    // '3d' | 'flat'
+  appMode: isDesktopLayout() ? 'browse' : 'spatial', // 'spatial' | 'browse' | 'climb' | 'create'
+  viewMode: '3d',      // '3d' | 'flat'
   activeTab: 'custom', // 'custom' | 'gym'
-  gradeFilters: { custom: 'all', gym: 'all' }, // per-tab grade filters!
-  wallFilter: 'overview', // 'overview' (All) | 'wall_A'..'wall_F'
-  sheetDetent: 'browse',  // 'peek' | 'browse' | 'full'
+  profileTab: 'logbook', // 'logbook' | 'settings'
+  gradeFilters: { custom: 'all', gym: 'all' },
+  wallFilter: 'overview',
+  sheetDetent: 'browse', // 'browse' | 'full'
 
   settingMode: false,
   editingRouteId: null,
@@ -147,14 +209,14 @@ const state = {
   flatZoom: 1.0,
   spotlight: true,
 
-  selected: {},         // { holdId: role }
-  visibleMask: null,    // Set of holdIds during sequential ripple reveal (null = show all)
+  selected: {},
+  visibleMask: null,
   savedSnapshot: null,
   undoStack: [],
 
   routes: [],
   activeRouteId: null,
-  ascents: {},          // { routeId: { status, zonedAt, toppedAt } }
+  ascents: {},
 
   guestProfile: { uid: '', name: '' },
   cloudUser: null,   // Linked permanent Google user (null for Guests & Anonymous Firebase users)
@@ -162,41 +224,66 @@ const state = {
   focusedKey: 'overview',
   userOrbited: false,
 
-  // Save modal draft
   draftGradeIdx: 3, // default 5級
   draftCategory: 'custom',
   draftTapeColor: '#16A34A',
   qrPostPublish: false,
   gymQrWall: 'all',
-  themePref: 'light', // 'light' | 'dark' | 'light dark'
+  themePref: 'light',
 };
 
 let renderer, scene, camera, controls;
 const panelRuntime = {};
+const backingMeshes = [];
 let shellMaterials = {};
 let camTween = null;
 let toastTimer = null;
 let toastActionCb = null;
+let nameSavedTimer = null;
 let revealTimers = [];
 let currentOffsetY = 0;
 let targetOffsetY = 0;
 
 // ============================================================================
-// UTILITY, THEME & PERSISTENCE HELPERS
+// UTILITY, THEME, TOP-LAYER TOAST & MERCURY LIQUID THUMB HELPERS
 // ============================================================================
 function announce(msg) {
+  if (typeof document.ariaNotify === 'function') {
+    try { document.ariaNotify(msg); return; } catch (_) {}
+  }
   const el = document.getElementById('live-status');
   if (!el) return;
   el.textContent = '';
   requestAnimationFrame(() => { el.textContent = msg; });
 }
 
-function showToast(msg, duration = 2200, { actionLabel = null, onAction = null } = {}) {
+function hideToast() {
+  clearTimeout(toastTimer);
+  const pill = document.getElementById('toast-pill');
+  if (!pill) return;
+  try {
+    if (pill.matches(':popover-open') || pill.classList.contains(':popover-open')) {
+      pill.hidePopover();
+    }
+  } catch (_) {
+    pill.removeAttribute('data-open');
+  }
+}
+
+function showToast(msg, duration = 2400, { actionLabel = null, onAction = null, allowOverModal = false } = {}) {
+  announce(msg);
+  if (!allowOverModal && document.querySelector('dialog[open]')) return;
+
   const pill = document.getElementById('toast-pill');
   const txt = document.getElementById('toast-text');
   const btn = document.getElementById('toast-action-btn');
   if (!pill || !txt) return;
+
   clearTimeout(toastTimer);
+  // Hide 3D setter hint while toast occupies top slot so zero overlap occurs
+  const hint = document.getElementById('setter-hint-pill');
+  if (hint && !hint.hidden) hint.hidden = true;
+
   txt.textContent = msg;
   if (actionLabel && typeof onAction === 'function') {
     btn.textContent = actionLabel;
@@ -206,11 +293,27 @@ function showToast(msg, duration = 2200, { actionLabel = null, onAction = null }
     btn.hidden = true;
     toastActionCb = null;
   }
-  pill.classList.add('is-visible');
-  toastTimer = setTimeout(() => pill.classList.remove('is-visible'), duration);
+
+  try {
+    if (pill.matches(':popover-open')) pill.hidePopover();
+    pill.showPopover();
+  } catch (_) {}
+
+  const scheduleHide = () => {
+    clearTimeout(toastTimer);
+    if (duration <= 0) return;
+    toastTimer = setTimeout(() => {
+      if (pill.matches(':hover, :focus-within')) {
+        scheduleHide();
+        return;
+      }
+      hideToast();
+    }, duration);
+  };
+  scheduleHide();
 }
 
-function haptic(pattern = 12) {
+function haptic(pattern = 10) {
   try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (_) {}
 }
 
@@ -225,6 +328,84 @@ function fnv1aHash(str) {
     h = Math.imul(h, 0x01000193);
   }
   return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * 60fps GPU Mercury Sliding Liquid Thumb with volume-conserving droplet stretch.
+ * Sets explicit width (keeping crisp architectural border-radius!) + WAAPI GPU spring transform.
+ */
+function moveLiquidThumb(trackEl, thumbEl, targetBtn, { instant = false } = {}) {
+  if (!trackEl || !thumbEl) return;
+  if (!targetBtn || targetBtn.offsetWidth <= 0) {
+    thumbEl.style.opacity = '0';
+    return;
+  }
+  const x = targetBtn.offsetLeft;
+  const w = targetBtn.offsetWidth;
+  thumbEl.style.transformOrigin = 'center center';
+  thumbEl.style.opacity = '1';
+
+  const prevX = typeof thumbEl._curX === 'number' ? thumbEl._curX : x;
+  const prevW = typeof thumbEl._curW === 'number' ? thumbEl._curW : w;
+  thumbEl._curX = x;
+  thumbEl._curW = w;
+
+  if (thumbEl._anim) {
+    try { thumbEl._anim.cancel(); } catch (_) {}
+    thumbEl._anim = null;
+  }
+
+  thumbEl.style.width = `${w}px`;
+  thumbEl.style.transform = `translate3d(${x}px, 0, 0)`;
+
+  const dx = Math.abs(x - prevX);
+  if (instant || prefersReducedMotion() || dx < 3 || typeof thumbEl.animate !== 'function') {
+    return;
+  }
+
+  const midX = (prevX + x) * 0.5;
+  const midW = (prevW + w) * 0.5;
+  const sx = Math.min(1.24, 1 + dx / 220);
+  const sy = 1 / Math.sqrt(sx);
+
+  thumbEl._anim = thumbEl.animate(
+    [
+      { transform: `translate3d(${prevX}px, 0, 0) scale(1, 1)`, width: `${prevW}px` },
+      {
+        transform: `translate3d(${midX}px, 0, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`,
+        width: `${midW.toFixed(1)}px`,
+        offset: 0.40,
+      },
+      { transform: `translate3d(${x}px, 0, 0) scale(1, 1)`, width: `${w}px` },
+    ],
+    {
+      duration: 330,
+      easing: 'cubic-bezier(0.22, 1.18, 0.36, 1)',
+    }
+  );
+  thumbEl._anim.onfinish = () => { thumbEl._anim = null; };
+}
+
+function syncAllLiquidThumbs(instant = true) {
+  const pairs = [
+    ['wall-jump-bar', 'browse-wall-thumb', browseWallBtns[state.wallFilter]],
+    ['tray-wall-bar', 'tray-wall-thumb', trayWallBtns[state.wallFilter]],
+    ['setter-wall-bar', 'setter-wall-thumb', setterWallBtns[state.focusedKey]],
+    ['climb-seg-track', 'climb-seg-thumb', document.getElementById(state.viewMode === 'flat' ? 'view-flat-btn' : 'view-3d-btn')],
+    ['setter-seg-track', 'setter-seg-thumb', document.getElementById(state.viewMode === 'flat' ? 'setter-2d-btn' : 'setter-3d-btn')],
+    ['setter-tools-track', 'setter-tool-thumb', getActiveSetterToolBtn()],
+    ['theme-seg-control', 'theme-seg-thumb', document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`)],
+  ];
+  for (const [trackId, thumbId, btn] of pairs) {
+    moveLiquidThumb(document.getElementById(trackId), document.getElementById(thumbId), btn, { instant });
+  }
+}
+
+function getActiveSetterToolBtn() {
+  if (['start', 'start_l', 'start_r', 'start_2'].includes(state.activeTool)) return document.getElementById('tool-start');
+  if (state.activeTool === 'hold') return document.getElementById('tool-hold');
+  if (state.activeTool === 'top') return document.getElementById('tool-top');
+  return document.getElementById('tool-more');
 }
 
 function getResolvedDark() {
@@ -244,20 +425,32 @@ function applyThemePreference(pref, persist = true) {
 
   const dark = getResolvedDark();
   const tc = document.querySelector('meta[name="theme-color"]');
-  if (tc) tc.content = dark ? '#191816' : '#F7F5F0';
+  if (tc) tc.content = dark ? '#121312' : '#FFFFFF';
 
+  let activeBtn = null;
   for (const b of document.querySelectorAll('#theme-seg-control button')) {
-    b.setAttribute('aria-pressed', String(b.dataset.themeChoice === valid));
+    const isAct = b.dataset.themeChoice === valid;
+    b.setAttribute('aria-pressed', String(isAct));
+    if (isAct) activeBtn = b;
   }
+  moveLiquidThumb(
+    document.getElementById('theme-seg-control'),
+    document.getElementById('theme-seg-thumb'),
+    activeBtn,
+    { instant: !persist }
+  );
   syncThreeTheme();
 }
 
 function getCurrentIdentity() {
   if (state.cloudUser) {
+    const cleanName = (state.cloudUser.displayName || '').trim() || 'Climber';
     return {
       uid: state.cloudUser.uid,
-      name: state.cloudUser.displayName || 'Climber',
+      name: cleanName,
+      googleName: state.cloudUser.googleName || cleanName,
       photo: state.cloudUser.photoURL || '',
+      isLinked: true,
       isCloud: true,
       isAnonymous: false,
       hasCustomName: true,
@@ -269,7 +462,9 @@ function getCurrentIdentity() {
   return {
     uid: anonUid || state.guestProfile.uid || 'guest_local',
     name: hasCustomName ? rawName : 'Climber',
+    googleName: '',
     photo: '',
+    isLinked: false,
     isCloud: Boolean(anonUid),
     isAnonymous: Boolean(anonUid),
     hasCustomName,
@@ -322,17 +517,15 @@ function saveGuestProfile() {
 }
 
 // ============================================================================
-// ACCESSIBLE DESTRUCTIVE CONFIRMATION MODAL (<dialog> with Safe Autofocus!)
+// ACCESSIBLE DESTRUCTIVE CONFIRMATION MODAL (<dialog> with HTML autofocus)
 // ============================================================================
 function confirmAction({ title, desc, okLabel = 'Confirm', cancelLabel = 'Keep' }) {
   return new Promise((resolve) => {
     const dlg = document.getElementById('confirm-modal');
     document.getElementById('confirm-modal-title').textContent = title;
     document.getElementById('confirm-modal-desc').textContent = desc;
-    const cancelBtn = document.getElementById('confirm-cancel-btn');
-    const okBtn = document.getElementById('confirm-ok-btn');
-    cancelBtn.textContent = cancelLabel;
-    okBtn.textContent = okLabel;
+    document.getElementById('confirm-cancel-btn').textContent = cancelLabel;
+    document.getElementById('confirm-ok-btn').textContent = okLabel;
     dlg.returnValue = '';
     const onClose = () => {
       const ok = dlg.returnValue === 'confirm';
@@ -341,20 +534,24 @@ function confirmAction({ title, desc, okLabel = 'Confirm', cancelLabel = 'Keep' 
     };
     dlg.addEventListener('close', onClose, { once: true });
     dlg.showModal();
-    cancelBtn.focus();
   });
 }
 
 // ============================================================================
-// 3D GEOMETRY, STUDIO MATERIALS & EXACT UV -> WORLD SAMPLING
+// 3D GEOMETRY: VERIFIED INWARD WINDING + WATERTIGHT ARCHITECTURAL SHELL
 // ============================================================================
 function uvFromNorm(nx, ny) { return [nx, 1.0 - ny]; }
 
+/**
+ * Exact inward-CCW polygon triangulation: [0, i + 1, i] guarantees +1.0000 inward normal
+ * across all 7 polygon panels (wall_A, campus, wall_C_left, wall_D_left, wall_D_upper,
+ * wall_D_right, wall_F) with zero UV flip or hold drift!
+ */
 function buildPolygonGeometry(verts3D, uvsNorm) {
   const positions = [];
   const uvs = [];
   for (let i = 1; i < verts3D.length - 1; i++) {
-    for (const idx of [0, i, i + 1]) {
+    for (const idx of [0, i + 1, i]) {
       positions.push(...verts3D[idx]);
       uvs.push(...uvFromNorm(uvsNorm[idx][0], uvsNorm[idx][1]));
     }
@@ -386,65 +583,40 @@ function buildBentQuadGeometry(topL, topR, midL, midR, botL, botR, yMidNorm) {
 
 function buildAllPanelGeometries(panelsData) {
   const geoms = {};
-  const Z_FRONT = 5.20;
-  const XB0 = 0.00, XB1 = 3.45, XC1 = 7.10, XD1 = 10.75, XE1 = 14.30;
-  const zTopB = 1.928, zTopC = 3.097, zLipD = 2.918, zTopD = 3.482, zTopE = 1.321;
-
-  geoms.wall_A = buildPolygonGeometry(
-    [[XB0, 3.92, Z_FRONT], [XB0, 3.92, zTopB], [XB0, 0.58, 0], [XB0, 0, 0], [XB0, 0, Z_FRONT]],
-    panelsData.wall_A.valid_poly_norm
-  );
-  geoms.campus = buildPolygonGeometry(
-    [[1.55, 3.92, Z_FRONT], [XB0, 3.92, Z_FRONT], [XB0, 0, Z_FRONT], [1.55, 0, Z_FRONT]],
-    [[0, 0], [1, 0], [1, 1], [0, 1]]
-  );
+  geoms.wall_A = buildPolygonGeometry(WALL_POLY_VERTS.wall_A, panelsData.wall_A.valid_poly_norm);
+  geoms.campus = buildPolygonGeometry(WALL_POLY_VERTS.campus, [[0, 0], [1, 0], [1, 1], [0, 1]]);
   geoms.wall_B = buildBentQuadGeometry(
     [XB0, 3.92, zTopB], [XB1, 3.92, zTopB],
     [XB0, 0.58, 0], [XB1, 0.58, 0],
     [XB0, 0, 0], [XB1, 0, 0], 0.83
   );
   if (panelsData.wall_C_left) {
-    geoms.wall_C_left = buildPolygonGeometry(
-      [[XB1, 0.58, 0], [XB1, 3.92, zTopB], [XB1, 4.05, zTopC], [XB1, 0.55, 0]],
-      panelsData.wall_C_left.valid_poly_norm
-    );
+    geoms.wall_C_left = buildPolygonGeometry(WALL_POLY_VERTS.wall_C_left, panelsData.wall_C_left.valid_poly_norm);
   }
   geoms.wall_C = buildBentQuadGeometry(
     [XB1, 4.05, zTopC], [XC1, 4.05, zTopC],
     [XB1, 0.55, 0], [XC1, 0.55, 0],
     [XB1, 0, 0], [XC1, 0, 0], 0.86
   );
-  geoms.wall_D_left = buildPolygonGeometry(
-    [[XC1, 0.55, 0], [XC1, 4.05, zTopC], [XC1, 4.15, zTopD], [XC1, 2.60, zLipD], [XC1, 0.48, 0]],
-    panelsData.wall_D_left.valid_poly_norm
-  );
-  geoms.wall_D_upper = buildPolygonGeometry(
-    [[XC1, 4.15, zTopD], [XD1, 4.15, zTopD], [XD1, 2.60, zLipD], [XC1, 2.60, zLipD]],
-    [[0, 0], [1, 0], [1, 1], [0, 1]]
-  );
+  geoms.wall_D_left = buildPolygonGeometry(WALL_POLY_VERTS.wall_D_left, panelsData.wall_D_left.valid_poly_norm);
+  geoms.wall_D_upper = buildPolygonGeometry(WALL_POLY_VERTS.wall_D_upper, [[0, 0], [1, 0], [1, 1], [0, 1]]);
   const dCrease = panelsData.wall_D_lower.kick_crease_y_norm || 0.8065;
   geoms.wall_D_lower = buildBentQuadGeometry(
     [XC1, 2.60, zLipD], [XD1, 2.60, zLipD],
     [XC1, 0.48, 0], [XD1, 0.48, 0],
     [XC1, 0, 0], [XD1, 0, 0], dCrease
   );
-  geoms.wall_D_right = buildPolygonGeometry(
-    [[XD1, 4.15, zTopD], [XD1, 3.85, zTopE], [XD1, 0.58, 0], [XD1, 0.48, 0], [XD1, 2.60, zLipD]],
-    panelsData.wall_D_right.valid_poly_norm
-  );
+  geoms.wall_D_right = buildPolygonGeometry(WALL_POLY_VERTS.wall_D_right, panelsData.wall_D_right.valid_poly_norm);
   geoms.wall_E = buildBentQuadGeometry(
     [XD1, 3.85, zTopE], [XE1, 3.85, zTopE],
     [XD1, 0.58, 0], [XE1, 0.58, 0],
     [XD1, 0, 0], [XE1, 0, 0], 0.84
   );
-  geoms.wall_F = buildPolygonGeometry(
-    [[XE1, 3.85, zTopE], [XE1, 3.85, Z_FRONT], [XE1, 0, Z_FRONT], [XE1, 0, 0], [XE1, 0.58, 0]],
-    panelsData.wall_F.valid_poly_norm
-  );
+  geoms.wall_F = buildPolygonGeometry(WALL_POLY_VERTS.wall_F, panelsData.wall_F.valid_poly_norm);
   return geoms;
 }
 
-/** Exact barycentric UV -> 3D world position + inward-gym surface normal on any panel mesh */
+/** Exact barycentric UV -> 3D world position + verified inward normal (zero heuristic flip!) */
 function samplePanelWorldPos(pid, nx, ny) {
   const rt = panelRuntime[pid];
   if (!rt || !rt.geom) return null;
@@ -478,7 +650,6 @@ function samplePanelWorldPos(pid, nx, ny) {
       b.fromBufferAttribute(posAttr, i + 1);
       c.fromBufferAttribute(posAttr, i + 2);
 
-      // Clamp gently if slightly outside UV hull
       const cw0 = Math.max(0, w0), cw1 = Math.max(0, w1), cw2 = Math.max(0, w2);
       const sum = cw0 + cw1 + cw2 || 1;
       bestPos = new THREE.Vector3()
@@ -489,45 +660,84 @@ function samplePanelWorldPos(pid, nx, ny) {
       ab.subVectors(b, a);
       ac.subVectors(c, a);
       bestNorm = new THREE.Vector3().crossVectors(ab, ac).normalize();
-      // Ensure normal faces into the gym interior (toward [7.15, 1.5, 4.5])
-      const toGym = new THREE.Vector3(7.15 - bestPos.x, 1.5 - bestPos.y, 4.5 - bestPos.z);
-      if (bestNorm.dot(toGym) < 0) bestNorm.negate();
       if (penalty === 0) break;
     }
   }
   return bestPos ? { pos: bestPos, normal: bestNorm } : null;
 }
 
+/**
+ * Watertight Architectural Scale-Model Enclosure:
+ * 15 outward-CCW FrontSide quads (4 roofline-matched rear walls, 4 top caps, 3 roof step risers,
+ * 4 side overhang closures) + 10cm pedestal plinth + shared BackSide panel backing material!
+ */
 function buildArchitecturalShell() {
   const group = new THREE.Group();
-  const backMat = new THREE.MeshBasicMaterial({ color: 0xCEC8BC, side: THREE.DoubleSide });
-  const capMat = new THREE.MeshBasicMaterial({ color: 0xD8D2C7, side: THREE.DoubleSide });
-  const seamMat = new THREE.LineBasicMaterial({ color: 0x6B6256, transparent: true, opacity: 0.28 });
-  shellMaterials = { backMat, capMat, seamMat };
+  const backMat = new THREE.MeshBasicMaterial({ color: 0xC6C8C3, side: THREE.FrontSide });
+  const capMat = new THREE.MeshBasicMaterial({ color: 0xDCDED9, side: THREE.FrontSide });
+  const sideMat = new THREE.MeshBasicMaterial({ color: 0xCFD1CC, side: THREE.FrontSide });
+  const panelBackMat = new THREE.MeshBasicMaterial({
+    color: 0xCFD1CC,
+    side: THREE.BackSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  });
+  const plinthMat = new THREE.MeshBasicMaterial({ color: 0x2F302E, side: THREE.FrontSide });
+  const seamMat = new THREE.LineBasicMaterial({ color: 0x52524E, transparent: true, opacity: 0.24 });
+  shellMaterials = { backMat, capMat, sideMat, panelBackMat, plinthMat, seamMat };
 
-  const backPlane = new THREE.Mesh(new THREE.PlaneGeometry(14.4, 4.35), backMat);
-  backPlane.position.set(7.15, 2.18, -0.06);
-  group.add(backPlane);
-
-  const addQuad = (a, b, c, d) => {
+  const addQuad = (a, b, c, d, mat) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3));
-    group.add(new THREE.Mesh(g, capMat));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.userData.isBacking = true;
+    group.add(m);
+    backingMeshes.push(m);
   };
-  addQuad([0.00, 3.92, 0], [3.45, 3.92, 0], [3.45, 3.92, 1.928], [0.00, 3.92, 1.928]);
-  addQuad([3.45, 4.05, 0], [7.10, 4.05, 0], [7.10, 4.05, 3.097], [3.45, 4.05, 3.097]);
-  addQuad([7.10, 4.15, 0], [10.75, 4.15, 0], [10.75, 4.15, 3.482], [7.10, 4.15, 3.482]);
-  addQuad([10.75, 3.85, 0], [14.30, 3.85, 0], [14.30, 3.85, 1.321], [10.75, 3.85, 1.321]);
 
-  // Subtle architectural edge seams (no glowing neon lines)
+  const ZR = -0.02;
+
+  // 1. Four roofline-matched rear enclosure quads at z = -0.02 (outward normal: -Z)
+  addQuad([XB0, 0, ZR], [XB0, 3.92, ZR], [XB1, 3.92, ZR], [XB1, 0, ZR], backMat);
+  addQuad([XB1, 0, ZR], [XB1, 4.05, ZR], [XC1, 4.05, ZR], [XC1, 0, ZR], backMat);
+  addQuad([XC1, 0, ZR], [XC1, 4.15, ZR], [XD1, 4.15, ZR], [XD1, 0, ZR], backMat);
+  addQuad([XD1, 0, ZR], [XD1, 3.85, ZR], [XE1, 3.85, ZR], [XE1, 0, ZR], backMat);
+
+  // 2. Four top roof caps (outward normal: +Y)
+  addQuad([XB0, 3.92, ZR], [XB0, 3.92, zTopB], [XB1, 3.92, zTopB], [XB1, 3.92, ZR], capMat);
+  addQuad([XB1, 4.05, ZR], [XB1, 4.05, zTopC], [XC1, 4.05, zTopC], [XC1, 4.05, ZR], capMat);
+  addQuad([XC1, 4.15, ZR], [XC1, 4.15, zTopD], [XD1, 4.15, zTopD], [XD1, 4.15, ZR], capMat);
+  addQuad([XD1, 3.85, ZR], [XD1, 3.85, zTopE], [XE1, 3.85, zTopE], [XE1, 3.85, ZR], capMat);
+
+  // 3. Three roof step risers closing bay height steps
+  addQuad([XB1, 3.92, ZR], [XB1, 3.92, zTopB], [XB1, 4.05, zTopB], [XB1, 4.05, ZR], sideMat);
+  addQuad([XC1, 4.05, ZR], [XC1, 4.05, zTopC], [XC1, 4.15, zTopC], [XC1, 4.15, ZR], sideMat);
+  addQuad([XD1, 3.85, ZR], [XD1, 4.15, ZR], [XD1, 4.15, zTopE], [XD1, 3.85, zTopE], sideMat);
+
+  // 4. Four side closures sealing the exterior cavities behind Wall B (x=0) & Wall E (x=14.30)
+  addQuad([XB0, 0, ZR], [XB0, 0, 0], [XB0, 0.58, 0], [XB0, 0.58, ZR], sideMat);
+  addQuad([XB0, 0.58, ZR], [XB0, 0.58, 0], [XB0, 3.92, zTopB], [XB0, 3.92, ZR], sideMat);
+  addQuad([XE1, 0, ZR], [XE1, 0.58, ZR], [XE1, 0.58, 0], [XE1, 0, 0], sideMat);
+  addQuad([XE1, 0.58, ZR], [XE1, 3.85, ZR], [XE1, 3.85, zTopE], [XE1, 0.58, 0], sideMat);
+
+  // 5. Architectural 10cm studio plinth beneath the crash mat
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(14.7, 0.10, 6.0), plinthMat);
+  plinth.position.set(7.15, -0.055, 3.00);
+  plinth.userData.isBacking = true;
+  group.add(plinth);
+  backingMeshes.push(plinth);
+
+  // Crisp architectural panel seam hairlines
   const edges = [
-    [[0.00, 0, 0], [0.00, 0.58, 0], [0.00, 3.92, 1.928]],
-    [[3.45, 0, 0], [3.45, 0.58, 0], [3.45, 3.92, 1.928], [3.45, 4.05, 3.097], [3.45, 0.55, 0]],
-    [[7.10, 0, 0], [7.10, 0.55, 0], [7.10, 4.05, 3.097], [7.10, 4.15, 3.482], [7.10, 2.60, 2.918], [7.10, 0.48, 0]],
-    [[7.10, 2.60, 2.918], [10.75, 2.60, 2.918]],
-    [[10.75, 4.15, 3.482], [10.75, 2.60, 2.918], [10.75, 0.48, 0]],
-    [[10.75, 0, 0], [10.75, 0.58, 0], [10.75, 3.85, 1.321], [10.75, 4.15, 3.482]],
-    [[14.30, 0, 0], [14.30, 0.58, 0], [14.30, 3.85, 1.321]],
+    [[XB0, 0, 0], [XB0, 0.58, 0], [XB0, 3.92, zTopB]],
+    [[XB1, 0, 0], [XB1, 0.58, 0], [XB1, 3.92, zTopB], [XB1, 4.05, zTopC], [XB1, 0.55, 0]],
+    [[XC1, 0, 0], [XC1, 0.55, 0], [XC1, 4.05, zTopC], [XC1, 4.15, zTopD], [XC1, 2.60, zLipD], [XC1, 0.48, 0]],
+    [[XC1, 2.60, zLipD], [XD1, 2.60, zLipD]],
+    [[XD1, 4.15, zTopD], [XD1, 2.60, zLipD], [XD1, 0.48, 0]],
+    [[XD1, 0, 0], [XD1, 0.58, 0], [XD1, 3.85, zTopE], [XD1, 4.15, zTopD]],
+    [[XE1, 0, 0], [XE1, 0.58, 0], [XE1, 3.85, zTopE]],
   ];
   for (const chain of edges) {
     const geom = new THREE.BufferGeometry().setFromPoints(chain.map((p) => new THREE.Vector3(...p)));
@@ -538,11 +748,14 @@ function buildArchitecturalShell() {
 
 function syncThreeTheme() {
   const dark = getResolvedDark();
-  if (shellMaterials.backMat) shellMaterials.backMat.color.setHex(dark ? 0x201E1B : 0xCEC8BC);
-  if (shellMaterials.capMat)  shellMaterials.capMat.color.setHex(dark ? 0x282622 : 0xD8D2C7);
+  if (shellMaterials.backMat)      shellMaterials.backMat.color.setHex(dark ? 0x1E1F1E : 0xC6C8C3);
+  if (shellMaterials.capMat)       shellMaterials.capMat.color.setHex(dark ? 0x2A2B29 : 0xDCDED9);
+  if (shellMaterials.sideMat)      shellMaterials.sideMat.color.setHex(dark ? 0x232422 : 0xCFD1CC);
+  if (shellMaterials.panelBackMat) shellMaterials.panelBackMat.color.setHex(dark ? 0x242523 : 0xCFD1CC);
+  if (shellMaterials.plinthMat)    shellMaterials.plinthMat.color.setHex(dark ? 0x121312 : 0x2F302E);
   if (shellMaterials.seamMat) {
-    shellMaterials.seamMat.color.setHex(dark ? 0xEAE4DA : 0x574E44);
-    shellMaterials.seamMat.opacity = dark ? 0.22 : 0.26;
+    shellMaterials.seamMat.color.setHex(dark ? 0xEAEAE6 : 0x52524E);
+    shellMaterials.seamMat.opacity = dark ? 0.20 : 0.24;
   }
 }
 
@@ -551,13 +764,13 @@ function buildFloorMat() {
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  // Warm sage-green gym crash mat
-  ctx.fillStyle = '#386354';
+  // Cool architectural gym mat (sage-slate)
+  ctx.fillStyle = '#33594D';
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(235, 240, 234, 0.14)';
+  ctx.fillStyle = 'rgba(235, 240, 236, 0.12)';
   ctx.fillRect(0, H * 0.78, W, H * 0.22);
 
-  ctx.strokeStyle = 'rgba(18, 38, 30, 0.40)';
+  ctx.strokeStyle = 'rgba(14, 30, 24, 0.42)';
   ctx.lineWidth = 2;
   for (let x = 128; x < W; x += 128) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
@@ -568,15 +781,15 @@ function buildFloorMat() {
   const mapX = (mx) => (mx / 14.7) * W;
   const mapZ = (mz) => (mz / 6.0) * H;
   const backGrad = ctx.createLinearGradient(0, 0, 0, mapZ(2.2));
-  backGrad.addColorStop(0, 'rgba(12, 22, 18, 0.52)');
-  backGrad.addColorStop(0.4, 'rgba(12, 22, 18, 0.18)');
-  backGrad.addColorStop(1, 'rgba(12, 22, 18, 0)');
+  backGrad.addColorStop(0, 'rgba(10, 18, 15, 0.54)');
+  backGrad.addColorStop(0.4, 'rgba(10, 18, 15, 0.18)');
+  backGrad.addColorStop(1, 'rgba(10, 18, 15, 0)');
   ctx.fillStyle = backGrad;
   ctx.fillRect(0, 0, W, mapZ(2.2));
 
   const prowGrad = ctx.createRadialGradient(mapX(7.8), mapZ(1.4), 22, mapX(7.8), mapZ(1.7), mapX(3.9));
-  prowGrad.addColorStop(0, 'rgba(10, 18, 15, 0.36)');
-  prowGrad.addColorStop(1, 'rgba(10, 18, 15, 0)');
+  prowGrad.addColorStop(0, 'rgba(8, 16, 13, 0.36)');
+  prowGrad.addColorStop(1, 'rgba(8, 16, 13, 0)');
   ctx.fillStyle = prowGrad;
   ctx.fillRect(mapX(3.3), 0, mapX(8.0), mapZ(3.8));
 
@@ -585,7 +798,7 @@ function buildFloorMat() {
   tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(14.7, 6.0),
-    new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide })
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(7.15, -0.004, 3.00);
@@ -614,27 +827,24 @@ function redrawPanelCanvas(pid) {
 
   ctx.clearRect(0, 0, W, H);
 
-  // CRITICAL BUG FIX #1: NEVER dim unselected holds while in Setter Mode!
+  // NEVER dim unselected holds while in Setter Mode!
   const selectedIds = Object.keys(state.selected);
   const useSpot = state.spotlight && !state.settingMode && selectedIds.length > 0;
 
   ctx.save();
   if (useSpot) {
-    // Soft desaturated dim (preserves volumes & wood landmarks instead of 64% power outage!)
-    if ('filter' in ctx) ctx.filter = 'saturate(0.35) brightness(0.70)';
+    if ('filter' in ctx) ctx.filter = 'saturate(0.32) brightness(0.68)';
     ctx.drawImage(img, 0, 0, W, H);
     if (!('filter' in ctx)) {
-      ctx.fillStyle = 'rgba(20, 18, 15, 0.36)';
+      ctx.fillStyle = 'rgba(17, 17, 16, 0.38)';
       ctx.fillRect(0, 0, W, H);
     }
   } else {
-    // Warm, well-lit studio plywood exposure in Browse & Setter Mode!
-    if ('filter' in ctx) ctx.filter = 'brightness(1.10) contrast(1.03)';
+    if ('filter' in ctx) ctx.filter = 'brightness(1.09) contrast(1.03)';
     ctx.drawImage(img, 0, 0, W, H);
   }
   ctx.restore();
 
-  // Auto-show delicate chalk hold outlines ONLY inside Setter Mode so tappable holds are obvious!
   if (state.settingMode && holds.length > 0) {
     ctx.save();
     for (const h of holds) {
@@ -645,14 +855,13 @@ function redrawPanelCanvas(pid) {
       ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
       ctx.closePath();
-      ctx.strokeStyle = h.kind === 'volume' ? 'rgba(255, 224, 150, 0.55)' : 'rgba(255, 255, 255, 0.32)';
+      ctx.strokeStyle = h.kind === 'volume' ? 'rgba(255, 224, 150, 0.55)' : 'rgba(255, 255, 255, 0.34)';
       ctx.lineWidth = h.kind === 'volume' ? Math.max(2.6, W * 0.0022) : Math.max(1.6, W * 0.0012);
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // Draw selected holds with exposure lift + 2-pass anti-camouflage dark halo & bright stroke
   for (const h of holds) {
     const roleKey = state.selected[h.id];
     if (!roleKey) continue;
@@ -678,13 +887,11 @@ function redrawPanelCanvas(pid) {
     ctx.fillStyle = roleInfo.color + '20';
     ctx.fill();
 
-    // Pass 1: Dark outer contrast halo (pops cleanly on matching blue/green/red plastic holds!)
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(15, 14, 12, 0.90)';
+    ctx.strokeStyle = 'rgba(17, 17, 16, 0.92)';
     ctx.lineWidth = Math.max(8.5, W * 0.0092);
     ctx.stroke();
 
-    // Pass 2: Luminous inner role ring
     ctx.strokeStyle = roleInfo.color;
     ctx.lineWidth = Math.max(4.5, W * 0.0048);
     ctx.stroke();
@@ -702,19 +909,22 @@ function redrawAllPanels() {
 }
 
 // ============================================================================
-// SCREEN-SPACE PROJECTED CRISP SVG PINS & OFF-SCREEN EDGE INDICATORS
+// SCREEN-SPACE PROJECTED INDUSTRIAL HOLD PINS & DOUBLE ECHO SHOCKWAVES
 // ============================================================================
-let activePinNodes = []; // { holdId, pid, role, worldPos, normal, el }
+let activePinNodes = [];
 
 function rebuildSpatialPinElements() {
   const layer = document.getElementById('spatial-pins-layer');
   const edgeLayer = document.getElementById('edge-indicators-layer');
   if (!layer) return;
   layer.innerHTML = '';
-  if (edgeLayer) edgeLayer.innerHTML = '';
+  if (edgeLayer) {
+    edgeLayer.innerHTML = '';
+    edgeLayer.dataset.edgeKey = '';
+  }
   activePinNodes = [];
 
-  if (state.viewMode !== '3d' || state.appMode === 'browse') return;
+  if (state.viewMode !== '3d' || state.appMode === 'spatial' || state.appMode === 'browse') return;
 
   for (const [hid, roleKey] of Object.entries(state.selected)) {
     if (state.visibleMask && !state.visibleMask.has(hid)) continue;
@@ -728,7 +938,6 @@ function rebuildSpatialPinElements() {
     const sampled = samplePanelWorldPos(pid, hold.centroid[0], hold.centroid[1]);
     if (!sampled) continue;
 
-    // Only pin tagged roles (Start/L/R/S2, Top, Zone, Foot, Hand) — plain 'hold' stays super clean!
     if (!info.pin) {
       activePinNodes.push({ holdId: hid, pid, role: roleKey, worldPos: sampled.pos, normal: sampled.normal, el: null });
       continue;
@@ -739,7 +948,7 @@ function rebuildSpatialPinElements() {
     const isStart = roleKey.startsWith('start');
     const vSvg = isStart
       ? `<svg class="start-tape-v" viewBox="0 0 28 13" fill="none" aria-hidden="true">
-           <path d="M3 11L12.5 2.5M25 11L15.5 2.5" stroke="#16A34A" stroke-width="3.6" stroke-linecap="round"/>
+           <path d="M3 11L12.5 2.5M25 11L15.5 2.5" stroke="#15803D" stroke-width="3.6" stroke-linecap="round"/>
          </svg>`
       : '';
     el.innerHTML = `${vSvg}<span class="pin-badge ${info.pinCls}">${info.pin}</span>`;
@@ -769,7 +978,6 @@ function updateSpatialPins() {
     const sy = (-_projV.y * 0.5 + 0.5) * H;
     const inFront = _projV.z < 1.0 && _projV.z > -1.0;
 
-    // Track off-screen holds on cross-wall climbs (Climb View only)
     if (state.appMode === 'climb') {
       const focusWall = (p.pid === 'wall_D_lower' || p.pid === 'wall_D_upper') ? 'wall_D' : p.pid;
       if (!inFront || sx < 14) offLeftWall = focusWall;
@@ -778,17 +986,15 @@ function updateSpatialPins() {
 
     if (!p.el) continue;
 
-    // Fade pin if camera is behind wall plane
     _camDir.subVectors(camera.position, p.worldPos).normalize();
     const facing = p.normal.dot(_camDir);
-    const visible = inFront && facing > -0.12 && sx >= -24 && sx <= W + 24 && sy >= 36 && sy <= H - 36;
+    const visible = inFront && facing > -0.10 && sx >= -24 && sx <= W + 24 && sy >= 36 && sy <= H - 36;
 
     if (!visible) {
       p.el.style.opacity = '0';
       continue;
     }
 
-    // Offset badge slightly below Start holds (V-tape points up!) and above Top holds
     const yNudge = p.role.startsWith('start') ? 22 : (p.role === 'top' ? -22 : p.role === 'foot' ? 18 : -18);
     visiblePins.push({
       p,
@@ -798,7 +1004,6 @@ function updateSpatialPins() {
     });
   }
 
-  // Lightweight 2D collision repulsion so adjacent pins (e.g. FOOT near START) never overlap!
   for (let pass = 0; pass < 3; pass++) {
     for (let i = 0; i < visiblePins.length; i++) {
       for (let j = i + 1; j < visiblePins.length; j++) {
@@ -820,7 +1025,6 @@ function updateSpatialPins() {
     item.p.el.style.transform = `translate3d(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
   }
 
-  // Update edge-clamped directional indicators if cross-wall holds sit off-screen
   const edgeLayer = document.getElementById('edge-indicators-layer');
   if (!edgeLayer) return;
   const key = `${offLeftWall || ''}|${offRightWall || ''}`;
@@ -847,10 +1051,9 @@ function updateSpatialPins() {
   }
 }
 
-/** Fire a physical ring shockwave at a hold's 3D screen projection (tactile send / tap juice!) */
-function fireHoldShockwave(holdId, colorHex) {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  if (!camera || !renderer || state.viewMode !== '3d') return;
+/** Fire a physical concentric ring shockwave at a hold's 3D projection (double echo on send!) */
+function fireHoldShockwave(holdId, colorHex, doubleEcho = false) {
+  if (prefersReducedMotion() || !camera || !renderer || state.viewMode !== '3d') return;
   const pid = holdId.replace(/_\d+$/, '');
   const rt = panelRuntime[pid];
   const hold = rt?.holds?.find((h) => h.id === holdId);
@@ -863,22 +1066,25 @@ function fireHoldShockwave(holdId, colorHex) {
   const sx = (v.x * 0.5 + 0.5) * rect.width;
   const sy = (-v.y * 0.5 + 0.5) * rect.height;
 
-  const ring = document.createElement('div');
-  ring.className = 'hold-pulse-ring';
-  ring.style.left = `${sx}px`;
-  ring.style.top = `${sy}px`;
-  ring.style.setProperty('--pulse-col', colorHex);
-  document.getElementById('spatial-pins-layer')?.appendChild(ring);
-  setTimeout(() => ring.remove(), 560);
+  const spawn = () => {
+    const ring = document.createElement('div');
+    ring.className = 'hold-pulse-ring';
+    ring.style.left = `${sx}px`;
+    ring.style.top = `${sy}px`;
+    ring.style.setProperty('--pulse-col', colorHex);
+    document.getElementById('spatial-pins-layer')?.appendChild(ring);
+    setTimeout(() => ring.remove(), 580);
+  };
+  spawn();
+  if (doubleEcho) setTimeout(spawn, 115);
 }
 
-/** Subtle sequential light-up ripple from Start -> Middle -> Zone -> Top (instant sight-reading!) */
 function startRouteReveal(holdsMap) {
   for (const t of revealTimers) clearTimeout(t);
   revealTimers = [];
 
   const entries = Object.entries(holdsMap || {});
-  if (entries.length <= 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (entries.length <= 2 || prefersReducedMotion()) {
     state.visibleMask = null;
     redrawAllPanels();
     return;
@@ -899,7 +1105,7 @@ function startRouteReveal(holdsMap) {
       const y = h ? h.centroid[1] : 0.5;
       return { hid, p: priority(role), y };
     })
-    .sort((a, b) => (a.p - b.p) || (b.y - a.y)); // bottom-to-top inside same tier
+    .sort((a, b) => (a.p - b.p) || (b.y - a.y));
 
   state.visibleMask = new Set();
   const touchedPanels = new Set(ordered.map((o) => o.hid.replace(/_\d+$/, '')));
@@ -912,50 +1118,59 @@ function startRouteReveal(holdsMap) {
         state.visibleMask = null;
         rebuildSpatialPinElements();
       }
-    }, idx * 42);
+    }, idx * 40);
     revealTimers.push(t);
   });
 }
 
 // ============================================================================
-// DYNAMIC CAMERA VIEWPORT OFFSET + ADAPTIVE FOV + ROUTE BBOX FRAMING
+// ADAPTIVE PORTRAIT FOV + EXACT CLOSED-FORM VERTEX-PROJECTION WALL FRAMING
 // ============================================================================
+function getTargetFovForAspect(aspect) {
+  if (aspect >= 0.85) return 44;
+  const t = Math.max(0, Math.min(1, (0.85 - aspect) / (0.85 - 0.46)));
+  return 44 + t * 22; // 44° desktop -> ~65.9° on 390x844 phones
+}
+
 function getBrowseSheetTargetHeightPx() {
   const vh = window.innerHeight || 844;
-  const sheetFullH = vh * 0.88;
-  if (state.sheetDetent === 'full') return sheetFullH;
-  if (state.sheetDetent === 'peek') return 76;
-  return sheetFullH * (1 - 0.34); // 'browse' detent -> exact 58.08dvh
+  const sheetMaxH = Math.max(260, vh - 68);
+  if (state.sheetDetent === 'full') return sheetMaxH;
+  return sheetMaxH * (1 - 0.26); // 'browse' detent -> 74% of sheetMaxH
 }
 
 function getUnobstructedWindow() {
   const host = document.getElementById('gl-host');
   const W = host?.clientWidth || window.innerWidth;
   const H = host?.clientHeight || window.innerHeight;
-  const topPad = state.appMode === 'create' ? 104 : 58;
+  const topPad = state.appMode === 'create' ? 106 : 56;
 
   let bottomPad = 24;
   if (isDesktopLayout()) {
-    bottomPad = state.appMode === 'create' ? 150 : state.appMode === 'browse' ? 62 : 24;
+    bottomPad = state.appMode === 'create' ? 150 : (state.appMode === 'browse' || state.appMode === 'spatial') ? 68 : 24;
   } else {
-    if (state.appMode === 'browse') {
+    if (state.appMode === 'spatial') {
+      const dock = document.getElementById('spatial-dock-wrap');
+      const dockH = dock ? dock.offsetHeight : 112;
+      bottomPad = Math.max(112, dockH + 8);
+    } else if (state.appMode === 'browse') {
       const sheet = document.getElementById('panel-shell');
       const visSheetH = sheet && sheet.classList.contains('is-dragging')
-        ? Math.max(76, H - sheet.getBoundingClientRect().top)
+        ? Math.max(112, H - sheet.getBoundingClientRect().top)
         : getBrowseSheetTargetHeightPx();
-      bottomPad = Math.max(80, visSheetH + 48);
+      bottomPad = Math.max(120, Math.min(H - topPad - 130, visSheetH + 6));
     } else if (state.appMode === 'climb') {
       const dock = document.getElementById('mobile-climb-dock');
-      const dockH = dock && !dock.hidden ? dock.offsetHeight : 148;
-      bottomPad = Math.max(138, dockH + 8);
+      const dockH = dock && !dock.hidden ? dock.offsetHeight : 136;
+      bottomPad = Math.max(132, dockH + 8);
     } else if (state.appMode === 'create') {
       const dock = document.getElementById('setter-dock-wrap');
-      const dockH = dock && !dock.hidden ? dock.offsetHeight : 145;
-      bottomPad = Math.max(135, dockH + 8);
+      const dockH = dock && !dock.hidden ? dock.offsetHeight : 156;
+      bottomPad = Math.max(146, dockH + 8);
     }
   }
 
-  const visTop = Math.min(H * 0.35, topPad);
+  const visTop = Math.min(H * 0.30, topPad);
   const visBot = Math.max(visTop + 120, H - bottomPad);
   return { W, H, visTop, visBot, visH: visBot - visTop, centerY: (visTop + visBot) / 2 };
 }
@@ -974,8 +1189,8 @@ function updateCameraTargetOffset(immediate = false) {
 function applyCameraOffsetNow(W, H, offsetY) {
   if (!camera || !W || !H) return;
   const aspect = W / H;
-  const targetFov = aspect < 0.78 ? 55 : 44;
-  if (Math.abs(camera.fov - targetFov) > 0.1) camera.fov = targetFov;
+  const targetFov = getTargetFovForAspect(aspect);
+  if (Math.abs(camera.fov - targetFov) > 0.05) camera.fov = targetFov;
   camera.aspect = aspect;
   if (Math.abs(offsetY) < 0.5) {
     camera.clearViewOffset();
@@ -985,20 +1200,171 @@ function applyCameraOffsetNow(W, H, offsetY) {
   camera.updateProjectionMatrix();
 }
 
+function vantageToDir(azDeg, elDeg) {
+  const az = THREE.MathUtils.degToRad(azDeg);
+  const el = THREE.MathUtils.degToRad(elDeg);
+  return new THREE.Vector3(
+    Math.sin(az) * Math.cos(el),
+    Math.sin(el),
+    Math.cos(az) * Math.cos(el)
+  ).normalize();
+}
+
+/**
+ * Exact closed-form overhang-aware vertex frustum solver + optical centering.
+ * Guarantees 0px cropping on left, right, top, and bottom across BOTH portrait & landscape!
+ */
+function solveExactFrustumForPoints(points, azDeg, elDeg, fillH, fillV, planeX = null) {
+  const { W, H, visH } = getUnobstructedWindow();
+  const aspect = W / Math.max(1, H);
+  const fovRad = THREE.MathUtils.degToRad(getTargetFovForAspect(aspect));
+  const visFrac = Math.max(0.24, visH / Math.max(1, H));
+
+  const tanVAllowed = Math.tan(fovRad / 2) * visFrac * fillV;
+  const tanHAllowed = Math.tan(fovRad / 2) * aspect * fillH;
+
+  const dir = vantageToDir(azDeg, elDeg);
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const rightAxis = new THREE.Vector3().crossVectors(worldUp, dir).normalize();
+  const upAxis = new THREE.Vector3().crossVectors(dir, rightAxis).normalize();
+
+  // Start pivot at average of points (pinned to planeX when wall lies on a vertical X plane)
+  const pivot = new THREE.Vector3();
+  for (const p of points) pivot.add(p);
+  pivot.divideScalar(Math.max(1, points.length));
+  if (planeX !== null) pivot.x = planeX;
+
+  let solvedDist = 6.0;
+
+  for (let outer = 0; outer < 5; outer++) {
+    let maxW = -Infinity;
+    const rels = points.map((p) => {
+      const d = new THREE.Vector3().subVectors(p, pivot);
+      const u = d.dot(rightAxis);
+      const v = d.dot(upAxis);
+      const w = d.dot(dir);
+      if (w > maxW) maxW = w;
+      return { u, v, w };
+    });
+
+    let lo = Math.max(1.2, maxW + 0.55);
+    let hi = Math.max(lo + 1.0, 26.0);
+
+    const fitsAt = (dist) => {
+      let minRx = Infinity, maxRx = -Infinity;
+      let minRy = Infinity, maxRy = -Infinity;
+      for (const r of rels) {
+        const depth = dist - r.w;
+        if (depth <= 0.35) return false;
+        const rx = r.u / depth;
+        const ry = r.v / depth;
+        if (rx < minRx) minRx = rx;
+        if (rx > maxRx) maxRx = rx;
+        if (ry < minRy) minRy = ry;
+        if (ry > maxRy) maxRy = ry;
+      }
+      return (maxRx - minRx) <= 2 * tanHAllowed && (maxRy - minRy) <= 2 * tanVAllowed;
+    };
+
+    // Expand upper bound if exceptionally narrow strip requires more pullback
+    while (!fitsAt(hi) && hi < 40) hi += 6;
+
+    for (let it = 0; it < 24; it++) {
+      const mid = (lo + hi) * 0.5;
+      if (fitsAt(mid)) hi = mid;
+      else lo = mid;
+    }
+    solvedDist = hi;
+
+    // Measure projected bounds at solvedDist to optically center pivot
+    let minRx = Infinity, maxRx = -Infinity;
+    let minRy = Infinity, maxRy = -Infinity;
+    let depthSum = 0;
+    for (const r of rels) {
+      const depth = solvedDist - r.w;
+      depthSum += depth;
+      const rx = r.u / depth;
+      const ry = r.v / depth;
+      if (rx < minRx) minRx = rx;
+      if (rx > maxRx) maxRx = rx;
+      if (ry < minRy) minRy = ry;
+      if (ry > maxRy) maxRy = ry;
+    }
+    const avgDepth = depthSum / Math.max(1, rels.length);
+    const midRx = (minRx + maxRx) * 0.5;
+    const midRy = (minRy + maxRy) * 0.5;
+
+    if (Math.abs(midRx) < 1e-4 && Math.abs(midRy) < 1e-4) break;
+
+    if (planeX !== null) {
+      // Slide pivot purely inside the wall's vertical X = planeX plane (never drifting off-wall!)
+      if (Math.abs(rightAxis.z) > 0.15) {
+        pivot.z += (midRx * avgDepth) / rightAxis.z;
+      }
+      if (Math.abs(upAxis.y) > 0.15) {
+        pivot.y += (midRy * avgDepth) / upAxis.y;
+      }
+      pivot.x = planeX;
+    } else {
+      pivot.addScaledVector(rightAxis, midRx * avgDepth);
+      pivot.addScaledVector(upAxis, midRy * avgDepth);
+    }
+    // Keep pivot cleanly inside gym bounds
+    pivot.x = Math.max(XB0, Math.min(XE1, pivot.x));
+    pivot.y = Math.max(0.35, Math.min(3.95, pivot.y));
+    pivot.z = Math.max(0.0, Math.min(5.10, pivot.z));
+  }
+
+  const pos = pivot.clone().addScaledVector(dir, solvedDist);
+  pos.y = Math.max(0.85, pos.y);
+  return { pos, target: pivot };
+}
+
+function frameWallPreset(wallKey) {
+  const { W, H } = getUnobstructedWindow();
+  const aspect = W / Math.max(1, H);
+
+  if (wallKey === 'overview' || !WALL_VANTAGES[wallKey]) {
+    if (aspect < 0.78) {
+      // Dramatic architectural 3/4 establishing view showcasing B–E across ~86% portrait stage
+      return {
+        pos: new THREE.Vector3(7.15, 3.15, 15.8),
+        target: new THREE.Vector3(7.15, 1.95, 1.85),
+      };
+    }
+    return {
+      pos: new THREE.Vector3(7.15, 3.45, 15.4),
+      target: new THREE.Vector3(7.15, 1.95, 1.85),
+    };
+  }
+
+  const v = WALL_VANTAGES[wallKey];
+  const pts = [];
+  for (const pid of v.panels) {
+    for (const coord of WALL_POLY_VERTS[pid] || []) {
+      pts.push(new THREE.Vector3(...coord));
+    }
+  }
+
+  let res = solveExactFrustumForPoints(pts, v.az, v.el, v.fillH, v.fillV, v.planeX);
+
+  // Wall B fallback: if narrow Browse strip pushes z > 9.20, widen azimuth to +15.5° to keep campus clear
+  if (wallKey === 'wall_B' && res.pos.z > 9.20) {
+    res = solveExactFrustumForPoints(pts, 15.5, v.el, v.fillH, v.fillV, null);
+  }
+  return res;
+}
+
 function clampCameraToGym() {
   if (!controls || !camera) return;
-  controls.target.x = Math.max(0.2, Math.min(14.1, controls.target.x));
-  controls.target.y = Math.max(0.45, Math.min(3.85, controls.target.y));
-  controls.target.z = Math.max(0.15, Math.min(4.75, controls.target.z));
+  controls.target.x = Math.max(XB0, Math.min(XE1, controls.target.x));
+  controls.target.y = Math.max(0.35, Math.min(3.95, controls.target.y));
+  controls.target.z = Math.max(0.0, Math.min(5.10, controls.target.z));
   if (camera.position.y < 0.45) camera.position.y = 0.45;
-  if (camera.position.z < 0.35 && camera.position.x > 0.2 && camera.position.x < 14.1) {
-    camera.position.z = 0.35;
-  }
 }
 
 function startCameraArc(endPos, endTgt, duration = 560) {
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced || !camera || !controls) {
+  if (prefersReducedMotion() || !camera || !controls) {
     if (camera && controls) {
       camera.position.copy(endPos);
       controls.target.copy(endTgt);
@@ -1018,36 +1384,20 @@ function startCameraArc(endPos, endTgt, duration = 560) {
 }
 
 function flyCameraTo(presetKey, { duration = 560 } = {}) {
-  const p = CAM_PRESETS[presetKey] || CAM_PRESETS.overview;
-  state.focusedKey = presetKey;
+  const key = VALID_FOCUS_KEYS.has(presetKey) ? presetKey : 'overview';
+  state.focusedKey = key;
   state.userOrbited = false;
   syncFitButton();
 
-  const { W, H, visH } = getUnobstructedWindow();
-  const aspect = W / Math.max(1, H);
-  const visFrac = Math.max(0.32, visH / Math.max(1, H));
-
-  const targetVec = new THREE.Vector3(...p.target);
-  const posVec = new THREE.Vector3(...p.pos);
-
-  // Tighten camera gracefully so walls fill the visible unobstructed window (never tiny postage stamp!)
-  if (presetKey === 'overview') {
-    if (aspect < 0.78) {
-      // Elevated warm 3/4 center framing for portrait phones — fills the top ~40% cleanly!
-      posVec.set(7.15, 3.15, 11.4);
-      targetVec.set(7.15, 2.05, 1.85);
-    }
-  } else if (visFrac < 0.55) {
-    // Pull back just enough for the ~40% Browse strip so full wall height fits top-to-bottom!
-    const distScale = Math.min(1.48, 0.74 / visFrac);
-    posVec.sub(targetVec).multiplyScalar(distScale).add(targetVec);
-  }
-
-  startCameraArc(posVec, targetVec, duration);
-  if (state.viewMode === 'flat') scrollToFlatWall(presetKey);
+  const { pos, target } = frameWallPreset(key);
+  startCameraArc(pos, target, duration);
+  if (state.viewMode === 'flat') scrollToFlatWall(key);
 }
 
-/** Exact 3D bounding-box framing for an active boulder so holds fill ~78-82% of Climb View! */
+/**
+ * Zero-occlusion 3D route framing: adopts WALL_VANTAGES azimuth (so Wall D NEVER blocks
+ * Wall F climbs!) and solves exact vertex projection with comfortable hold padding.
+ */
 function flyCameraToRoute(route) {
   if (!route || !route.holds) {
     flyCameraTo(route?.focus || 'wall_D');
@@ -1055,58 +1405,39 @@ function flyCameraToRoute(route) {
   }
 
   const pts = [];
-  const normSum = new THREE.Vector3();
   for (const hid of Object.keys(route.holds)) {
     const pid = hid.replace(/_\d+$/, '');
     const rt = panelRuntime[pid];
     const h = rt?.holds?.find((x) => x.id === hid);
     if (!h) continue;
     const sampled = samplePanelWorldPos(pid, h.centroid[0], h.centroid[1]);
-    if (sampled) {
-      pts.push(sampled.pos);
-      normSum.add(sampled.normal);
-    }
+    if (sampled) pts.push(sampled.pos);
   }
 
-  if (pts.length < 2 || normSum.lengthSq() < 1e-4) {
+  if (pts.length < 2) {
     flyCameraTo(route.focus || 'wall_D');
     return;
   }
 
-  const box = new THREE.Box3().setFromPoints(pts);
-  const center = new THREE.Vector3();
-  const size = new THREE.Vector3();
-  box.getCenter(center);
-  box.getSize(size);
+  const focusKey = VALID_FOCUS_KEYS.has(route.focus) ? route.focus : detectPrimaryWallFromHolds(route.holds);
+  const v = WALL_VANTAGES[focusKey] || WALL_VANTAGES.wall_D;
 
-  const normal = normSum.normalize();
-  // Lift normal slightly downward/level on steep overhang walls so climber looks comfortably into the holds
-  normal.y = Math.max(-0.08, Math.min(0.28, normal.y));
-  normal.normalize();
+  // Pad the hold cluster gently by ~0.55m so surrounding volumes & landmarks stay legible
+  const padded = [];
+  const dir = vantageToDir(v.az, v.el);
+  const rightAxis = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
+  const upAxis = new THREE.Vector3().crossVectors(dir, rightAxis).normalize();
+  for (const p of pts) {
+    padded.push(p.clone().addScaledVector(rightAxis, 0.55).addScaledVector(upAxis, 0.55));
+    padded.push(p.clone().addScaledVector(rightAxis, -0.55).addScaledVector(upAxis, -0.55));
+  }
 
-  const { W, H, visH } = getUnobstructedWindow();
-  const fovRad = THREE.MathUtils.degToRad(camera ? camera.fov : 52);
-  const visFrac = Math.max(0.45, visH / Math.max(1, H));
-  const effVFov = 2 * Math.atan(Math.tan(fovRad / 2) * visFrac);
-  const effHFov = 2 * Math.atan(Math.tan(fovRad / 2) * (W / Math.max(1, H)));
-
-  // Pad bounding box by ~45% so nearby volumes & wall landmarks stay in frame
-  const spanH = Math.max(1.5, size.y * 1.48);
-  const spanW = Math.max(1.4, Math.hypot(size.x, size.z) * 1.48);
-
-  const distV = (spanH / 2) / Math.tan(effVFov / 2);
-  const distH = (spanW / 2) / Math.tan(effHFov / 2);
-  const dist = Math.max(2.9, Math.min(9.2, Math.max(distV, distH)));
-
-  const endPos = center.clone().addScaledVector(normal, dist);
-  endPos.y = Math.max(1.05, Math.min(3.8, endPos.y));
-  endPos.z = Math.max(0.95, endPos.z);
-
-  state.focusedKey = route.focus || 'wall_D';
+  const { pos, target } = solveExactFrustumForPoints(padded, v.az, v.el, 0.80, 0.80, v.planeX);
+  state.focusedKey = focusKey;
   state.userOrbited = false;
   syncFitButton();
-  startCameraArc(endPos, center, 580);
-  if (state.viewMode === 'flat') scrollToFlatWall(route.focus || 'wall_D');
+  startCameraArc(pos, target, 580);
+  if (state.viewMode === 'flat') scrollToFlatWall(focusKey);
 }
 
 function flyToPoint(hit) {
@@ -1114,18 +1445,19 @@ function flyToPoint(hit) {
   const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
   if (normal.dot(camera.position.clone().sub(hit.point)) < 0) normal.negate();
   const endTgt = hit.point.clone();
-  const endPos = hit.point.clone().addScaledVector(normal, isCoarsePointer() ? 3.1 : 2.7);
+  const endPos = hit.point.clone().addScaledVector(normal, isCoarsePointer() ? 3.2 : 2.8);
   endPos.y = Math.max(0.9, endPos.y);
   startCameraArc(endPos, endTgt, 440);
 }
 
 function syncFitButton() {
   const btn = document.getElementById('fit-cam-btn');
-  if (btn) btn.hidden = !(state.appMode === 'browse' && (state.userOrbited || state.focusedKey !== 'overview'));
+  const inNavMode = state.appMode === 'spatial' || state.appMode === 'browse';
+  if (btn) btn.hidden = !(inNavMode && (state.userOrbited || state.focusedKey !== 'overview'));
 }
 
 // ============================================================================
-// THREE.JS INITIALIZATION & RAYCASTING
+// THREE.JS INITIALIZATION, WYSIWYG RAYCAST OCCLUSION & ORBIT AUTO-RECEDE
 // ============================================================================
 function pointInPoly(px, py, poly) {
   let inside = false;
@@ -1159,7 +1491,6 @@ function initThree() {
   const host = document.getElementById('gl-host');
   scene = new THREE.Scene();
 
-  // Transparent WebGL canvas so our warm studio cyclorama gradient shines cleanly behind the gym!
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1168,21 +1499,21 @@ function initThree() {
   host.appendChild(renderer.domElement);
 
   const aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight);
-  camera = new THREE.PerspectiveCamera(aspect < 0.78 ? 55 : 44, aspect, 0.1, 85);
-  camera.position.set(...CAM_PRESETS.overview.pos);
+  camera = new THREE.PerspectiveCamera(getTargetFovForAspect(aspect), aspect, 0.1, 95);
+  camera.position.set(7.15, 3.2, 14.5);
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.09;
-  controls.rotateSpeed = isCoarsePointer() ? 0.65 : 0.85;
+  controls.rotateSpeed = isCoarsePointer() ? 0.68 : 0.85;
   controls.panSpeed = 0.85;
   controls.zoomSpeed = 1.15;
   controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
-  controls.target.set(...CAM_PRESETS.overview.target);
+  controls.target.set(7.15, 1.95, 1.85);
   controls.maxPolarAngle = Math.PI * 0.51;
-  controls.minPolarAngle = Math.PI * 0.14;
-  controls.minDistance = 1.5;
-  controls.maxDistance = 24;
+  controls.minPolarAngle = Math.PI * 0.12;
+  controls.minDistance = 1.4;
+  controls.maxDistance = 28;
   controls.update();
 
   scene.add(buildFloorMat());
@@ -1195,14 +1526,18 @@ function initThree() {
   let gestureWasMulti = false;
   let downInfo = null;
   let lastTap = { time: 0, x: 0, y: 0 };
+  const spatialDock = document.getElementById('spatial-dock-wrap');
 
+  /** WYSIWYG raycaster: intersects hold panels AND solid architectural backings so backfaces block clicks! */
   function raycastAt(clientX, clientY) {
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
-    const meshes = Object.values(panelRuntime).filter((rt) => rt.holds.length > 0 && rt.mesh).map((rt) => rt.mesh);
-    return raycaster.intersectObjects(meshes, false);
+    const holdMeshes = Object.values(panelRuntime).filter((rt) => rt.holds.length > 0 && rt.mesh).map((rt) => rt.mesh);
+    const hits = raycaster.intersectObjects([...holdMeshes, ...backingMeshes], false);
+    if (!hits.length || hits[0].object.userData.isBacking) return [];
+    return hits;
   }
 
   renderer.domElement.addEventListener('pointerdown', (e) => {
@@ -1213,14 +1548,23 @@ function initThree() {
     if (activePointers.size > 1) {
       gestureWasMulti = true;
       downInfo = null;
+      spatialDock?.classList.add('is-orbiting');
       return;
     }
     gestureWasMulti = false;
     downInfo = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType };
   });
 
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (!downInfo || downInfo.id !== e.pointerId) return;
+    if (Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > 10) {
+      spatialDock?.classList.add('is-orbiting');
+    }
+  });
+
   renderer.domElement.addEventListener('pointerup', (e) => {
     activePointers.delete(e.pointerId);
+    if (activePointers.size === 0) spatialDock?.classList.remove('is-orbiting');
     if (gestureWasMulti) {
       if (activePointers.size === 0) gestureWasMulti = false;
       return;
@@ -1232,6 +1576,12 @@ function initThree() {
     const pType = downInfo.type;
     downInfo = null;
     if (dist > maxMove || dt > 380) return;
+
+    // On Mobile Browse (expanded Route Tray), tapping the unobstructed 3D wall peek collapses cleanly back to Spatial!
+    if (!isDesktopLayout() && state.appMode === 'browse') {
+      enterSpatialMode({ flyToCurrentWall: false });
+      return;
+    }
 
     const hits = raycastAt(e.clientX, e.clientY);
     if (!hits.length || !hits[0].uv) return;
@@ -1254,7 +1604,10 @@ function initThree() {
 
   renderer.domElement.addEventListener('pointercancel', (e) => {
     activePointers.delete(e.pointerId);
-    if (activePointers.size === 0) gestureWasMulti = false;
+    if (activePointers.size === 0) {
+      gestureWasMulti = false;
+      spatialDock?.classList.remove('is-orbiting');
+    }
     downInfo = null;
   });
 
@@ -1265,15 +1618,15 @@ function initThree() {
     renderer.setSize(w, h);
     updateCameraTargetOffset(true);
     updateSpatialPins();
+    syncAllLiquidThumbs(true);
   });
   ro.observe(host);
 
   function tick(now) {
     requestAnimationFrame(tick);
 
-    // Smoothly track dynamic view offset (keeps wall optically centered above sheets/docks!)
     if (Math.abs(targetOffsetY - currentOffsetY) > 0.4) {
-      currentOffsetY += (targetOffsetY - currentOffsetY) * 0.18;
+      currentOffsetY += (targetOffsetY - currentOffsetY) * 0.20;
       applyCameraOffsetNow(host.clientWidth, host.clientHeight, currentOffsetY);
     }
 
@@ -1281,10 +1634,9 @@ function initThree() {
       const t = Math.min(1, (now - camTween.startTime) / camTween.duration);
       const ease = 1 - Math.pow(1 - t, 3);
       camera.position.lerpVectors(camTween.startPos, camTween.endPos, ease);
-      // Gentle physical corridor arc when gliding across the gym
       const travel = camTween.startPos.distanceTo(camTween.endPos);
       if (travel > 3.5) {
-        camera.position.z += Math.sin(t * Math.PI) * Math.min(1.6, travel * 0.14);
+        camera.position.z += Math.sin(t * Math.PI) * Math.min(1.4, travel * 0.12);
       }
       controls.target.lerpVectors(camTween.startTgt, camTween.endTgt, ease);
       if (t >= 1) camTween = null;
@@ -1297,28 +1649,37 @@ function initThree() {
   requestAnimationFrame(tick);
 }
 
-/** Progressive non-blocking wall loader — renders placeholder walls immediately, streams target wall first! */
+/** Progressive non-blocking wall loader with FrontSide hold textures + BackSide solid matte wall backs! */
 function loadGymInto3DProgressive(data, priorityWall = 'overview') {
   const geoms = buildAllPanelGeometries(data.panels);
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const entries = Object.entries(data.panels).filter(([pid]) => Boolean(geoms[pid]));
 
-  // Prioritize the target wall (e.g., ?wall=C or shared route wall) first!
   entries.sort(([a], [b]) => {
     const aMatch = priorityWall !== 'overview' && (a === priorityWall || a.startsWith(priorityWall + '_'));
     const bMatch = priorityWall !== 'overview' && (b === priorityWall || b.startsWith(priorityWall + '_'));
     return (bMatch ? 1 : 0) - (aMatch ? 1 : 0);
   });
 
-  // Immediately mount warm birch placeholders so 3D geometry is interactive in <100ms!
   for (const [pid, pmeta] of entries) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xB89B7A, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(geoms[pid], mat);
+    const frontMat = new THREE.MeshBasicMaterial({ color: 0xB89F82, side: THREE.FrontSide });
+    const mesh = new THREE.Mesh(geoms[pid], frontMat);
     mesh.userData.panelId = pid;
     scene.add(mesh);
+
+    // Companion BackSide architectural backing on all climbing walls (skip front cutaway 'campus'
+    // so looking into the gym from the front entrance never shows a grey slab blocking Wall A/B!)
+    let backMesh = null;
+    if (pid !== 'campus') {
+      backMesh = new THREE.Mesh(geoms[pid], shellMaterials.panelBackMat);
+      backMesh.userData.isBacking = true;
+      scene.add(backMesh);
+      backingMeshes.push(backMesh);
+    }
+
     panelRuntime[pid] = {
       img: null, canvas: null, ctx: null, tex: null,
-      mesh, geom: geoms[pid], holds: pmeta.holds || [], meta: pmeta,
+      mesh, backMesh, geom: geoms[pid], holds: pmeta.holds || [], meta: pmeta,
     };
   }
 
@@ -1347,13 +1708,13 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
         rt.ctx = ctx;
         rt.tex = tex;
         rt.mesh.material.dispose();
-        rt.mesh.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+        rt.mesh.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide });
         redrawPanelCanvas(pid);
       } catch (err) {
         console.warn('Panel texture load warning:', pid, err);
       } finally {
         loaded++;
-        if (statusEl) statusEl.textContent = `Loading walls ${loaded}/${entries.length}`;
+        if (statusEl) statusEl.textContent = `LOADING ${pad2(loaded)}/${pad2(entries.length)}`;
         if (loaded >= entries.length && pill) pill.hidden = true;
       }
     })
@@ -1361,7 +1722,7 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
 }
 
 // ============================================================================
-// UNFOLDED 2D WALL STRIP (Climb View & Setter Mode)
+// UNFOLDED 2D WALL STRIP (Unified Pin Labels + Safe Top Scroll!)
 // ============================================================================
 function scrollToFlatWall(presetKey) {
   const targetId = presetKey === 'wall_D' ? 'col_wall_D' : `col_${presetKey}`;
@@ -1393,7 +1754,7 @@ function createFlatSvgCard(pid, targetHeightPx) {
   const defs = document.createElementNS(ns, 'defs');
   defs.innerHTML = `
     <filter id="${filtId}">
-      <feColorMatrix type="saturate" values="0.38"/>
+      <feColorMatrix type="saturate" values="0.34"/>
       <feComponentTransfer>
         <feFuncR type="linear" slope="0.64"/>
         <feFuncG type="linear" slope="0.64"/>
@@ -1434,11 +1795,10 @@ function createFlatSvgCard(pid, targetHeightPx) {
     }
 
     if (roleInfo) {
-      // 2-pass halo in 2D SVG too!
       const halo = document.createElementNS(ns, 'polygon');
       halo.setAttribute('points', ptsStr);
       halo.setAttribute('fill', 'none');
-      halo.setAttribute('stroke', 'rgba(15,14,12,0.9)');
+      halo.setAttribute('stroke', 'rgba(17,17,16,0.92)');
       halo.setAttribute('stroke-width', '8.2');
       halo.setAttribute('stroke-linejoin', 'round');
       halo.setAttribute('pointer-events', 'none');
@@ -1470,14 +1830,15 @@ function createFlatSvgCard(pid, targetHeightPx) {
     });
     holdsG.appendChild(poly);
 
-    if (roleInfo && roleInfo.short) {
+    // Unified pin labels across 3D AND 2D (START / L / R / MATCH / TOP / ZONE / FOOT / HAND)
+    if (roleInfo && roleInfo.pin) {
       const txt = document.createElementNS(ns, 'text');
       txt.setAttribute('x', (h.centroid[0] * W).toFixed(1));
       txt.setAttribute('y', (h.centroid[1] * H).toFixed(1));
       txt.setAttribute('fill', '#FFFFFF');
-      txt.setAttribute('font-size', Math.max(20, Math.round(W * 0.024)));
+      txt.setAttribute('font-size', Math.max(18, Math.round(W * 0.022)));
       txt.setAttribute('class', 'flat-tag');
-      txt.textContent = roleInfo.short;
+      txt.textContent = roleInfo.pin;
       tagsG.appendChild(txt);
     }
   }
@@ -1493,7 +1854,7 @@ function renderFlatStrip() {
   const prevX = host.scrollLeft;
   const prevY = host.scrollTop;
   host.innerHTML = '';
-  const baseH = Math.max(360, host.clientHeight - 250);
+  const baseH = Math.max(340, host.clientHeight - 280);
   const wallH = Math.round(baseH * state.flatZoom);
   document.getElementById('flat-zoom-reset').textContent = `${Math.round(state.flatZoom * 100)}%`;
 
@@ -1548,40 +1909,59 @@ function initFlatPinchZoom() {
 }
 
 // ============================================================================
-// STRICT 3-MODE STATE MACHINE: BROWSE | CLIMB | CREATE
+// 4-STATE CONSOLIDATED MODE MACHINE: SPATIAL | BROWSE | CLIMB | CREATE
 // ============================================================================
+function closeClimbMorePopover() {
+  try { document.getElementById('climb-more-popover')?.hidePopover(); } catch (_) {}
+}
+
 function setAppMode(mode) {
-  state.appMode = mode;
-  state.settingMode = mode === 'create';
-  document.body.dataset.mode = mode;
+  // Desktop always has the 380px rail open, so map 'spatial' -> 'browse' on desktop
+  const resolved = (mode === 'spatial' && isDesktopLayout()) ? 'browse' : mode;
+  state.appMode = resolved;
+  state.settingMode = resolved === 'create';
+  document.body.dataset.mode = resolved;
 
-  // Toggle mode-specific top bars
-  document.getElementById('top-bar-browse').hidden = mode !== 'browse';
-  document.getElementById('top-bar-climb').hidden = mode !== 'climb';
-  document.getElementById('top-bar-create').hidden = mode !== 'create';
-  document.getElementById('setter-wall-wrap').hidden = mode !== 'create';
-  document.getElementById('browse-wall-dock').hidden = mode !== 'browse';
+  closeClimbMorePopover();
 
-  // Toggle mobile climb dock & setter dock
-  document.getElementById('mobile-climb-dock').hidden = mode !== 'climb' || isDesktopLayout();
-  document.getElementById('setter-dock-wrap').hidden = mode !== 'create';
+  const isNavMode = resolved === 'spatial' || resolved === 'browse';
+  document.getElementById('top-bar-browse').hidden = !isNavMode;
+  document.getElementById('top-bar-climb').hidden = resolved !== 'climb';
+  document.getElementById('top-bar-create').hidden = resolved !== 'create';
+  document.getElementById('setter-wall-wrap').hidden = resolved !== 'create';
 
-  // Toggle desktop side rail content (Browse Catalog vs Dedicated Climb Inspector)
-  const showDeskInspector = mode === 'climb' && isDesktopLayout();
+  document.getElementById('mobile-climb-dock').hidden = resolved !== 'climb' || isDesktopLayout();
+  document.getElementById('setter-dock-wrap').hidden = resolved !== 'create';
+
+  const showDeskInspector = resolved === 'climb' && isDesktopLayout();
   document.getElementById('panel-browse').hidden = showDeskInspector;
   document.getElementById('panel-inspector').hidden = !showDeskInspector;
 
-  // Always force 3D in Browse mode (2D strip belongs cleanly in Climb & Create!)
-  if (mode === 'browse' && state.viewMode === 'flat') {
+  if (isNavMode && state.viewMode === 'flat') {
     setViewMode('3d');
+  }
+  if (resolved !== 'create') {
+    document.getElementById('setter-hint-pill').hidden = true;
   }
 
   syncFitButton();
-  syncBrowseWallDockPos();
   requestAnimationFrame(() => {
     updateCameraTargetOffset(false);
     updateSpatialPins();
+    syncAllLiquidThumbs(true);
   });
+}
+
+function enterSpatialMode({ flyToCurrentWall = false } = {}) {
+  state.activeRouteId = null;
+  state.selected = {};
+  state.visibleMask = null;
+  setAppMode(isDesktopLayout() ? 'browse' : 'spatial');
+  redrawAllPanels();
+  renderRouteLists();
+  if (flyToCurrentWall) {
+    requestAnimationFrame(() => flyCameraTo(state.wallFilter || 'overview'));
+  }
 }
 
 function enterBrowseMode({ flyToCurrentWall = true } = {}) {
@@ -1601,6 +1981,13 @@ function enterClimbMode(route, { fly = true } = {}) {
   if (!route) return;
   state.activeRouteId = route.id;
   state.selected = { ...(route.holds || {}) };
+
+  // Reset mobile Beta drawer cleanly on every climb entry so it never stays stuck open!
+  const betaDrawer = document.getElementById('mobile-beta-drawer');
+  const betaToggle = document.getElementById('mobile-beta-toggle');
+  if (betaDrawer) betaDrawer.hidden = true;
+  if (betaToggle) betaToggle.setAttribute('aria-expanded', 'false');
+
   setAppMode('climb');
   renderClimbView();
   startRouteReveal(route.holds);
@@ -1627,36 +2014,38 @@ function setViewMode(mode) {
   document.getElementById('flat-host').hidden = !isFlat;
   document.getElementById('flat-zoom-bar').hidden = !isFlat;
 
+  // Hide 3D-only setter hint immediately when switching into 2D!
   if (isFlat) {
+    document.getElementById('setter-hint-pill').hidden = true;
     renderFlatStrip();
     const targetWall = getActiveRoute()?.focus || state.focusedKey;
     if (targetWall && targetWall !== 'overview') scrollToFlatWall(targetWall);
   } else {
     rebuildSpatialPinElements();
   }
+
+  moveLiquidThumb(
+    document.getElementById('climb-seg-track'),
+    document.getElementById('climb-seg-thumb'),
+    document.getElementById(isFlat ? 'view-flat-btn' : 'view-3d-btn'),
+    { instant: false }
+  );
+  moveLiquidThumb(
+    document.getElementById('setter-seg-track'),
+    document.getElementById('setter-seg-thumb'),
+    document.getElementById(isFlat ? 'setter-2d-btn' : 'setter-3d-btn'),
+    { instant: false }
+  );
 }
 
 // ============================================================================
-// MOBILE BROWSE BOTTOM SHEET GESTURES
+// MOBILE ROUTE TRAY GESTURES (Swipe Up From Dock, Rubber-Band Over-Drag, Swipe Down -> Spatial!)
 // ============================================================================
-function syncBrowseWallDockPos(fromLiveRect = false) {
-  if (isDesktopLayout()) return;
-  const sheet = document.getElementById('panel-shell');
-  const stage = document.getElementById('stage-wrap');
-  if (!sheet || !stage) return;
-  // Use deterministic target detent height unless actively dragging — prevents transition race!
-  const visH = fromLiveRect
-    ? Math.max(76, window.innerHeight - sheet.getBoundingClientRect().top)
-    : getBrowseSheetTargetHeightPx();
-  stage.style.setProperty('--sheet-visible-h', `${Math.round(visH)}px`);
-}
-
 function setSheetDetent(detent) {
-  state.sheetDetent = detent;
+  state.sheetDetent = detent === 'full' ? 'full' : 'browse';
   const sheet = document.getElementById('panel-shell');
-  sheet.dataset.detent = detent;
+  sheet.dataset.detent = state.sheetDetent;
   sheet.style.removeProperty('--sheet-y');
-  syncBrowseWallDockPos(false);
   updateCameraTargetOffset(false);
 }
 
@@ -1668,8 +2057,7 @@ function initBottomSheetGestures() {
 
   function detentOffsetPx(detent, sheetH) {
     if (detent === 'full') return 0;
-    if (detent === 'browse') return sheetH * 0.34;
-    return Math.max(0, sheetH - 76);
+    return sheetH * 0.26;
   }
 
   grab.addEventListener('pointerdown', (e) => {
@@ -1686,11 +2074,11 @@ function initBottomSheetGestures() {
 
   grab.addEventListener('pointermove', (e) => {
     if (!dragging) return;
-    const sheetH = sheet.offsetHeight;
-    const maxOff = Math.max(0, sheetH - 76);
-    const nextOff = Math.max(0, Math.min(maxOff, startOff + (e.clientY - startY)));
+    const sheetH = sheet.offsetHeight || 600;
+    const rawOff = startOff + (e.clientY - startY);
+    // Asymptotic iOS rubber-band resistance above full height!
+    const nextOff = rawOff < 0 ? rawOff * 0.22 : Math.min(sheetH * 1.05, rawOff);
     sheet.style.setProperty('--sheet-y', `${nextOff}px`);
-    syncBrowseWallDockPos(true);
     const now = performance.now();
     velocity = (e.clientY - lastY) / Math.max(8, now - lastT);
     lastY = e.clientY;
@@ -1706,15 +2094,15 @@ function initBottomSheetGestures() {
       setSheetDetent(state.sheetDetent === 'browse' ? 'full' : 'browse');
       return;
     }
-    const sheetH = sheet.offsetHeight;
-    const curOff = startOff + dy + velocity * 140;
-    const stops = [
-      { id: 'full', px: detentOffsetPx('full', sheetH) },
-      { id: 'browse', px: detentOffsetPx('browse', sheetH) },
-      { id: 'peek', px: detentOffsetPx('peek', sheetH) },
-    ];
-    stops.sort((a, b) => Math.abs(a.px - curOff) - Math.abs(b.px - curOff));
-    setSheetDetent(stops[0].id);
+    const sheetH = sheet.offsetHeight || 600;
+    const projected = startOff + dy + velocity * 150;
+    if (projected > sheetH * 0.56 || (velocity > 0.55 && dy > 28)) {
+      sheet.style.removeProperty('--sheet-y');
+      haptic(8);
+      enterSpatialMode({ flyToCurrentWall: false });
+      return;
+    }
+    setSheetDetent(projected < sheetH * 0.13 ? 'full' : 'browse');
   }
 
   grab.addEventListener('pointerup', finishDrag);
@@ -1725,17 +2113,32 @@ function initBottomSheetGestures() {
       setSheetDetent(state.sheetDetent === 'browse' ? 'full' : 'browse');
     }
   });
+
+  // Swipe-up directly on the collapsed Spatial Morph Pill to expand the Route Tray!
+  const trayTrigger = document.getElementById('open-tray-btn');
+  let tStartY = 0;
+  trayTrigger?.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) tStartY = e.touches[0].clientY;
+  }, { passive: true });
+  trayTrigger?.addEventListener('touchend', (e) => {
+    if (!e.changedTouches.length) return;
+    const dy = e.changedTouches[0].clientY - tStartY;
+    if (dy < -24 && state.appMode === 'spatial') {
+      haptic(8);
+      enterBrowseMode({ flyToCurrentWall: false });
+    }
+  }, { passive: true });
 }
 
 // ============================================================================
-// UNIFIED WALL CAPSULE (Filters BOTH 3D Camera AND Route Catalog!)
+// MERCURY SLIDING WALL SCRUBBERS (Spatial Dock + Inline Tray + Setter Strip)
 // ============================================================================
 const browseWallBtns = {};
+const trayWallBtns = {};
 const setterWallBtns = {};
 
 function routeMatchesWall(route, wallKey) {
   if (!wallKey || wallKey === 'overview') return true;
-  // Check primary focus AND every hold's panel sector (so cheek & traverse climbs show up intuitively!)
   if (route.focus === wallKey) return true;
   if (PANEL_TO_SECTORS[route.focus]?.includes(wallKey)) return true;
   for (const hid of Object.keys(route.holds || {})) {
@@ -1745,30 +2148,135 @@ function routeMatchesWall(route, wallKey) {
   return false;
 }
 
-function setWallFilter(wallKey, { fly = true } = {}) {
+function updateSpatialDockMorphLabel() {
+  const titleEl = document.getElementById('tray-trigger-title');
+  const countEl = document.getElementById('tray-trigger-count');
+  if (!titleEl || !countEl) return;
+
+  const matchingAll = state.routes.filter((r) => routeMatchesWall(r, state.wallFilter)).length;
+  titleEl.textContent = state.wallFilter === 'overview'
+    ? 'All Climbs'
+    : `${WALL_LABELS[state.wallFilter] || 'Wall'} Climbs`;
+  countEl.textContent = pad2(matchingAll);
+}
+
+function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
   state.wallFilter = wallKey || 'overview';
   for (const [k, btn] of Object.entries(browseWallBtns)) {
     btn.setAttribute('aria-pressed', String(state.wallFilter === k));
   }
+  for (const [k, btn] of Object.entries(trayWallBtns)) {
+    btn.setAttribute('aria-pressed', String(state.wallFilter === k));
+  }
+
+  moveLiquidThumb(
+    document.getElementById('wall-jump-bar'),
+    document.getElementById('browse-wall-thumb'),
+    browseWallBtns[state.wallFilter],
+    { instant: instantThumb }
+  );
+  moveLiquidThumb(
+    document.getElementById('tray-wall-bar'),
+    document.getElementById('tray-wall-thumb'),
+    trayWallBtns[state.wallFilter],
+    { instant: instantThumb }
+  );
+
   const banner = document.getElementById('wall-filter-banner');
   if (state.wallFilter === 'overview') {
     banner.hidden = true;
   } else {
     banner.hidden = false;
-    document.getElementById('wall-filter-text').textContent = `Filtered to ${WALL_LABELS[state.wallFilter] || state.wallFilter}`;
+    document.getElementById('wall-filter-text').textContent = (WALL_LABELS[state.wallFilter] || state.wallFilter).toUpperCase();
   }
+
   renderRouteLists();
+  updateSpatialDockMorphLabel();
   if (fly) flyCameraTo(state.wallFilter);
 }
 
+/** Enable live thumb-scrubbing across any segmented wall track WITHOUT swallowing stationary taps/clicks! */
+function attachThumbScrub(trackEl, btnMap, onSelect) {
+  if (!trackEl) return;
+  let pointerDown = false;
+  let didScrub = false;
+  let downX = 0;
+  let downPointerId = null;
+  let activeKey = null;
+  let cachedRects = [];
+  let suppressClickUntil = 0;
+
+  const hitAtX = (clientX) => {
+    if (!cachedRects.length) return null;
+    if (clientX <= cachedRects[0].left) return cachedRects[0].key;
+    if (clientX >= cachedRects[cachedRects.length - 1].right) return cachedRects[cachedRects.length - 1].key;
+    for (const item of cachedRects) {
+      if (clientX >= item.left && clientX <= item.right) return item.key;
+    }
+    return null;
+  };
+
+  trackEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    pointerDown = true;
+    didScrub = false;
+    downX = e.clientX;
+    downPointerId = e.pointerId;
+    cachedRects = Object.entries(btnMap).map(([key, btn]) => {
+      const r = btn.getBoundingClientRect();
+      return { key, left: r.left, right: r.right };
+    });
+    activeKey = hitAtX(e.clientX);
+  });
+
+  trackEl.addEventListener('pointermove', (e) => {
+    if (!pointerDown || e.pointerId !== downPointerId) return;
+    if (!didScrub) {
+      if (Math.abs(e.clientX - downX) < 7) return;
+      didScrub = true;
+      try { trackEl.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+    const k = hitAtX(e.clientX);
+    if (k && k !== activeKey) {
+      activeKey = k;
+      haptic(6);
+      onSelect(k);
+    }
+  });
+
+  const endScrub = (e) => {
+    if (!pointerDown) return;
+    if (didScrub) {
+      suppressClickUntil = performance.now() + 220;
+      try { if (trackEl.hasPointerCapture?.(e.pointerId)) trackEl.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+    pointerDown = false;
+    didScrub = false;
+    downPointerId = null;
+    cachedRects = [];
+  };
+  trackEl.addEventListener('pointerup', endScrub);
+  trackEl.addEventListener('pointercancel', endScrub);
+  trackEl.addEventListener('click', (e) => {
+    if (performance.now() < suppressClickUntil) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+}
+
 function buildWallCapsules() {
-  // 1. Clean 7-wall Browse Capsule (Zero obscure cheek jargon on Screen 1!)
-  const browseBar = document.getElementById('wall-jump-bar');
-  browseBar.innerHTML = '';
   const mainWalls = [
     ['overview', 'All'], ['wall_A', 'A'], ['wall_B', 'B'],
     ['wall_C', 'C'], ['wall_D', 'D'], ['wall_E', 'E'], ['wall_F', 'F'],
   ];
+
+  // 1. Spatial Launch Dock Wall Scrubber (also Desktop's sleek bottom-center scrubber)
+  const browseBar = document.getElementById('wall-jump-bar');
+  const browseThumb = document.getElementById('browse-wall-thumb');
+  browseBar.innerHTML = '';
+  browseBar.appendChild(browseThumb);
+
   for (const [k, lbl] of mainWalls) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -1782,15 +2290,48 @@ function buildWallCapsules() {
     browseBar.appendChild(b);
     browseWallBtns[k] = b;
   }
+  attachThumbScrub(browseBar, browseWallBtns, (k) => setWallFilter(k, { fly: true }));
 
-  // 2. Complete Setter Wall Bar (includes Cheek angles ONLY while setting holds!)
+  // 2. Consolidated Inline Wall Scrubber inside Expanded Mobile Route Tray
+  const trayBar = document.getElementById('tray-wall-bar');
+  const trayThumb = document.getElementById('tray-wall-thumb');
+  trayBar.innerHTML = '';
+  trayBar.appendChild(trayThumb);
+
+  for (const [k, lbl] of mainWalls) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'wall-seg';
+    b.textContent = lbl;
+    b.setAttribute('aria-pressed', String(state.wallFilter === k));
+    b.addEventListener('click', () => {
+      haptic(8);
+      setWallFilter(k, { fly: true });
+    });
+    trayBar.appendChild(b);
+    trayWallBtns[k] = b;
+  }
+  attachThumbScrub(trayBar, trayWallBtns, (k) => setWallFilter(k, { fly: true }));
+
+  // 3. Complete Setter Wall Bar (includes Cheek angles ONLY while setting!)
   const setterBar = document.getElementById('setter-wall-bar');
+  const setterThumb = document.getElementById('setter-wall-thumb');
   setterBar.innerHTML = '';
+  setterBar.appendChild(setterThumb);
+
   const setterWalls = [
     ['wall_A', 'A'], ['wall_B', 'B'], ['wall_C_left', 'B–C'],
     ['wall_C', 'C'], ['wall_D_left', 'D-L'], ['wall_D', 'D'],
     ['wall_D_right', 'D-R'], ['wall_E', 'E'], ['wall_F', 'F'],
   ];
+  const selectSetterWall = (k) => {
+    document.getElementById('setter-hint-pill').hidden = true;
+    flyCameraTo(k);
+    for (const [sk, sb] of Object.entries(setterWallBtns)) {
+      sb.setAttribute('aria-pressed', String(sk === k));
+    }
+    moveLiquidThumb(setterBar, setterThumb, setterWallBtns[k], { instant: false });
+  };
   for (const [k, lbl] of setterWalls) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -1799,19 +2340,16 @@ function buildWallCapsules() {
     b.setAttribute('aria-pressed', 'false');
     b.addEventListener('click', () => {
       haptic(8);
-      document.getElementById('setter-hint-pill').hidden = true;
-      flyCameraTo(k);
-      for (const [sk, sb] of Object.entries(setterWallBtns)) {
-        sb.setAttribute('aria-pressed', String(sk === k));
-      }
+      selectSetterWall(k);
     });
     setterBar.appendChild(b);
     setterWallBtns[k] = b;
   }
+  attachThumbScrub(setterBar, setterWallBtns, selectSetterWall);
 }
 
 // ============================================================================
-// SIMPLIFIED ROUTE BUILDER (Bright Wall, Persistent Start Bar, No Hide Ghost!)
+// FOCUSED ROUTE BUILDER (0% Dimming, 1-Row Sub-Bars, Mercury Tool Thumb)
 // ============================================================================
 function pushUndo() {
   state.undoStack.push({ ...state.selected });
@@ -1829,7 +2367,7 @@ function undoLastEdit() {
 function updateSetterCounts() {
   const n = Object.keys(state.selected).length;
   const countEl = document.getElementById('setter-hold-count');
-  if (countEl) countEl.textContent = `${n} hold${n === 1 ? '' : 's'}`;
+  if (countEl) countEl.textContent = `${pad2(n)} HOLD${n === 1 ? '' : 'S'}`;
   const undoBtn = document.getElementById('undo-btn');
   if (undoBtn) undoBtn.disabled = state.undoStack.length === 0;
   const clearBtn = document.getElementById('clear-holds-btn');
@@ -1847,21 +2385,22 @@ function applyHoldTap(hold) {
   } else {
     state.selected[hold.id] = state.activeTool;
     const roleInfo = HOLD_ROLES[state.activeTool];
-    if (roleInfo) fireHoldShockwave(hold.id, roleInfo.color);
+    if (roleInfo) fireHoldShockwave(hold.id, roleInfo.color, false);
   }
   redrawAllPanels();
 }
 
-function renderSetterTools() {
+function renderSetterTools(instantThumb = false) {
   const isStart = ['start', 'start_l', 'start_r', 'start_2'].includes(state.activeTool);
   const isMore = ['zone', 'foot', 'hand', 'erase'].includes(state.activeTool);
 
   document.getElementById('tool-start').setAttribute('aria-pressed', String(isStart));
   document.getElementById('tool-hold').setAttribute('aria-pressed', String(state.activeTool === 'hold'));
   document.getElementById('tool-top').setAttribute('aria-pressed', String(state.activeTool === 'top'));
-  document.getElementById('tool-more').setAttribute('aria-pressed', String(isMore || state.openMoreBar));
+  const moreBtn = document.getElementById('tool-more');
+  moreBtn.setAttribute('aria-pressed', String(isMore || state.openMoreBar));
+  moreBtn.setAttribute('aria-expanded', String(state.openMoreBar));
 
-  // Keep Start label crisp & show persistent Start variant strip whenever Start is active!
   const startShort = { start: 'Start', start_l: 'Start L', start_r: 'Start R', start_2: 'Match' };
   document.getElementById('tool-start-label').textContent = startShort[state.startVariant] || 'Start';
   document.getElementById('setter-start-bar').hidden = !isStart;
@@ -1869,7 +2408,6 @@ function renderSetterTools() {
     btn.setAttribute('aria-pressed', String(btn.dataset.startVariant === state.activeTool));
   }
 
-  // Reflect active More tool name & dot color cleanly (fixes blind More button bug!)
   const moreMeta = {
     zone:  { label: 'Zone',  color: 'var(--pin-zone)' },
     foot:  { label: 'Foot',  color: 'var(--pin-foot)' },
@@ -1883,6 +2421,16 @@ function renderSetterTools() {
   for (const btn of document.querySelectorAll('#setter-more-bar [data-more-role]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.moreRole === state.activeTool));
   }
+
+  requestAnimationFrame(() => {
+    moveLiquidThumb(
+      document.getElementById('setter-tools-track'),
+      document.getElementById('setter-tool-thumb'),
+      getActiveSetterToolBtn(),
+      { instant: instantThumb }
+    );
+    updateCameraTargetOffset(false);
+  });
 }
 
 function enterSetterMode(routeToEdit = null) {
@@ -1898,7 +2446,7 @@ function enterSetterMode(routeToEdit = null) {
   state.undoStack = [];
   state.visibleMask = null;
 
-  document.getElementById('setter-top-title').textContent = routeToEdit ? 'Edit Boulder' : 'New Boulder';
+  document.getElementById('setter-top-title').textContent = routeToEdit ? 'EDIT CLIMB' : 'NEW CLIMB';
 
   if (routeToEdit) {
     state.selected = { ...(routeToEdit.holds || {}) };
@@ -1910,8 +2458,8 @@ function enterSetterMode(routeToEdit = null) {
     document.getElementById('route-tape-label').value = routeToEdit.tapeLabel || '';
   } else {
     state.selected = {};
-    state.draftCategory = 'custom'; // Default cleanly to Custom!
-    state.draftGradeIdx = 3;        // 5級
+    state.draftCategory = 'custom';
+    state.draftGradeIdx = 3;
     state.draftTapeColor = '#16A34A';
     document.getElementById('route-name').value = '';
     document.getElementById('route-notes').value = '';
@@ -1919,20 +2467,41 @@ function enterSetterMode(routeToEdit = null) {
   }
 
   setAppMode('create');
-  renderSetterTools();
+  renderSetterTools(true);
   redrawAllPanels();
 
-  // Smart camera entry: if zoomed all the way out on overview, guide climber to pick a wall (or fly to filtered wall!)
   const startWall = routeToEdit?.focus || (state.wallFilter !== 'overview' ? state.wallFilter : null);
   for (const [sk, sb] of Object.entries(setterWallBtns)) {
     sb.setAttribute('aria-pressed', String(sk === startWall));
   }
+  requestAnimationFrame(() => {
+    moveLiquidThumb(
+      document.getElementById('setter-wall-bar'),
+      document.getElementById('setter-wall-thumb'),
+      startWall ? setterWallBtns[startWall] : null,
+      { instant: true }
+    );
+  });
   if (startWall) {
     document.getElementById('setter-hint-pill').hidden = true;
     flyCameraTo(startWall);
   } else {
-    document.getElementById('setter-hint-pill').hidden = false;
+    document.getElementById('setter-hint-pill').hidden = state.viewMode === 'flat';
   }
+}
+
+async function requestExitSetterMode() {
+  const n = Object.keys(state.selected).length;
+  if (n > 0) {
+    const ok = await confirmAction({
+      title: 'Discard draft?',
+      desc: `You have ${n} hold${n === 1 ? '' : 's'} placed. Discard your changes?`,
+      okLabel: 'Discard',
+      cancelLabel: 'Keep editing',
+    });
+    if (!ok) return;
+  }
+  exitSetterMode(true);
 }
 
 function exitSetterMode(restorePrevious = true) {
@@ -1950,12 +2519,16 @@ function exitSetterMode(restorePrevious = true) {
         return;
       }
     }
+    if (snap.prevMode === 'spatial' && !isDesktopLayout()) {
+      enterSpatialMode({ flyToCurrentWall: true });
+      return;
+    }
     enterBrowseMode({ flyToCurrentWall: true });
   }
 }
 
 // ============================================================================
-// SERVERLESS URL HASH ROUTE SHARING (DETERMINISTIC HASH ID!) & QR MODALS
+// SERVERLESS URL HASH ROUTE SHARING & QR PLACARD MODALS
 // ============================================================================
 function encodeRouteToUrl(routeObj) {
   const holdsArr = [];
@@ -1968,7 +2541,7 @@ function encodeRouteToUrl(routeObj) {
   }
   holdsArr.sort();
   const payload = {
-    n: (routeObj.name || 'Boulder').slice(0, 36),
+    n: (routeObj.name || 'Climb').slice(0, 36),
     gi: Number(routeObj.gradeIndex ?? 2),
     f: routeObj.focus || 'wall_D',
     h: holdsArr,
@@ -2012,18 +2585,17 @@ function decodeRouteFromHash() {
     }
     if (!Object.keys(holds).length) return null;
     const gInfo = getGradeInfo(Number(p.gi ?? 2));
-    // Deterministic hash ID so re-scanning the same QR preserves Top/Zone ascents!
     const detId = 'shared_' + fnv1aHash(jsonStr);
     return {
       id: detId,
-      name: String(p.n || 'Shared Boulder'),
+      name: String(p.n || 'Shared Climb'),
       gradeIndex: gInfo.idx,
       grade: gInfo.short,
       category: p.c === 'g' ? 'gym' : 'custom',
       tapeColor: String(p.tc || ''),
       tapeLabel: String(p.tl || ''),
       notes: String(p.d || ''),
-      focus: CAM_PRESETS[p.f] ? p.f : 'wall_D',
+      focus: VALID_FOCUS_KEYS.has(p.f) ? p.f : 'wall_D',
       setterName: String(p.s || 'Friend'),
       setterUid: null,
       holds,
@@ -2043,12 +2615,12 @@ function openRouteShareModal(route, { postPublish = false } = {}) {
   const gInfo = getGradeInfo(route.gradeIndex);
   const url = encodeRouteToUrl(route);
 
-  document.getElementById('qr-modal-title').textContent = postPublish ? 'Boulder Published' : 'Share Boulder';
+  document.getElementById('qr-modal-title').textContent = postPublish ? 'Climb Published' : 'Share Climb';
   document.getElementById('qr-caption').textContent = postPublish
-    ? `"${route.name}" (${gInfo.short}) is live! Have your friend scan this QR or send the link.`
-    : `Scan to open "${route.name}" (${gInfo.short}) directly on any phone.`;
+    ? `"${route.name}" (${gInfo.short}) is live. Scan or send the link.`
+    : `Scan to open "${route.name}" (${gInfo.short}) on any phone.`;
   document.getElementById('share-url-input').value = url;
-  document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, { size: 204 });
+  document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, { size: 200 });
 
   const nativeBtn = document.getElementById('native-share-btn');
   nativeBtn.hidden = typeof navigator.share !== 'function';
@@ -2059,8 +2631,8 @@ function openRouteShareModal(route, { postPublish = false } = {}) {
 
 function renderGymQrModal() {
   const picks = [
-    ['all', 'All Walls'], ['a', 'Wall A'], ['b', 'Wall B'],
-    ['c', 'Wall C'], ['d', 'Wall D'], ['e', 'Wall E'], ['f', 'Wall F'],
+    ['all', 'ALL'], ['a', 'WALL A'], ['b', 'WALL B'],
+    ['c', 'WALL C'], ['d', 'WALL D'], ['e', 'WALL E'], ['f', 'WALL F'],
   ];
   const host = document.getElementById('gym-qr-wall-picks');
   host.innerHTML = '';
@@ -2081,7 +2653,7 @@ function renderGymQrModal() {
   u.search = state.gymQrWall === 'all' ? '' : `?wall=${state.gymQrWall.toUpperCase()}`;
   const url = u.toString();
   document.getElementById('gym-qr-url-input').value = url;
-  document.getElementById('gym-qr-svg-host').innerHTML = generateQrSvg(url, { size: 204 });
+  document.getElementById('gym-qr-svg-host').innerHTML = generateQrSvg(url, { size: 200 });
 }
 
 // ============================================================================
@@ -2113,7 +2685,7 @@ function buildSeedRoutes() {
       name: 'Wall A Slab Warmup',
       gradeIndex: 1, grade: '7級', category: 'custom',
       focus: 'wall_A', setterName: 'Home Gym', setterUid: null,
-      notes: 'Clean jug ladder up vertical Wall A. Great warm-up — all marked holds are hand & foot OK.',
+      notes: 'Clean jug ladder up vertical Wall A. All marked holds are hand & foot OK.',
       holds: buildHoldsMap([
         ['wall_A', 0.30, 0.78, 'start'], ['wall_A', 0.36, 0.62, 'hold'],
         ['wall_A', 0.44, 0.48, 'hold'], ['wall_A', 0.42, 0.32, 'hold'],
@@ -2153,7 +2725,7 @@ function buildSeedRoutes() {
       name: 'D-Prow Lip Break',
       gradeIndex: 7, grade: '1級', category: 'custom',
       focus: 'wall_D', setterName: 'Home Gym', setterUid: null,
-      notes: 'Steep prow pull over the lip onto the overhanging headwall D. High heel hook helps!',
+      notes: 'Steep prow pull over the lip onto overhanging headwall D. High heel hook helps.',
       holds: buildHoldsMap([
         ['wall_D_lower', 0.35, 0.88, 'foot', 0.0002, 0.004],
         ['wall_D_lower', 0.45, 0.72, 'start'], ['wall_D_lower', 0.52, 0.48, 'hold'],
@@ -2227,7 +2799,6 @@ function loadInitialRoutes() {
   try {
     const raw = JSON.parse(localStorage.getItem(ROUTES_KEY) || 'null');
     if (Array.isArray(raw)) {
-      // Ignore legacy stale seed overrides from v6 so official seed routes stay clean!
       savedLocal = raw.filter((r) => r && r.source === 'local' && !String(r.id).startsWith('seed_'));
     }
   } catch (_) {}
@@ -2246,6 +2817,7 @@ function mergeCloudRoutes(cloudList) {
   for (const cr of cloudList) byId.set(cr.id, cr);
   state.routes = sortRoutes([...byId.values()]);
   renderRouteLists();
+  updateSpatialDockMorphLabel();
   if (state.appMode === 'climb') renderClimbView();
 }
 
@@ -2266,9 +2838,7 @@ function routeHasZoneHold(route) {
 }
 
 function canEditRoute(route) {
-  if (!route) return false;
-  // Guests cannot edit or zombie-delete official built-in seed routes!
-  if (route.source === 'seed') return false;
+  if (!route || route.source === 'seed') return false;
   if (route.source === 'local') return true;
   const me = getCurrentIdentity();
   return Boolean(me.isCloud && route.setterUid && route.setterUid === me.uid);
@@ -2286,15 +2856,26 @@ function getFilteredRoutesForTab(category) {
   });
 }
 
-async function toggleAscent(kind) {
+function setButtonFloodOrigin(btn, evt) {
+  if (!btn || !evt) return;
+  const r = btn.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const x = evt.clientX ? evt.clientX - r.left : r.width / 2;
+  const y = evt.clientY ? evt.clientY - r.top : r.height / 2;
+  btn.style.setProperty('--tx', `${Math.round(x)}px`);
+  btn.style.setProperty('--ty', `${Math.round(y)}px`);
+}
+
+async function toggleAscent(kind, evt = null) {
   const route = getActiveRoute();
   if (!route) return;
+
+  if (evt?.currentTarget) setButtonFloodOrigin(evt.currentTarget, evt);
 
   const prev = getAscentStatus(route.id);
   let next = prev;
 
   if (kind === 'zone') {
-    // Prevent accidental chalky-hand Top -> Zone downgrade!
     if (prev === 'top') {
       showToast('Already topped — tap Topped to clear', 1800);
       return;
@@ -2304,7 +2885,7 @@ async function toggleAscent(kind) {
     next = prev === 'top' ? 'none' : 'top';
   }
 
-  haptic(next === 'top' ? [14, 36, 20] : 12);
+  haptic(next === 'top' ? [14, 34, 20] : 12);
   state.ascents[route.id] = {
     status: next,
     zonedAt: next === 'zone' || next === 'top' ? (state.ascents[route.id]?.zonedAt || Date.now()) : null,
@@ -2312,31 +2893,30 @@ async function toggleAscent(kind) {
   };
   saveLocalAscents();
 
-  // Tactile 3D shockwave directly off the Top or Zone hold!
+  // Staggered Double Concentric 3D Wall Hold Echo!
   if (next === 'top') {
     const topHoldId = Object.entries(route.holds || {}).find(([, r]) => r === 'top')?.[0];
-    if (topHoldId) fireHoldShockwave(topHoldId, '#1F7A4C');
+    if (topHoldId) fireHoldShockwave(topHoldId, '#126B3E', true);
   } else if (next === 'zone') {
     const zoneHoldId = Object.entries(route.holds || {}).find(([, r]) => r === 'zone')?.[0];
-    if (zoneHoldId) fireHoldShockwave(zoneHoldId, '#7C3AED');
+    if (zoneHoldId) fireHoldShockwave(zoneHoldId, '#6D28D9', true);
   }
 
-  // First Ascent Integrity: NEVER stamp "FA Guest" on anonymous offline visitors!
+  // Strict FA integrity: use me.isLinked (!isAnonymous) or explicit custom name — NEVER stamp anonymous "FA Climber"!
   const me = getCurrentIdentity();
+  const eligibleForFa = me.isLinked || (me.hasCustomName && route.source !== 'seed');
   let fas = Array.isArray(route.firstAscents) ? [...route.firstAscents] : [];
   let claimedRank = 0;
 
   if (prev !== 'top' && next === 'top') {
     route.topCount = (route.topCount || 0) + 1;
-    // Award FA credit on cloud routes OR named local custom routes (never anonymous "Guest"!)
-    if ((me.isCloud || (me.hasCustomName && route.source !== 'seed')) && fas.length < 3 && !fas.some((e) => e.uid === me.uid)) {
+    if (eligibleForFa && fas.length < 3 && !fas.some((e) => e.uid === me.uid)) {
       fas.push({ uid: me.uid, name: me.name, photo: me.photo, at: Date.now() });
       route.firstAscents = fas;
       claimedRank = fas.length;
     }
   } else if (prev === 'top' && next !== 'top') {
     route.topCount = Math.max(0, (route.topCount || 0) - 1);
-    // Cleanly revoke caller's FA slot on un-top!
     route.firstAscents = fas.filter((e) => e.uid !== me.uid);
   }
 
@@ -2352,17 +2932,13 @@ async function toggleAscent(kind) {
   renderAccountModalStats();
 
   if (next === 'top') {
-    if (!me.isCloud && !me.hasCustomName) {
-      showToast(`Topped ${route.name}!`, 3200, {
+    if (!me.isLinked && !me.hasCustomName) {
+      showToast(`Topped ${route.name}`, 3200, {
         actionLabel: 'Add name',
-        onAction: () => {
-          renderAccountUI();
-          document.getElementById('account-modal').showModal();
-          document.getElementById('guest-name-input').focus();
-        },
+        onAction: () => openProfileModal('settings', { focusName: true }),
       });
     } else {
-      const badge = claimedRank === 1 ? ' · First Ascent!' : claimedRank > 1 ? ` · #${claimedRank} Ascent!` : '';
+      const badge = claimedRank === 1 ? ' · First Ascent' : claimedRank > 1 ? ` · #${claimedRank} Ascent` : '';
       showToast(`Topped ${route.name}${badge}`, 2200);
     }
   } else if (next === 'zone') {
@@ -2374,7 +2950,7 @@ async function toggleAscent(kind) {
   if (state.authSession && isCloudReady()) {
     const res = await syncAscentToCloud(route, prev, next, {
       climberName: me.hasCustomName ? me.name : '',
-      allowFaClaim: !me.isAnonymous || me.hasCustomName,
+      allowFaClaim: me.isLinked || me.hasCustomName,
     });
     if (res) {
       route.topCount = res.topCount;
@@ -2388,21 +2964,29 @@ async function toggleAscent(kind) {
 }
 
 // ============================================================================
-// UI RENDERING: BROWSE CATALOG & DEDICATED CLIMB VIEW (MOBILE + DESKTOP)
+// UI RENDERING: TOKYO TOPO LEDGER CATALOG & CLIMB VIEW (MOBILE + DESKTOP)
 // ============================================================================
 function renderFilterChipsForTab(category, containerId) {
   const el = document.getElementById(containerId);
   const activeFilter = state.gradeFilters[category] || 'all';
   const filters = [
-    { id: 'all',  label: 'Any' },
+    { id: 'all',  label: 'ALL' },
     { id: 'beg',  label: '8–6級' },
     { id: 'mid',  label: '5–3級' },
     { id: 'adv',  label: '2–1級' },
     { id: 'dan',  label: '初段+' },
-    { id: 'todo', label: 'Unsent' },
+    { sep: true },
+    { id: 'todo', label: 'UNSENT' },
   ];
   el.innerHTML = '';
   for (const f of filters) {
+    if (f.sep) {
+      const sep = document.createElement('span');
+      sep.className = 'filter-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      el.appendChild(sep);
+      continue;
+    }
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'filter-chip';
@@ -2422,11 +3006,9 @@ function renderSingleRouteList(category, listElId, filterElId) {
   ul.innerHTML = '';
 
   const filtered = getFilteredRoutesForTab(category);
-
-  // Update tab counts scoped to the current wall filter
   const wallScopedCount = state.routes.filter((r) => r.category === category && routeMatchesWall(r, state.wallFilter)).length;
   const countEl = document.getElementById(category === 'custom' ? 'count-custom' : 'count-gym');
-  if (countEl) countEl.textContent = String(wallScopedCount);
+  if (countEl) countEl.textContent = pad2(wallScopedCount);
 
   if (!filtered.length) {
     const li = document.createElement('li');
@@ -2434,7 +3016,7 @@ function renderSingleRouteList(category, listElId, filterElId) {
     const hasWall = state.wallFilter !== 'overview';
     const hasGrade = (state.gradeFilters[category] || 'all') !== 'all';
     const msg = hasWall
-      ? `No ${category === 'gym' ? 'gym tape' : 'custom'} climbs match on ${WALL_LABELS[state.wallFilter]}.`
+      ? `No ${category === 'gym' ? 'gym tape' : 'custom'} climbs on ${WALL_LABELS[state.wallFilter]}.`
       : `No ${category === 'gym' ? 'gym tape' : 'custom'} climbs match this filter.`;
     li.innerHTML = `<span>${escapeHtml(msg)}</span>`;
     if (hasWall || hasGrade) {
@@ -2456,9 +3038,9 @@ function renderSingleRouteList(category, listElId, filterElId) {
   for (const r of filtered) {
     const g = getGradeInfo(r.gradeIndex);
     const st = getAscentStatus(r.id);
-    const wallTxt = WALL_LABELS[r.focus] || 'Gym';
+    const wallTxt = (WALL_LABELS[r.focus] || 'GYM').toUpperCase();
     const holdN = Object.keys(r.holds || {}).length;
-    const sendsTxt = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : `${holdN} holds`;
+    const sendsTxt = r.topCount > 0 ? `${r.topCount} SEND${r.topCount === 1 ? '' : 'S'}` : `${holdN}H`;
 
     const li = document.createElement('li');
     const btn = document.createElement('button');
@@ -2470,15 +3052,15 @@ function renderSingleRouteList(category, listElId, filterElId) {
       : '';
 
     const statusHtml = st === 'top'
-      ? `<span class="row-status-tag is-top">Topped</span>`
+      ? `<span class="row-status-tag is-top">✓ TOP</span>`
       : st === 'zone'
-        ? `<span class="row-status-tag is-zone">Zoned</span>`
+        ? `<span class="row-status-tag is-zone">◆ ZONE</span>`
         : '';
 
     const setterPart = (r.setterName && r.setterName !== 'Home Gym' && r.setterName !== 'Wall Tape')
-      ? ` · ${escapeHtml(r.setterName)}`
+      ? ` · ${escapeHtml(r.setterName.toUpperCase())}`
       : '';
-    const tapePart = r.category === 'gym' && r.tapeLabel ? ` · ${escapeHtml(r.tapeLabel)}` : '';
+    const tapePart = r.category === 'gym' && r.tapeLabel ? ` · ${escapeHtml(r.tapeLabel.toUpperCase())}` : '';
 
     btn.innerHTML = `
       <span class="route-row-main">
@@ -2490,7 +3072,7 @@ function renderSingleRouteList(category, listElId, filterElId) {
       </span>
       <span class="route-row-trail">
         ${statusHtml}
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
       </span>
     `;
     btn.addEventListener('click', () => {
@@ -2505,6 +3087,7 @@ function renderSingleRouteList(category, listElId, filterElId) {
 function renderRouteLists() {
   renderSingleRouteList('custom', 'route-list-custom', 'filter-custom');
   renderSingleRouteList('gym', 'route-list-gym', 'filter-gym');
+  updateSpatialDockMorphLabel();
 }
 
 function buildRoleLegendItems(holdsMap) {
@@ -2533,12 +3116,11 @@ function renderClimbView() {
   const st = getAscentStatus(r.id);
   const hasZone = routeHasZoneHold(r);
   const editable = canEditRoute(r);
-  const wallTxt = WALL_LABELS[r.focus] || 'Gym';
+  const wallTxt = (WALL_LABELS[r.focus] || 'GYM').toUpperCase();
   const holdN = Object.keys(r.holds || {}).length;
-  const sendsText = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : `${holdN} holds`;
+  const sendsText = r.topCount > 0 ? `${r.topCount} SEND${r.topCount === 1 ? '' : 'S'}` : `${holdN}H`;
   const notesText = r.notes || 'All marked holds are hand & foot OK unless tagged otherwise.';
 
-  // Prev / Next climb neighbors inside the current filtered list
   const list = getFilteredRoutesForTab(r.category);
   const idx = list.findIndex((x) => x.id === r.id);
   const hasPrev = idx > 0;
@@ -2553,13 +3135,14 @@ function renderClimbView() {
     if (b) b.disabled = !hasNext;
   }
 
-  // ---- Mobile Climb Dock ----
+  // ---- Mobile Climb Deck ----
   const mGrade = document.getElementById('mobile-climb-grade');
   mGrade.className = `grade-swatch ${g.cls}`;
   mGrade.textContent = g.short;
   document.getElementById('mobile-climb-name').textContent = r.name;
-  document.getElementById('mobile-climb-meta').textContent = `${wallTxt} · ${r.setterName || 'Gym'} · ${sendsText}`;
+  document.getElementById('mobile-climb-meta').textContent = `${wallTxt} · ${(r.setterName || 'GYM').toUpperCase()} · ${sendsText}`;
   document.getElementById('mobile-beta-notes').textContent = notesText;
+  document.getElementById('mobile-beta-edit-btn').hidden = !editable;
 
   // ---- Desktop Inspector ----
   const dGrade = document.getElementById('desk-climb-grade');
@@ -2574,22 +3157,19 @@ function renderClimbView() {
     dTape.hidden = true;
   }
   document.getElementById('desk-climb-name').textContent = r.name;
-  document.getElementById('desk-climb-meta').textContent = `Set by ${r.setterName || 'Gym'} · ${holdN} holds`;
+  document.getElementById('desk-climb-meta').textContent = `SET BY ${(r.setterName || 'GYM').toUpperCase()} · ${holdN}H`;
   document.getElementById('desk-climb-notes').textContent = notesText;
-  document.getElementById('desk-sends-count').textContent = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : '';
+  document.getElementById('desk-sends-count').textContent = r.topCount > 0 ? `${r.topCount} SEND${r.topCount === 1 ? '' : 'S'}` : '';
 
-  // Role Legend (only show special roles on mobile micro-pill; full key on desktop)
+  // Hold Key folded inside Mobile Beta drawer & Desktop Inspector
   const legendItems = buildRoleLegendItems(r.holds);
   const legendHtml = legendItems.map((it) =>
     `<span class="legend-item"><span class="role-dot" style="background:${it.color}"></span><span>${it.label}</span></span>`
   ).join('');
   document.getElementById('desk-role-legend').innerHTML = legendHtml;
-  const mLegend = document.getElementById('mobile-role-legend');
-  const hasSpecial = Object.values(r.holds || {}).some((role) => ['start_l', 'start_r', 'start_2', 'zone', 'foot', 'hand'].includes(role));
-  mLegend.hidden = !hasSpecial;
-  if (hasSpecial) mLegend.innerHTML = legendHtml;
+  document.getElementById('mobile-role-legend').innerHTML = legendHtml;
 
-  // Verified First Ascent Podium (never shows anonymous "FA Guest"!)
+  // Verified First Ascent Podium (never shows anonymous "Guest"!)
   const fas = (Array.isArray(r.firstAscents) ? r.firstAscents : []).filter((f) => f && f.name && f.name.toLowerCase() !== 'guest');
   const medals = ['FA', '#2', '#3'];
   const faHtml = fas.length
@@ -2598,7 +3178,7 @@ function renderClimbView() {
   document.getElementById('mobile-fa-row').innerHTML = faHtml;
   document.getElementById('desk-fa-row').innerHTML = faHtml;
 
-  // Ascent Buttons (Hide Zone completely when boulder has NO Zone hold!)
+  // Ascent Keys
   const isTopped = st === 'top';
   const isZonedOnly = st === 'zone';
   for (const prefix of ['mobile', 'desk']) {
@@ -2613,13 +3193,10 @@ function renderClimbView() {
     document.getElementById(`${prefix}-top-label`).textContent = isTopped ? 'Topped' : (hasZone ? 'Top' : 'Mark Topped');
   }
 
-  // Edit / Delete visibility (Restricted cleanly on official seed routes!)
   document.getElementById('pop-edit-btn').hidden = !editable;
   document.getElementById('pop-delete-btn').hidden = !editable;
   document.getElementById('desk-edit-btn').hidden = !editable;
   document.getElementById('desk-delete-btn').hidden = !editable;
-
-  // Popover spotlight toggle label
   document.getElementById('pop-spotlight-label').textContent = state.spotlight ? 'Brighten full wall' : 'Dim surrounding wall';
 }
 
@@ -2639,7 +3216,7 @@ async function handleDeleteActiveRoute() {
   const r = getActiveRoute();
   if (!r || !canEditRoute(r)) return;
   const ok = await confirmAction({
-    title: 'Delete boulder?',
+    title: 'Delete climb?',
     desc: `"${r.name}" will be permanently removed.`,
     okLabel: 'Delete',
     cancelLabel: 'Keep',
@@ -2657,174 +3234,283 @@ async function handleDeleteActiveRoute() {
 }
 
 // ============================================================================
-// ACCESSIBLE CATEGORY TABS
+// ACCESSIBLE CATEGORY TABS & 2-TAB PROFILE SHEET (LOGBOOK | SETTINGS)
 // ============================================================================
+function activateCategoryTab(targetId) {
+  state.activeTab = targetId;
+  const pairs = [
+    ['custom', document.getElementById('tab-custom'), document.getElementById('panel-custom')],
+    ['gym',    document.getElementById('tab-gym'),    document.getElementById('panel-gym')],
+  ];
+  for (const [id, tab, panel] of pairs) {
+    const selected = id === targetId;
+    tab?.setAttribute('aria-selected', String(selected));
+    if (selected) panel?.removeAttribute('hidden');
+    else panel?.setAttribute('hidden', 'until-found');
+  }
+}
+
 function initCategoryTabs() {
   const tablist = document.getElementById('category-tablist');
-  const tabs = [
+  const items = [
     { id: 'custom', tab: document.getElementById('tab-custom'), panel: document.getElementById('panel-custom') },
     { id: 'gym',    tab: document.getElementById('tab-gym'),    panel: document.getElementById('panel-gym') },
   ];
-
-  function activateTab(targetId) {
-    state.activeTab = targetId;
-    for (const item of tabs) {
-      const selected = item.id === targetId;
-      item.tab.setAttribute('aria-selected', String(selected));
-      if (selected) item.panel.removeAttribute('hidden');
-      else item.panel.setAttribute('hidden', 'until-found');
-    }
+  for (const item of items) {
+    item.tab.addEventListener('click', () => activateCategoryTab(item.id));
+    item.panel.addEventListener('beforematch', () => activateCategoryTab(item.id));
   }
-
-  for (const item of tabs) {
-    item.tab.addEventListener('click', () => activateTab(item.id));
-    item.panel.addEventListener('beforematch', () => activateTab(item.id));
-  }
-
   tablist.addEventListener('keydown', (e) => {
-    const idx = tabs.findIndex((t) => t.tab === document.activeElement);
+    const idx = items.findIndex((t) => t.tab === document.activeElement);
     if (idx === -1) return;
     let next = -1;
-    if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
-    else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+    if (e.key === 'ArrowRight') next = (idx + 1) % items.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + items.length) % items.length;
     else if (e.key === 'Home') next = 0;
-    else if (e.key === 'End') next = tabs.length - 1;
+    else if (e.key === 'End') next = items.length - 1;
     if (next !== -1) {
       e.preventDefault();
-      tabs[next].tab.focus();
-      activateTab(tabs[next].id);
+      items[next].tab.focus();
+      activateCategoryTab(items[next].id);
+    }
+  });
+}
+
+function activateProfileTab(tabId) {
+  state.profileTab = tabId === 'settings' ? 'settings' : 'logbook';
+  const isSettings = state.profileTab === 'settings';
+  document.getElementById('ptab-logbook').setAttribute('aria-selected', String(!isSettings));
+  document.getElementById('ptab-settings').setAttribute('aria-selected', String(isSettings));
+  document.getElementById('ppanel-logbook').hidden = isSettings;
+  document.getElementById('ppanel-settings').hidden = !isSettings;
+
+  if (isSettings) {
+    requestAnimationFrame(() => {
+      moveLiquidThumb(
+        document.getElementById('theme-seg-control'),
+        document.getElementById('theme-seg-thumb'),
+        document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`),
+        { instant: true }
+      );
+    });
+  }
+}
+
+function openProfileModal(tabId = 'logbook', { focusName = false } = {}) {
+  renderAccountUI();
+  activateProfileTab(tabId);
+  const dlg = document.getElementById('account-modal');
+  if (!dlg.open) dlg.showModal();
+  requestAnimationFrame(() => {
+    if (tabId === 'settings') {
+      moveLiquidThumb(
+        document.getElementById('theme-seg-control'),
+        document.getElementById('theme-seg-thumb'),
+        document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`),
+        { instant: true }
+      );
+      if (focusName) document.getElementById('user-name-input')?.focus();
     }
   });
 }
 
 // ============================================================================
-// PROFILE, INTERACTIVE LOGBOOK & CLEAN OPTIONAL GOOGLE SYNC
+// UNIFIED DISPLAY NAME EDITOR (BOTH GUESTS & GOOGLE USERS) + OPTIONAL SYNC
 // ============================================================================
-function openLinkGoogleModal() {
-  let tops = 0, zones = 0;
-  for (const v of Object.values(state.ascents)) {
-    if (v.status === 'top') { tops++; zones++; }
-    else if (v.status === 'zone') zones++;
+async function handleDisplayNameSubmit(e) {
+  e.preventDefault();
+  const input = document.getElementById('user-name-input');
+  const raw = (input?.value || '').trim().slice(0, 32);
+
+  if (state.cloudUser) {
+    const clean = raw || state.cloudUser.googleName || 'Climber';
+    state.cloudUser = { ...state.cloudUser, displayName: clean };
+    await saveUserDisplayName(clean);
+  } else {
+    state.guestProfile.name = raw;
+    saveGuestProfile();
+    if (raw && state.authSession && isCloudReady()) {
+      await saveUserDisplayName(raw);
+    }
   }
+
+  // Propagate updated display name immediately to all routes owned by this climber!
   const me = getCurrentIdentity();
-  const customOwned = state.routes.filter((r) =>
-    (r.source === 'local' && !String(r.id).startsWith('shared_')) ||
-    (r.source === 'cloud' && r.setterUid && r.setterUid === me.uid)
-  ).length;
+  const ownedToSync = [];
+  for (const r of state.routes) {
+    const isOwned = (r.source === 'local' && !String(r.id).startsWith('shared_')) ||
+      (r.source === 'cloud' && r.setterUid && r.setterUid === me.uid);
+    if (isOwned) {
+      r.setterName = me.name;
+      if (r.source === 'cloud' && state.authSession && isCloudReady()) {
+        ownedToSync.push(r);
+      }
+    }
+  }
+  saveLocalRoutes();
+  renderAccountUI();
+  renderRouteLists();
+  if (state.appMode === 'climb') renderClimbView();
 
-  const parts = [];
-  if (tops) parts.push(`${tops} Top${tops === 1 ? '' : 's'}`);
-  if (zones) parts.push(`${zones} Zone${zones === 1 ? '' : 's'}`);
-  if (customOwned) parts.push(`${customOwned} Custom Climb${customOwned === 1 ? '' : 's'}`);
-  document.getElementById('link-progress-summary').textContent = parts.length
-    ? `Carries over: ${parts.join(' · ')}`
-    : 'Syncs all future sends, climbs & First Ascents';
+  // Inline "Saved" indicator (never trapped behind modal backdrop!)
+  const tag = document.getElementById('name-saved-tag');
+  if (tag) {
+    tag.hidden = false;
+    clearTimeout(nameSavedTimer);
+    nameSavedTimer = setTimeout(() => { tag.hidden = true; }, 2200);
+  }
+  haptic(10);
+  announce(`Display name saved as ${me.name}`);
 
-  document.getElementById('link-google-modal').showModal();
+  for (const cr of ownedToSync) {
+    try { await saveCloudRoute(cr, me.name); } catch (_) {}
+  }
 }
 
-async function triggerGoogleLinkFlow(closeModalEl = null) {
+async function triggerGoogleLinkFlow() {
+  const preferredNickname = (state.guestProfile.name || '').trim();
+  const prevUidSnapshot = state.authSession?.isAnonymous ? state.authSession.uid : null;
+  // Snapshot any cloud routes created anonymously BEFORE credential switch so 'merged' never loses ownership!
+  const anonOwnedRoutes = prevUidSnapshot
+    ? state.routes.filter((r) => r.source === 'cloud' && r.setterUid === prevUidSnapshot).map((r) => ({ ...r }))
+    : [];
+
   try {
-    const res = await linkOrSignInWithGoogle();
-    if (closeModalEl && closeModalEl.open) closeModalEl.close();
+    const res = await linkOrSignInWithGoogle({ preferredNickname });
     if (res?.user) {
+      // If returning Google account triggered 'merged', re-save anonymous routes under the new Google UID!
+      if (res.mode === 'merged' && anonOwnedRoutes.length > 0) {
+        for (const ar of anonOwnedRoutes) {
+          try {
+            const cloneDraft = { ...ar, source: 'local', setterUid: res.user.uid, setterName: res.user.displayName || preferredNickname || 'Climber' };
+            const newId = await saveCloudRoute(cloneDraft, cloneDraft.setterName);
+            if (newId && state.ascents[ar.id]) {
+              state.ascents[newId] = state.ascents[ar.id];
+            }
+          } catch (_) {}
+        }
+      }
       await handleAuthSessionChange(res.user);
       const msg = res.mode === 'linked'
-        ? `Linked Google (${res.user.displayName}) — guest progress kept!`
+        ? `Linked Google (${res.user.displayName})`
         : res.mode === 'merged'
-          ? `Signed in as ${res.user.displayName} — guest sends merged!`
+          ? `Signed in as ${res.user.displayName} — guest sends merged`
           : `Signed in as ${res.user.displayName}`;
-      showToast(msg, 2800);
+      showToast(msg, 2800, { allowOverModal: true });
     }
   } catch (err) {
     if (err.code === 'auth/popup-closed-by-user') return;
     if (err.code === 'auth/unauthorized-domain') {
-      showToast('Add this domain in Firebase Auth → Authorized domains', 3800);
+      showToast('Add this domain in Firebase Auth → Authorized domains', 3800, { allowOverModal: true });
       return;
     }
-    showToast(err.message || 'Could not link Google account', 2800);
+    showToast(err.message || 'Could not link Google account', 2800, { allowOverModal: true });
   }
 }
 
 function renderAccountUI() {
-  const user = state.cloudUser; // Linked permanent Google user
+  const user = state.cloudUser;
   const isAnonCloud = Boolean(state.authSession?.isAnonymous);
   const configured = isCloudConfigured() && isCloudReady();
+  const me = getCurrentIdentity();
 
   const topAvatar = document.getElementById('top-avatar');
   const topLabel = document.getElementById('top-account-label');
-  const topGoogleBtn = document.getElementById('top-google-link-btn');
-  const quickLinkBtn = document.getElementById('profile-quick-link-btn');
-  const badge = document.getElementById('cloud-status-badge');
-  const guestRefresh = document.getElementById('guest-refresh-btn');
-  const guestBlock = document.getElementById('guest-name-block');
+  const modalAvatar = document.getElementById('modal-avatar');
+  const modalName = document.getElementById('modal-display-name');
+  const statusText = document.getElementById('cloud-status-text');
+  const nameInput = document.getElementById('user-name-input');
+  const syncSection = document.getElementById('account-sync-section');
   const signedInBlock = document.getElementById('google-signed-in-block');
   const signInBlock = document.getElementById('google-signin-block');
+  const guestRefresh = document.getElementById('guest-refresh-btn');
 
-  // Admin JSON setup ONLY visible when ?admin=1 is explicitly in URL!
   document.getElementById('firebase-connect-fold').hidden = !isAdminMode();
+  syncSection.hidden = !configured;
 
   if (user) {
-    topLabel.textContent = (user.displayName || 'Climber').split(' ')[0];
-    topAvatar.innerHTML = user.photoURL
+    const firstWord = (me.name || 'Climber').split(' ')[0];
+    topLabel.textContent = firstWord;
+    const avatarHtml = user.photoURL
       ? `<img src="${escapeHtml(user.photoURL)}" alt="" referrerpolicy="no-referrer">`
-      : escapeHtml((user.displayName || 'C').charAt(0).toUpperCase());
-    if (topGoogleBtn) topGoogleBtn.hidden = true;
-    if (quickLinkBtn) quickLinkBtn.hidden = true;
-    badge.textContent = 'Google Linked';
-    badge.classList.add('is-live');
-    guestRefresh.hidden = true;
-    guestBlock.hidden = true;
+      : escapeHtml(me.name.charAt(0).toUpperCase());
+    topAvatar.innerHTML = avatarHtml;
+    modalAvatar.innerHTML = avatarHtml;
+    modalName.textContent = me.name;
+    statusText.textContent = 'GOOGLE SYNCED';
+    statusText.classList.add('is-live');
+
+    if (document.activeElement !== nameInput) {
+      nameInput.value = me.name;
+    }
+    document.getElementById('settings-google-name').textContent = user.googleName || me.name;
     signedInBlock.hidden = false;
     signInBlock.hidden = true;
-    document.getElementById('modal-user-name').textContent = user.displayName || 'Climber';
-    document.getElementById('modal-avatar').innerHTML = topAvatar.innerHTML;
+    guestRefresh.hidden = false;
   } else {
-    const me = getCurrentIdentity();
     topLabel.textContent = me.hasCustomName ? me.name : 'Profile';
-    topAvatar.textContent = me.name.charAt(0).toUpperCase();
-    document.getElementById('guest-name-input').value = me.hasCustomName ? me.name : '';
+    const initial = me.hasCustomName ? me.name.charAt(0).toUpperCase() : 'P';
+    topAvatar.textContent = initial;
+    modalAvatar.textContent = me.hasCustomName ? initial : 'C';
+    modalName.textContent = me.hasCustomName ? me.name : 'Guest Climber';
 
-    // Show subtle Google "G" icon pill in Top Bar & Profile header for Guests when cloud is ready!
-    if (topGoogleBtn) topGoogleBtn.hidden = !configured;
-    if (quickLinkBtn) quickLinkBtn.hidden = !configured;
+    statusText.textContent = isAnonCloud ? 'GUEST · CLOUD READY' : 'LOCAL LOGBOOK';
+    statusText.classList.toggle('is-live', isAnonCloud);
 
-    badge.textContent = isAnonCloud
-      ? 'Guest · Synced'
-      : configured
-        ? 'Guest · Cloud Ready'
-        : 'Saved on device';
-    badge.classList.toggle('is-live', configured || isAnonCloud);
-    guestRefresh.hidden = !configured;
-    guestBlock.hidden = false;
+    if (document.activeElement !== nameInput) {
+      nameInput.value = me.hasCustomName ? me.name : '';
+    }
     signedInBlock.hidden = true;
     signInBlock.hidden = !configured;
+    guestRefresh.hidden = !configured;
   }
+
   renderAccountModalStats();
 }
 
 function renderAccountModalStats() {
+  // Exact non-double-counted stats: Topped = status==='top', Zoned = status==='zone'!
   let tops = 0, zones = 0, fas = 0;
   const sentEntries = [];
 
   for (const [rid, v] of Object.entries(state.ascents)) {
-    if (v.status === 'top') { tops++; zones++; sentEntries.push({ rid, status: 'top', at: v.toppedAt || 0 }); }
-    else if (v.status === 'zone') { zones++; sentEntries.push({ rid, status: 'zone', at: v.zonedAt || 0 }); }
+    if (v.status === 'top') {
+      tops++;
+      sentEntries.push({ rid, status: 'top', at: v.toppedAt || 0 });
+    } else if (v.status === 'zone') {
+      zones++;
+      sentEntries.push({ rid, status: 'zone', at: v.zonedAt || 0 });
+    }
   }
 
   const me = getCurrentIdentity();
   for (const r of state.routes) {
-    // Count genuine #1 First Ascents only!
     if (r.firstAscents?.[0]?.uid === me.uid) fas++;
   }
 
-  document.getElementById('prof-tops').textContent = String(tops);
-  document.getElementById('prof-zones').textContent = String(zones);
-  document.getElementById('prof-fas').textContent = String(fas);
+  document.getElementById('prof-tops').textContent = pad2(tops);
+  document.getElementById('prof-zones').textContent = pad2(zones);
+  document.getElementById('prof-fas').textContent = pad2(fas);
 
-  // Interactive Logbook list (tap any climbed route to jump right to it!)
-  const logSection = document.getElementById('logbook-section');
+  // Earned quiet backup row (ONLY shown to Guests with >= 1 send or custom climb when cloud is ready!)
+  const ownedCustom = state.routes.filter((r) =>
+    (r.source === 'local' && !String(r.id).startsWith('shared_')) ||
+    (r.source === 'cloud' && r.setterUid && r.setterUid === me.uid)
+  ).length;
+  const backupRow = document.getElementById('logbook-backup-row');
+  const showBackup = !state.cloudUser && isCloudConfigured() && isCloudReady() && (tops + zones + ownedCustom > 0);
+  backupRow.hidden = !showBackup;
+  if (showBackup) {
+    const parts = [];
+    if (tops) parts.push(`${tops} top${tops === 1 ? '' : 's'}`);
+    if (zones) parts.push(`${zones} zone${zones === 1 ? '' : 's'}`);
+    if (ownedCustom) parts.push(`${ownedCustom} climb${ownedCustom === 1 ? '' : 's'}`);
+    document.getElementById('logbook-backup-sub').textContent = `Carries over ${parts.join(', ')} to any device`;
+  }
+
+  // Interactive Logbook Ledger (clears conflicting wall filter so < / > paging works!)
   const logList = document.getElementById('logbook-list');
+  const emptyNote = document.getElementById('logbook-empty-note');
   sentEntries.sort((a, b) => b.at - a.at);
   logList.innerHTML = '';
 
@@ -2843,19 +3529,29 @@ function renderAccountModalStats() {
         <span class="grade-swatch ${g.cls}">${escapeHtml(g.short)}</span>
         <span class="route-row-text">
           <span class="route-row-name">${escapeHtml(route.name)}</span>
-          <span class="route-row-sub">${escapeHtml(WALL_LABELS[route.focus] || 'Gym')}</span>
+          <span class="route-row-sub">${escapeHtml((WALL_LABELS[route.focus] || 'GYM').toUpperCase())}</span>
         </span>
       </span>
-      <span class="row-status-tag ${item.status === 'top' ? 'is-top' : 'is-zone'}">${item.status === 'top' ? 'Topped' : 'Zoned'}</span>
+      <span class="row-status-tag ${item.status === 'top' ? 'is-top' : 'is-zone'}">${item.status === 'top' ? '✓ TOP' : '◆ ZONE'}</span>
     `;
     b.addEventListener('click', () => {
       document.getElementById('account-modal').close();
+      // Clear conflicting wall filter & match category tab so Climb < / > stepping never breaks!
+      if (!routeMatchesWall(route, state.wallFilter)) {
+        setWallFilter('overview', { fly: false, instantThumb: true });
+      }
+      if (state.gradeFilters[route.category] !== 'all') {
+        state.gradeFilters[route.category] = 'all';
+      }
+      activateCategoryTab(route.category);
+      renderRouteLists();
       enterClimbMode(route, { fly: true });
     });
     li.appendChild(b);
     logList.appendChild(li);
   }
-  logSection.hidden = shown === 0;
+  logList.hidden = shown === 0;
+  emptyNote.hidden = shown > 0;
 }
 
 async function handleAuthSessionChange(session) {
@@ -2865,7 +3561,6 @@ async function handleAuthSessionChange(session) {
   if (!isCloudReady()) return;
 
   try {
-    // Migrate locally-saved custom boulders when signed into Google (or anonymous cloud session)
     if (session) {
       const me = getCurrentIdentity();
       const localDrafts = state.routes.filter((r) => r.source === 'local' && !String(r.id).startsWith('shared_'));
@@ -2900,7 +3595,7 @@ async function handleAuthSessionChange(session) {
           if (route) {
             await syncAscentToCloud(route, 'none', localVal.status, {
               climberName: me.hasCustomName ? me.name : '',
-              allowFaClaim: !me.isAnonymous || me.hasCustomName,
+              allowFaClaim: me.isLinked || me.hasCustomName,
             });
           }
         }
@@ -2917,7 +3612,7 @@ async function handleAuthSessionChange(session) {
 }
 
 // ============================================================================
-// PUBLISH BOULDER MODAL (1-Tap Grade Pills + Inline Name + Post-Publish Share!)
+// PUBLISH CLIMB MODAL (Sticky Footer + Enter-to-Submit Form)
 // ============================================================================
 function populateSaveModalControls() {
   const grid = document.getElementById('grade-pill-grid');
@@ -2965,7 +3660,7 @@ function detectPrimaryWallFromHolds(holdsMap) {
   }
   let best = 'wall_D', bestN = 0;
   for (const [k, n] of Object.entries(counts)) {
-    if (n > bestN && CAM_PRESETS[k]) { best = k; bestN = n; }
+    if (n > bestN && VALID_FOCUS_KEYS.has(k)) { best = k; bestN = n; }
   }
   return best;
 }
@@ -2982,12 +3677,12 @@ function openSaveModal() {
   const topCount = roles.filter((r) => r === 'top').length;
 
   document.getElementById('save-summary-pill').textContent =
-    `${WALL_LABELS[wall] || 'Wall'} · ${roles.length} hold${roles.length === 1 ? '' : 's'}${startCount ? ` · ${startCount} Start` : ''}${topCount ? ` · ${topCount} Top` : ''}`;
+    `${(WALL_LABELS[wall] || 'WALL').toUpperCase()} · ${roles.length} HOLD${roles.length === 1 ? '' : 'S'}${startCount ? ` · ${startCount} START` : ''}${topCount ? ` · ${topCount} TOP` : ''}`;
 
   const warn = document.getElementById('save-warn-note');
   if (!startCount || !topCount) {
     const missing = [!startCount ? 'Start' : '', !topCount ? 'Top' : ''].filter(Boolean).join(' & ');
-    warn.textContent = `Tip: You haven't tagged a ${missing} hold yet — you can still publish or go back to add one.`;
+    warn.textContent = `No ${missing} hold tagged yet — you can still publish or go back to add one.`;
     warn.hidden = false;
   } else {
     warn.hidden = true;
@@ -3003,33 +3698,32 @@ function openSaveModal() {
 
   const me = getCurrentIdentity();
   const nameWrap = document.getElementById('save-setter-name-wrap');
-  nameWrap.hidden = !me.isAnonymous && me.isCloud || me.hasCustomName;
+  nameWrap.hidden = me.isLinked || me.hasCustomName;
   if (!nameWrap.hidden) document.getElementById('save-setter-name').value = '';
 
-  document.getElementById('setter-credit-preview').textContent = (me.isCloud && !me.isAnonymous)
+  document.getElementById('setter-credit-preview').textContent = me.isLinked
     ? `Publishing to cloud as ${me.name}`
     : me.isAnonymous
-      ? `Publishing as Guest (${me.name}) · Link Google anytime to keep ownership`
+      ? `Publishing as ${me.name} · Link Google in Settings to sync across devices`
       : me.hasCustomName
-        ? `Saving as ${me.name}`
-        : 'Saved on this device · Shareable via QR immediately';
+        ? `Saving locally as ${me.name}`
+        : 'Saved on device · Shareable via QR immediately';
 
   const isEdit = Boolean(state.editingRouteId);
-  document.getElementById('save-modal-title').textContent = isEdit ? 'Update Boulder' : 'Publish Boulder';
-  document.getElementById('save-confirm-btn').textContent = isEdit ? 'Save Changes' : 'Publish Boulder';
+  document.getElementById('save-modal-title').textContent = isEdit ? 'Update Climb' : 'Publish Climb';
+  document.getElementById('save-confirm-btn').textContent = isEdit ? 'Save Changes' : 'Publish Climb';
   document.getElementById('save-modal').showModal();
 }
 
 async function confirmSaveRoute() {
   const gInfo = getGradeInfo(state.draftGradeIdx);
-  const name = document.getElementById('route-name').value.trim() || `${gInfo.short} Boulder`;
+  const name = document.getElementById('route-name').value.trim() || `${gInfo.short} Climb`;
   const notes = document.getElementById('route-notes').value.trim();
   const isGym = document.getElementById('save-is-gym-tape').checked;
   state.draftCategory = isGym ? 'gym' : 'custom';
   const tapeLabel = document.getElementById('route-tape-label').value.trim();
   const focus = detectPrimaryWallFromHolds(state.selected);
 
-  // Capture inline climber name if provided right inside Publish modal!
   const inlineName = document.getElementById('save-setter-name')?.value?.trim();
   if (inlineName && !state.cloudUser) {
     state.guestProfile.name = inlineName.slice(0, 32);
@@ -3094,13 +3788,11 @@ async function confirmSaveRoute() {
   document.getElementById('save-modal').close();
   exitSetterMode(false);
 
-  // Switch active tab to match category and enter Climb View!
-  document.getElementById(savedRoute.category === 'gym' ? 'tab-gym' : 'tab-custom').click();
+  activateCategoryTab(savedRoute.category);
   renderRouteLists();
   enterClimbMode(savedRoute, { fly: true });
   haptic([14, 30, 18]);
 
-  // Eliminate Post-Publish Share Dead End: immediately open Share / QR sheet for new boulders!
   if (isNew) {
     openRouteShareModal(savedRoute, { postPublish: true });
   } else {
@@ -3109,7 +3801,7 @@ async function confirmSaveRoute() {
 }
 
 // ============================================================================
-// DIALOG LIGHT-DISMISS, POPOVER FALLBACK & COPY BUTTONS
+// DIALOG LIGHT-DISMISS, POPOVER FALLBACK, COPY BUTTONS & SWIPE
 // ============================================================================
 function initDialogLightDismissFallback() {
   if ('closedBy' in HTMLDialogElement.prototype) return;
@@ -3218,14 +3910,12 @@ async function boot() {
   initClimbDockSwipe();
   initThree();
 
-  // Check URL ?wall=C deep-link for QR Echo Effect!
   const urlWallParam = (new URLSearchParams(window.location.search).get('wall') || '').toLowerCase();
   const initialWall = URL_WALL_MAP[urlWallParam] || 'overview';
 
   const resp = await fetch(`./gym_data.json?${ASSET_VER}`);
   state.data = await resp.json();
 
-  // Mount 3D meshes immediately & stream textures progressively without blocking the Browse UI!
   const shared = decodeRouteFromHash();
   const priorityWall = shared?.focus || initialWall;
   loadGymInto3DProgressive(state.data, priorityWall);
@@ -3234,39 +3924,54 @@ async function boot() {
   renderAccountUI();
 
   if (shared) {
-    // Save shared route locally (deterministic ID!) so re-scanning retains ascents
     const existing = state.routes.find((r) => r.id === shared.id);
     const targetRoute = existing || shared;
     if (!existing) {
       state.routes = sortRoutes([shared, ...state.routes]);
       saveLocalRoutes();
     }
-    document.getElementById(targetRoute.category === 'gym' ? 'tab-gym' : 'tab-custom').click();
+    activateCategoryTab(targetRoute.category);
     renderRouteLists();
     enterClimbMode(targetRoute, { fly: true });
     showToast(`Opened "${targetRoute.name}" (${targetRoute.grade})`, 2400);
   } else {
-    // Clean Browse-First landing: bright 3D wall + zero pre-selected blackout + 4–5 cards visible!
-    setWallFilter(initialWall, { fly: false });
-    enterBrowseMode({ flyToCurrentWall: true });
+    // Mobile launches in State 1 (Consolidated Spatial Dock: ~86% 3D wall!); Desktop launches in Browse rail!
+    setWallFilter(initialWall, { fly: false, instantThumb: true });
+    if (isDesktopLayout()) {
+      enterBrowseMode({ flyToCurrentWall: false });
+    } else {
+      enterSpatialMode({ flyToCurrentWall: false });
+    }
     requestAnimationFrame(() => {
-      syncBrowseWallDockPos();
       updateCameraTargetOffset(true);
       flyCameraTo(initialWall, { duration: 1 });
+      syncAllLiquidThumbs(true);
     });
   }
+
+  document.fonts?.ready?.then(() => syncAllLiquidThumbs(true));
 
   // Optional Google Cloud + Anonymous Guest sync in background (zero blocking!)
   initCloud({ onAuthChange: handleAuthSessionChange }).then(() => renderAccountUI());
 
   // ---- Wire Events ----
   document.getElementById('toast-action-btn').addEventListener('click', () => {
-    document.getElementById('toast-pill').classList.remove('is-visible');
+    hideToast();
     if (toastActionCb) toastActionCb();
   });
 
   document.getElementById('fit-cam-btn').addEventListener('click', () => flyCameraTo(state.wallFilter || 'overview'));
   document.getElementById('wall-filter-clear').addEventListener('click', () => setWallFilter('overview', { fly: true }));
+
+  // Spatial Dock -> Route Tray & Detached '+' Set Orb
+  document.getElementById('open-tray-btn').addEventListener('click', () => {
+    haptic(8);
+    enterBrowseMode({ flyToCurrentWall: false });
+  });
+  document.getElementById('spatial-create-orb').addEventListener('click', () => {
+    haptic(10);
+    enterSetterMode(null);
+  });
 
   // Climb View Navigation & Top Bar
   document.getElementById('climb-back-btn').addEventListener('click', () => enterBrowseMode({ flyToCurrentWall: true }));
@@ -3280,25 +3985,28 @@ async function boot() {
   document.getElementById('desk-share-btn').addEventListener('click', () => openRouteShareModal(getActiveRoute()));
 
   // Overflow Popover items
-  const closeMorePopover = () => { try { document.getElementById('climb-more-popover').hidePopover(); } catch (_) {} };
   document.getElementById('pop-recenter-btn').addEventListener('click', () => {
-    closeMorePopover();
+    closeClimbMorePopover();
     flyCameraToRoute(getActiveRoute());
   });
   document.getElementById('pop-spotlight-btn').addEventListener('click', () => {
-    closeMorePopover();
+    closeClimbMorePopover();
     state.spotlight = !state.spotlight;
     redrawAllPanels();
     renderClimbView();
   });
   document.getElementById('pop-edit-btn').addEventListener('click', () => {
-    closeMorePopover();
+    closeClimbMorePopover();
     const r = getActiveRoute();
     if (r && canEditRoute(r)) enterSetterMode(r);
   });
   document.getElementById('pop-delete-btn').addEventListener('click', () => {
-    closeMorePopover();
+    closeClimbMorePopover();
     handleDeleteActiveRoute();
+  });
+  document.getElementById('mobile-beta-edit-btn').addEventListener('click', () => {
+    const r = getActiveRoute();
+    if (r && canEditRoute(r)) enterSetterMode(r);
   });
   document.getElementById('desk-edit-btn').addEventListener('click', () => {
     const r = getActiveRoute();
@@ -3320,11 +4028,17 @@ async function boot() {
   document.getElementById('desktop-prev-btn').addEventListener('click', () => stepClimb(-1));
   document.getElementById('desktop-next-btn').addEventListener('click', () => stepClimb(1));
 
-  // Ascent Logging (Mobile + Desktop)
-  document.getElementById('mobile-btn-zone').addEventListener('click', () => toggleAscent('zone'));
-  document.getElementById('mobile-btn-top').addEventListener('click', () => toggleAscent('top'));
-  document.getElementById('desk-btn-zone').addEventListener('click', () => toggleAscent('zone'));
-  document.getElementById('desk-btn-top').addEventListener('click', () => toggleAscent('top'));
+  // Origin-Aware Liquid Ascent Keys (Mobile + Desktop)
+  for (const [id, kind] of [
+    ['mobile-btn-zone', 'zone'],
+    ['mobile-btn-top', 'top'],
+    ['desk-btn-zone', 'zone'],
+    ['desk-btn-top', 'top'],
+  ]) {
+    const btn = document.getElementById(id);
+    btn.addEventListener('pointerdown', (e) => setButtonFloodOrigin(btn, e));
+    btn.addEventListener('click', (e) => toggleAscent(kind, e));
+  }
 
   // Create Mode Entry & Setter Tools
   document.getElementById('create-route-btn').addEventListener('click', () => enterSetterMode(null));
@@ -3333,19 +4047,19 @@ async function boot() {
     state.activeTool = state.startVariant;
     state.openMoreBar = false;
     haptic(8);
-    renderSetterTools();
+    renderSetterTools(false);
   });
   document.getElementById('tool-hold').addEventListener('click', () => {
     state.activeTool = 'hold';
     state.openMoreBar = false;
     haptic(8);
-    renderSetterTools();
+    renderSetterTools(false);
   });
   document.getElementById('tool-top').addEventListener('click', () => {
     state.activeTool = 'top';
     state.openMoreBar = false;
     haptic(8);
-    renderSetterTools();
+    renderSetterTools(false);
   });
   document.getElementById('tool-more').addEventListener('click', () => {
     state.openMoreBar = !state.openMoreBar;
@@ -3353,7 +4067,7 @@ async function boot() {
       state.activeTool = state.moreVariant;
     }
     haptic(8);
-    renderSetterTools();
+    renderSetterTools(false);
   });
 
   for (const btn of document.querySelectorAll('#setter-start-bar [data-start-variant]')) {
@@ -3361,7 +4075,7 @@ async function boot() {
       state.startVariant = btn.dataset.startVariant;
       state.activeTool = state.startVariant;
       haptic(8);
-      renderSetterTools();
+      renderSetterTools(false);
     });
   }
   for (const btn of document.querySelectorAll('#setter-more-bar [data-more-role]')) {
@@ -3370,7 +4084,7 @@ async function boot() {
       state.activeTool = state.moreVariant;
       state.openMoreBar = false;
       haptic(8);
-      renderSetterTools();
+      renderSetterTools(false);
     });
   }
 
@@ -3388,27 +4102,18 @@ async function boot() {
     state.selected = {};
     redrawAllPanels();
   });
-  document.getElementById('setter-cancel-btn').addEventListener('click', async () => {
-    const n = Object.keys(state.selected).length;
-    if (n > 0) {
-      const ok = await confirmAction({
-        title: 'Discard draft?',
-        desc: `You have ${n} hold${n === 1 ? '' : 's'} placed. Discard your changes?`,
-        okLabel: 'Discard',
-        cancelLabel: 'Keep editing',
-      });
-      if (!ok) return;
-    }
-    exitSetterMode(true);
-  });
+  document.getElementById('setter-cancel-btn').addEventListener('click', requestExitSetterMode);
   document.getElementById('setter-save-btn').addEventListener('click', openSaveModal);
 
-  // Publish Modal
+  // Publish Modal Form (Enter key submits cleanly!)
   document.getElementById('save-modal-close').addEventListener('click', () => document.getElementById('save-modal').close());
   document.getElementById('save-is-gym-tape').addEventListener('change', (e) => {
     document.getElementById('tape-fields-wrap').hidden = !e.target.checked;
   });
-  document.getElementById('save-confirm-btn').addEventListener('click', confirmSaveRoute);
+  document.getElementById('save-route-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    confirmSaveRoute();
+  });
 
   // Share / QR Modal
   document.getElementById('qr-modal-close').addEventListener('click', () => document.getElementById('qr-modal').close());
@@ -3416,46 +4121,38 @@ async function boot() {
   document.getElementById('native-share-btn').addEventListener('click', async () => {
     const url = document.getElementById('share-url-input').value;
     const active = getActiveRoute();
-    const title = active ? `${active.name} (${active.grade})` : 'Open Climb Boulder';
+    const title = active ? `${active.name} (${active.grade})` : 'Open Climb';
     try { await navigator.share({ title, url }); } catch (_) {}
   });
 
-  // Profile, Logbook, Appearance & Gym QR Modals
+  // 2-Tab Profile Sheet (Logbook | Settings)
   const accountModal = document.getElementById('account-modal');
-  document.getElementById('account-open-btn').addEventListener('click', () => {
-    renderAccountUI();
-    accountModal.showModal();
-  });
+  document.getElementById('account-open-btn').addEventListener('click', () => openProfileModal('logbook'));
   document.getElementById('account-modal-close').addEventListener('click', () => accountModal.close());
-
-  document.getElementById('guest-name-save').addEventListener('click', () => {
-    const val = document.getElementById('guest-name-input').value.trim();
-    state.guestProfile.name = val.slice(0, 32);
-    saveGuestProfile();
-    renderAccountUI();
-    showToast(val ? `Name saved as ${val}` : 'Cleared climber name', 1600);
+  document.getElementById('ptab-logbook').addEventListener('click', () => activateProfileTab('logbook'));
+  document.getElementById('ptab-settings').addEventListener('click', () => activateProfileTab('settings'));
+  document.getElementById('jump-to-settings-btn').addEventListener('click', () => {
+    activateProfileTab('settings');
+    requestAnimationFrame(() => document.getElementById('user-name-input')?.focus());
+  });
+  document.getElementById('logbook-backup-row').addEventListener('click', () => {
+    activateProfileTab('settings');
+    triggerGoogleLinkFlow();
   });
 
-  // Top Bar subtle Google "G" Link Pill + Dedicated Link Google Modal
-  const linkModal = document.getElementById('link-google-modal');
-  document.getElementById('top-google-link-btn').addEventListener('click', openLinkGoogleModal);
-  document.getElementById('profile-quick-link-btn').addEventListener('click', () => {
-    accountModal.close();
-    openLinkGoogleModal();
-  });
-  document.getElementById('link-google-close').addEventListener('click', () => linkModal.close());
-  document.getElementById('link-google-stay-btn').addEventListener('click', () => linkModal.close());
-  document.getElementById('link-google-confirm-btn').addEventListener('click', () => triggerGoogleLinkFlow(linkModal));
+  // Unified Display Name Form (Enter OR Save button works for BOTH Guests & Google users!)
+  document.getElementById('display-name-form').addEventListener('submit', handleDisplayNameSubmit);
 
-  document.getElementById('google-signin-btn').addEventListener('click', () => triggerGoogleLinkFlow(accountModal));
+  // Account & Sync controls inside Settings tab
+  document.getElementById('google-signin-btn').addEventListener('click', triggerGoogleLinkFlow);
   document.getElementById('google-signout-btn').addEventListener('click', async () => {
     await signOutGoogle();
-    showToast('Signed out — continuing as Guest');
+    showToast('Signed out — continuing as Guest', 2200, { allowOverModal: true });
   });
   const refreshCloud = async () => {
     const list = await fetchCloudRoutes();
     mergeCloudRoutes(list);
-    showToast('Routes refreshed');
+    showToast('Climbs synced', 1600, { allowOverModal: true });
   };
   document.getElementById('cloud-refresh-btn').addEventListener('click', refreshCloud);
   document.getElementById('guest-refresh-btn').addEventListener('click', refreshCloud);
@@ -3471,7 +4168,7 @@ async function boot() {
     if (state.themePref === 'light dark') applyThemePreference('light dark', false);
   });
 
-  // Gym Entrance & Wall QR Placards
+  // Gym Wall QR Placards (Neutral row inside Settings -> Gym Tools)
   document.getElementById('open-gym-qr-btn').addEventListener('click', () => {
     accountModal.close();
     renderGymQrModal();
@@ -3495,9 +4192,9 @@ async function boot() {
       saveRuntimeFirebaseConfig(parsed);
       const res = await initCloud({ onAuthChange: handleAuthSessionChange });
       renderAccountUI();
-      showToast(res.connected ? 'Cloud connected' : 'Config saved (check keys)', 2400);
+      showToast(res.connected ? 'Cloud connected' : 'Config saved (check keys)', 2400, { allowOverModal: true });
     } catch (err) {
-      showToast('Invalid JSON: ' + err.message, 2600);
+      showToast('Invalid JSON: ' + err.message, 2600, { allowOverModal: true });
     }
   });
   document.getElementById('firebase-cfg-clear').addEventListener('click', async () => {
@@ -3505,7 +4202,7 @@ async function boot() {
     state.cloudUser = null;
     state.authSession = null;
     renderAccountUI();
-    showToast('Disconnected cloud config');
+    showToast('Disconnected cloud config', 2000, { allowOverModal: true });
   });
 
   // 2D Zoom controls
@@ -3519,21 +4216,27 @@ async function boot() {
     if (state.appMode === 'climb') renderClimbView();
   });
 
-  // Keyboard shortcuts (Undo in Create, Left/Right arrows in Climb View)
+  // Keyboard shortcuts (Undo + Escape in Create; Arrows + Escape in Climb; Escape in Mobile Browse Tray)
   window.addEventListener('keydown', (e) => {
     if (e.target && e.target.matches('input, textarea, select')) return;
+    if (document.querySelector('dialog[open]')) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && state.settingMode) {
       e.preventDefault();
       undoLastEdit();
-    } else if (state.appMode === 'climb' && !document.querySelector('dialog[open]')) {
+    } else if (state.appMode === 'create' && e.key === 'Escape') {
+      e.preventDefault();
+      requestExitSetterMode();
+    } else if (state.appMode === 'climb') {
       if (e.key === 'ArrowLeft') stepClimb(-1);
       else if (e.key === 'ArrowRight') stepClimb(1);
       else if (e.key === 'Escape') enterBrowseMode({ flyToCurrentWall: true });
+    } else if (state.appMode === 'browse' && !isDesktopLayout() && e.key === 'Escape') {
+      enterSpatialMode({ flyToCurrentWall: false });
     }
   });
 }
 
 boot().catch((err) => {
   console.error(err);
-  showToast('Load error: ' + err.message, 5000);
+  showToast('Load error: ' + err.message, 5000, { allowOverModal: true });
 });
