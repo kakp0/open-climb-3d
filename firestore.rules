@@ -249,14 +249,39 @@ service cloud.firestore {
              newList[oldList.size()].uid == request.auth.uid;
     }
 
-    // Allow firstAscents to stay identical OR append caller's own FA on a genuine new Top
+    // Ensure First Ascent removal deletes ONLY the caller's own single entry
+    // from oldList (size 1..3), shifting subsequent entries left verbatim
+    function isValidFirstAscentRemoval(oldList, newList) {
+      return (oldList.size() == 1 &&
+              oldList[0].uid == request.auth.uid &&
+              newList == []) ||
+             (oldList.size() == 2 && (
+               (oldList[0].uid == request.auth.uid && newList == [oldList[1]]) ||
+               (oldList[1].uid == request.auth.uid && newList == [oldList[0]])
+             )) ||
+             (oldList.size() == 3 && (
+               (oldList[0].uid == request.auth.uid && newList == [oldList[1], oldList[2]]) ||
+               (oldList[1].uid == request.auth.uid && newList == [oldList[0], oldList[2]]) ||
+               (oldList[2].uid == request.auth.uid && newList == [oldList[0], oldList[1]])
+             ));
+    }
+
+    // Allow firstAscents to:
+    //   1) stay identical (no change),
+    //   2) append caller's own FA on a genuine new Top, OR
+    //   3) remove caller's own single FA on a genuine Un-Top
     function isValidFirstAscentTransition(oldList, newList, routeId) {
-      let isNewTop = callerAscentStatusBefore(routeId) != 'top' &&
-                     callerAscentStatusAfter(routeId) == 'top';
+      let oldStatus = callerAscentStatusBefore(routeId);
+      let newStatus = callerAscentStatusAfter(routeId);
+      let isNewTop = oldStatus != 'top' && newStatus == 'top';
+      let isUnTop = oldStatus == 'top' && newStatus != 'top';
       return newList == oldList ||
              (isNewTop &&
               request.resource.data.topCount == resource.data.topCount + 1 &&
-              isValidFirstAscentAppend(oldList, newList));
+              isValidFirstAscentAppend(oldList, newList)) ||
+             (isUnTop &&
+              request.resource.data.topCount == applyCounterDelta(resource.data.topCount, -1) &&
+              isValidFirstAscentRemoval(oldList, newList));
     }
 
     // ===============================================================

@@ -1,14 +1,11 @@
 /**
- * Optional Google Cloud / Firebase Spark Free-Tier Sync Layer.
+ * Optional Google Cloud / Firebase Spark Free-Tier Sync Layer (v7).
  *
  * Design principles:
  *  - 100% OPTIONAL: Guests use the entire app offline via localStorage with zero login walls.
- *  - ZERO BILLING RISK: Uses Firebase Auth (Google Sign-In, 50K free MAU) + Cloud Firestore
- *    Standard Edition on Spark (50K reads/day, 20K writes/day, 1 GiB free — no credit card).
- *  - QUOTA FRUGAL: Single batch route read on boot (not noisy persistent listeners for casual
- *    QR scanners), atomic transactions for Top/Zone & First Ascent (top-3 podium) credit.
- *  - GRACEFUL FALLBACK: Dynamically loads Firebase v11 Modular SDK from Google's gstatic CDN
- *    only when a valid Firebase config is present (in firebase-config.js or localStorage override).
+ *  - ZERO BILLING RISK: Firebase Auth (Google Sign-In) + Cloud Firestore Standard on Spark free tier.
+ *  - QUOTA FRUGAL: Single batch route read on boot, atomic transactions for Top/Zone & FA podium.
+ *  - INTEGRITY: Un-topping cleanly removes caller's own UID from firstAscents (matching firestore.rules).
  */
 
 import { FIREBASE_CONFIG } from './firebase-config.js';
@@ -53,8 +50,15 @@ export function saveRuntimeFirebaseConfig(cfgObj) {
   return clean;
 }
 
-export function clearRuntimeFirebaseConfig() {
+export async function clearRuntimeFirebaseConfig() {
+  try {
+    if (fbAuth && sdk && currentUser) {
+      await sdk.signOut(fbAuth);
+    }
+  } catch (_) {}
   localStorage.removeItem(RUNTIME_CFG_KEY);
+  currentUser = null;
+  cloudReady = false;
 }
 
 export function isCloudConfigured() {
@@ -96,7 +100,6 @@ export async function initCloud({ onAuthChange } = {}) {
     fbDb = s.getFirestore(fbApp);
     cloudReady = true;
 
-    // Handle redirect return cleanly on strict mobile browsers
     try {
       await s.getRedirectResult(fbAuth);
     } catch (_) {}
@@ -110,7 +113,6 @@ export async function initCloud({ onAuthChange } = {}) {
           }
         : null;
       if (currentUser) {
-        // Keep minimal public-safe user doc in sync (never write email)
         try {
           await s.setDoc(
             s.doc(fbDb, 'users', currentUser.uid),
@@ -128,7 +130,7 @@ export async function initCloud({ onAuthChange } = {}) {
 
     return { configured: true, connected: true, projectId: cfg.projectId };
   } catch (err) {
-    console.warn('Firebase init skipped/failed (continuing in local guest mode):', err);
+    console.warn('Firebase init skipped/failed (continuing locally):', err);
     cloudReady = false;
     onAuthChange?.(null);
     return { configured: true, connected: false, error: err.message };
@@ -137,7 +139,7 @@ export async function initCloud({ onAuthChange } = {}) {
 
 export async function signInWithGoogle() {
   if (!cloudReady || !fbAuth || !sdk) {
-    throw new Error('Google Cloud sync is not configured yet.');
+    throw new Error('Cloud sync is not configured.');
   }
   const provider = new sdk.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
@@ -158,7 +160,7 @@ export async function signOutGoogle() {
   await sdk.signOut(fbAuth);
 }
 
-/** Fetch public routes once (frugal on Spark 50K/day read quota). */
+/** Fetch public routes once (frugal on daily read quota). */
 export async function fetchCloudRoutes() {
   if (!cloudReady || !fbDb || !sdk) return [];
   const q = sdk.query(
@@ -250,8 +252,8 @@ export async function deleteCloudRoute(routeId) {
 }
 
 /**
- * Record personal Zone / Top status + atomically claim First Ascent podium (top 3)
- * and update community counts on cloud routes inside ONE single Firestore transaction!
+ * Record personal Zone / Top status + atomically claim or revoke First Ascent podium (top 3)
+ * and update community counts on cloud routes inside ONE single Firestore transaction.
  */
 export async function syncAscentToCloud(route, prevStatus, nextStatus, attempts = 1) {
   if (!cloudReady || !fbDb || !sdk || !currentUser) return null;
@@ -259,7 +261,7 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, attempts 
   const ascRef = sdk.doc(fbDb, 'users', currentUser.uid, 'ascents', route.id);
   const ascPayload = {
     routeId: route.id,
-    status: nextStatus, // 'none' | 'zone' | 'top'
+    status: nextStatus,
     attempts: Math.max(0, Math.min(999, Number(attempts || 1))),
     gradeIndex: Math.max(0, Math.min(15, Number(route.gradeIndex || 0))),
     grade: String(route.grade || '6級').slice(0, 20),
@@ -269,13 +271,11 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, attempts 
     updatedAt: now,
   };
 
-  // Built-in / local routes only update the user's private ascent logbook
   if (route.source !== 'cloud') {
     await sdk.setDoc(ascRef, ascPayload, { merge: true });
     return null;
   }
 
-  // Cloud routes execute ascent log + counter + First Ascent claim in ONE atomic transaction
   const routeRef = sdk.doc(fbDb, 'routes', route.id);
   try {
     return await sdk.runTransaction(fbDb, async (tx) => {
@@ -288,7 +288,7 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, attempts 
 
       let topCount = Number(d.topCount || 0);
       let zoneCount = Number(d.zoneCount || 0);
-      const fas = Array.isArray(d.firstAscents) ? [...d.firstAscents] : [];
+      let fas = Array.isArray(d.firstAscents) ? [...d.firstAscents] : [];
 
       const wasTop = actualPrev === 'top';
       const nowTop = nextStatus === 'top';
@@ -310,6 +310,8 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, attempts 
           at: Date.now(),
         });
         claimedRank = fas.length;
+      } else if (wasTop && !nowTop) {
+        fas = fas.filter((e) => e.uid !== currentUser.uid);
       }
 
       tx.update(routeRef, {
