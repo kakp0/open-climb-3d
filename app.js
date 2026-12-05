@@ -5,7 +5,8 @@ import {
   initCloud,
   isCloudConfigured,
   isCloudReady,
-  signInWithGoogle,
+  getAuthSession,
+  linkOrSignInWithGoogle,
   signOutGoogle,
   fetchCloudRoutes,
   fetchUserAscents,
@@ -14,7 +15,7 @@ import {
   syncAscentToCloud,
   saveRuntimeFirebaseConfig,
   clearRuntimeFirebaseConfig,
-} from './cloud.js';
+} from './cloud.js?v=9';
 
 // Conditional Popover polyfill only when native support is missing
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
@@ -156,7 +157,8 @@ const state = {
   ascents: {},          // { routeId: { status, zonedAt, toppedAt } }
 
   guestProfile: { uid: '', name: '' },
-  cloudUser: null,
+  cloudUser: null,   // Linked permanent Google user (null for Guests & Anonymous Firebase users)
+  authSession: null, // Active Firebase session (Google OR Anonymous)
   focusedKey: 'overview',
   userOrbited: false,
 
@@ -254,19 +256,22 @@ function getCurrentIdentity() {
   if (state.cloudUser) {
     return {
       uid: state.cloudUser.uid,
-      name: state.cloudUser.displayName,
+      name: state.cloudUser.displayName || 'Climber',
       photo: state.cloudUser.photoURL || '',
       isCloud: true,
+      isAnonymous: false,
       hasCustomName: true,
     };
   }
   const rawName = (state.guestProfile.name || '').trim();
   const hasCustomName = Boolean(rawName && rawName.toLowerCase() !== 'guest');
+  const anonUid = state.authSession?.isAnonymous ? state.authSession.uid : null;
   return {
-    uid: state.guestProfile.uid || 'guest_local',
+    uid: anonUid || state.guestProfile.uid || 'guest_local',
     name: hasCustomName ? rawName : 'Climber',
     photo: '',
-    isCloud: false,
+    isCloud: Boolean(anonUid),
+    isAnonymous: Boolean(anonUid),
     hasCustomName,
   };
 }
@@ -2366,8 +2371,11 @@ async function toggleAscent(kind) {
     showToast('Cleared ascent mark', 1200);
   }
 
-  if (state.cloudUser && isCloudReady()) {
-    const res = await syncAscentToCloud(route, prev, next);
+  if (state.authSession && isCloudReady()) {
+    const res = await syncAscentToCloud(route, prev, next, {
+      climberName: me.hasCustomName ? me.name : '',
+      allowFaClaim: !me.isAnonymous || me.hasCustomName,
+    });
     if (res) {
       route.topCount = res.topCount;
       route.zoneCount = res.zoneCount;
@@ -2640,7 +2648,7 @@ async function handleDeleteActiveRoute() {
 
   const idx = state.routes.findIndex((x) => x.id === r.id);
   if (idx !== -1) state.routes.splice(idx, 1);
-  if (r.source === 'cloud' && state.cloudUser) {
+  if (r.source === 'cloud' && state.authSession) {
     try { await deleteCloudRoute(r.id); } catch (_) {}
   }
   saveLocalRoutes();
@@ -2692,12 +2700,61 @@ function initCategoryTabs() {
 // ============================================================================
 // PROFILE, INTERACTIVE LOGBOOK & CLEAN OPTIONAL GOOGLE SYNC
 // ============================================================================
+function openLinkGoogleModal() {
+  let tops = 0, zones = 0;
+  for (const v of Object.values(state.ascents)) {
+    if (v.status === 'top') { tops++; zones++; }
+    else if (v.status === 'zone') zones++;
+  }
+  const me = getCurrentIdentity();
+  const customOwned = state.routes.filter((r) =>
+    (r.source === 'local' && !String(r.id).startsWith('shared_')) ||
+    (r.source === 'cloud' && r.setterUid && r.setterUid === me.uid)
+  ).length;
+
+  const parts = [];
+  if (tops) parts.push(`${tops} Top${tops === 1 ? '' : 's'}`);
+  if (zones) parts.push(`${zones} Zone${zones === 1 ? '' : 's'}`);
+  if (customOwned) parts.push(`${customOwned} Custom Climb${customOwned === 1 ? '' : 's'}`);
+  document.getElementById('link-progress-summary').textContent = parts.length
+    ? `Carries over: ${parts.join(' · ')}`
+    : 'Syncs all future sends, climbs & First Ascents';
+
+  document.getElementById('link-google-modal').showModal();
+}
+
+async function triggerGoogleLinkFlow(closeModalEl = null) {
+  try {
+    const res = await linkOrSignInWithGoogle();
+    if (closeModalEl && closeModalEl.open) closeModalEl.close();
+    if (res?.user) {
+      await handleAuthSessionChange(res.user);
+      const msg = res.mode === 'linked'
+        ? `Linked Google (${res.user.displayName}) — guest progress kept!`
+        : res.mode === 'merged'
+          ? `Signed in as ${res.user.displayName} — guest sends merged!`
+          : `Signed in as ${res.user.displayName}`;
+      showToast(msg, 2800);
+    }
+  } catch (err) {
+    if (err.code === 'auth/popup-closed-by-user') return;
+    if (err.code === 'auth/unauthorized-domain') {
+      showToast('Add this domain in Firebase Auth → Authorized domains', 3800);
+      return;
+    }
+    showToast(err.message || 'Could not link Google account', 2800);
+  }
+}
+
 function renderAccountUI() {
-  const user = state.cloudUser;
+  const user = state.cloudUser; // Linked permanent Google user
+  const isAnonCloud = Boolean(state.authSession?.isAnonymous);
   const configured = isCloudConfigured() && isCloudReady();
 
   const topAvatar = document.getElementById('top-avatar');
   const topLabel = document.getElementById('top-account-label');
+  const topGoogleBtn = document.getElementById('top-google-link-btn');
+  const quickLinkBtn = document.getElementById('profile-quick-link-btn');
   const badge = document.getElementById('cloud-status-badge');
   const guestRefresh = document.getElementById('guest-refresh-btn');
   const guestBlock = document.getElementById('guest-name-block');
@@ -2708,17 +2765,19 @@ function renderAccountUI() {
   document.getElementById('firebase-connect-fold').hidden = !isAdminMode();
 
   if (user) {
-    topLabel.textContent = user.displayName.split(' ')[0];
+    topLabel.textContent = (user.displayName || 'Climber').split(' ')[0];
     topAvatar.innerHTML = user.photoURL
       ? `<img src="${escapeHtml(user.photoURL)}" alt="" referrerpolicy="no-referrer">`
-      : escapeHtml(user.displayName.charAt(0).toUpperCase());
-    badge.textContent = 'Synced with Google';
+      : escapeHtml((user.displayName || 'C').charAt(0).toUpperCase());
+    if (topGoogleBtn) topGoogleBtn.hidden = true;
+    if (quickLinkBtn) quickLinkBtn.hidden = true;
+    badge.textContent = 'Google Linked';
     badge.classList.add('is-live');
     guestRefresh.hidden = true;
     guestBlock.hidden = true;
     signedInBlock.hidden = false;
     signInBlock.hidden = true;
-    document.getElementById('modal-user-name').textContent = user.displayName;
+    document.getElementById('modal-user-name').textContent = user.displayName || 'Climber';
     document.getElementById('modal-avatar').innerHTML = topAvatar.innerHTML;
   } else {
     const me = getCurrentIdentity();
@@ -2726,12 +2785,19 @@ function renderAccountUI() {
     topAvatar.textContent = me.name.charAt(0).toUpperCase();
     document.getElementById('guest-name-input').value = me.hasCustomName ? me.name : '';
 
-    badge.textContent = configured ? 'Guest · Cloud Available' : 'Saved on this device';
-    badge.classList.toggle('is-live', configured);
+    // Show subtle Google "G" icon pill in Top Bar & Profile header for Guests when cloud is ready!
+    if (topGoogleBtn) topGoogleBtn.hidden = !configured;
+    if (quickLinkBtn) quickLinkBtn.hidden = !configured;
+
+    badge.textContent = isAnonCloud
+      ? 'Guest · Synced'
+      : configured
+        ? 'Guest · Cloud Ready'
+        : 'Saved on device';
+    badge.classList.toggle('is-live', configured || isAnonCloud);
     guestRefresh.hidden = !configured;
     guestBlock.hidden = false;
     signedInBlock.hidden = true;
-    // CRITICAL FIX: Hide Google Sign-In completely when Firebase is not configured!
     signInBlock.hidden = !configured;
   }
   renderAccountModalStats();
@@ -2792,24 +2858,26 @@ function renderAccountModalStats() {
   logSection.hidden = shown === 0;
 }
 
-async function handleGoogleAuthChange(user) {
-  state.cloudUser = user;
+async function handleAuthSessionChange(session) {
+  state.authSession = session || null;
+  state.cloudUser = session && !session.isAnonymous ? session : null;
   renderAccountUI();
   if (!isCloudReady()) return;
 
   try {
-    if (user) {
-      // Migrate Guest-created custom routes seamlessly to Firestore! (Fixes stranded guest routes bug!)
+    // Migrate locally-saved custom boulders when signed into Google (or anonymous cloud session)
+    if (session) {
+      const me = getCurrentIdentity();
       const localDrafts = state.routes.filter((r) => r.source === 'local' && !String(r.id).startsWith('shared_'));
       for (const lr of localDrafts) {
         try {
           const oldId = lr.id;
-          const newCloudId = await saveCloudRoute(lr);
+          const newCloudId = await saveCloudRoute(lr, me.name);
           if (newCloudId) {
             lr.id = newCloudId;
             lr.source = 'cloud';
-            lr.setterUid = user.uid;
-            lr.setterName = user.displayName;
+            lr.setterUid = session.uid;
+            if (!session.isAnonymous && session.displayName) lr.setterName = session.displayName;
             if (state.ascents[oldId]) {
               state.ascents[newCloudId] = state.ascents[oldId];
               delete state.ascents[oldId];
@@ -2823,12 +2891,18 @@ async function handleGoogleAuthChange(user) {
     const cloudRoutes = await fetchCloudRoutes();
     mergeCloudRoutes(cloudRoutes);
 
-    if (user) {
-      const cloudAscents = await fetchUserAscents(user.uid);
+    if (session) {
+      const me = getCurrentIdentity();
+      const cloudAscents = await fetchUserAscents(session.uid);
       for (const [rid, localVal] of Object.entries(state.ascents)) {
         if (!cloudAscents[rid] && localVal.status !== 'none') {
           const route = state.routes.find((r) => r.id === rid);
-          if (route) await syncAscentToCloud(route, 'none', localVal.status);
+          if (route) {
+            await syncAscentToCloud(route, 'none', localVal.status, {
+              climberName: me.hasCustomName ? me.name : '',
+              allowFaClaim: !me.isAnonymous || me.hasCustomName,
+            });
+          }
         }
       }
       state.ascents = { ...state.ascents, ...cloudAscents };
@@ -2836,7 +2910,6 @@ async function handleGoogleAuthChange(user) {
       renderRouteLists();
       if (state.appMode === 'climb') renderClimbView();
       renderAccountModalStats();
-      showToast(`Signed in as ${user.displayName}`, 2200);
     }
   } catch (err) {
     console.warn('Cloud sync warning:', err);
@@ -2930,14 +3003,16 @@ function openSaveModal() {
 
   const me = getCurrentIdentity();
   const nameWrap = document.getElementById('save-setter-name-wrap');
-  nameWrap.hidden = me.isCloud || me.hasCustomName;
+  nameWrap.hidden = !me.isAnonymous && me.isCloud || me.hasCustomName;
   if (!nameWrap.hidden) document.getElementById('save-setter-name').value = '';
 
-  document.getElementById('setter-credit-preview').textContent = me.isCloud
+  document.getElementById('setter-credit-preview').textContent = (me.isCloud && !me.isAnonymous)
     ? `Publishing to cloud as ${me.name}`
-    : me.hasCustomName
-      ? `Saving as ${me.name}`
-      : 'Saved on this device · Shareable via QR immediately';
+    : me.isAnonymous
+      ? `Publishing as Guest (${me.name}) · Link Google anytime to keep ownership`
+      : me.hasCustomName
+        ? `Saving as ${me.name}`
+        : 'Saved on this device · Shareable via QR immediately';
 
   const isEdit = Boolean(state.editingRouteId);
   document.getElementById('save-modal-title').textContent = isEdit ? 'Update Boulder' : 'Publish Boulder';
@@ -3001,13 +3076,13 @@ async function confirmSaveRoute() {
     state.routes.push(savedRoute);
   }
 
-  if (me.isCloud && isCloudReady()) {
+  if (state.authSession && isCloudReady()) {
     try {
-      const cloudId = await saveCloudRoute(savedRoute);
+      const cloudId = await saveCloudRoute(savedRoute, me.name);
       if (cloudId) {
         savedRoute.id = cloudId;
         savedRoute.source = 'cloud';
-        savedRoute.setterUid = me.uid;
+        savedRoute.setterUid = state.authSession.uid;
       }
     } catch (err) {
       console.warn('Cloud publish failed, saved locally:', err);
@@ -3181,8 +3256,8 @@ async function boot() {
     });
   }
 
-  // Optional Google Cloud sync in background (zero blocking!)
-  initCloud({ onAuthChange: handleGoogleAuthChange }).then(() => renderAccountUI());
+  // Optional Google Cloud + Anonymous Guest sync in background (zero blocking!)
+  initCloud({ onAuthChange: handleAuthSessionChange }).then(() => renderAccountUI());
 
   // ---- Wire Events ----
   document.getElementById('toast-action-btn').addEventListener('click', () => {
@@ -3361,17 +3436,21 @@ async function boot() {
     showToast(val ? `Name saved as ${val}` : 'Cleared climber name', 1600);
   });
 
-  document.getElementById('google-signin-btn').addEventListener('click', async () => {
-    try {
-      await signInWithGoogle();
-      accountModal.close();
-    } catch (err) {
-      showToast(err.message || 'Sign-in canceled', 2400);
-    }
+  // Top Bar subtle Google "G" Link Pill + Dedicated Link Google Modal
+  const linkModal = document.getElementById('link-google-modal');
+  document.getElementById('top-google-link-btn').addEventListener('click', openLinkGoogleModal);
+  document.getElementById('profile-quick-link-btn').addEventListener('click', () => {
+    accountModal.close();
+    openLinkGoogleModal();
   });
+  document.getElementById('link-google-close').addEventListener('click', () => linkModal.close());
+  document.getElementById('link-google-stay-btn').addEventListener('click', () => linkModal.close());
+  document.getElementById('link-google-confirm-btn').addEventListener('click', () => triggerGoogleLinkFlow(linkModal));
+
+  document.getElementById('google-signin-btn').addEventListener('click', () => triggerGoogleLinkFlow(accountModal));
   document.getElementById('google-signout-btn').addEventListener('click', async () => {
     await signOutGoogle();
-    showToast('Signed out — using local device cache');
+    showToast('Signed out — continuing as Guest');
   });
   const refreshCloud = async () => {
     const list = await fetchCloudRoutes();
@@ -3414,7 +3493,7 @@ async function boot() {
     try {
       const parsed = JSON.parse(document.getElementById('firebase-cfg-input').value.trim());
       saveRuntimeFirebaseConfig(parsed);
-      const res = await initCloud({ onAuthChange: handleGoogleAuthChange });
+      const res = await initCloud({ onAuthChange: handleAuthSessionChange });
       renderAccountUI();
       showToast(res.connected ? 'Cloud connected' : 'Config saved (check keys)', 2400);
     } catch (err) {
@@ -3424,6 +3503,7 @@ async function boot() {
   document.getElementById('firebase-cfg-clear').addEventListener('click', async () => {
     await clearRuntimeFirebaseConfig();
     state.cloudUser = null;
+    state.authSession = null;
     renderAccountUI();
     showToast('Disconnected cloud config');
   });

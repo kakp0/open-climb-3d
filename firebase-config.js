@@ -1,21 +1,12 @@
 /**
  * Optional Google Cloud / Firebase Spark (100% Free Tier) Configuration.
- *
- * Leave these blank to run in 100% local/guest cache mode with zero cloud setup.
- * To enable optional Google Sign-In + shared Firestore routes & First Ascents
- * (all within the $0/month Spark free tier — no credit card required):
- *   1. Create a free project at https://console.firebase.google.com
- *   2. Enable Authentication -> Google Sign-In
- *   3. Create Cloud Firestore (Standard edition, Spark plan) & deploy firestore.rules
- *   4. Paste your Web App config values below!
- *
- * See FIREBASE_SETUP.md for the complete 3-minute free-tier guide.
+ * Connected to Firebase Project: open-climb-gym-3d (Spark Free Plan — $0/month).
  */
 export const FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: "",
+  apiKey: "AIzaSyCVA5knFtcGJWzQ2w1dxkAR3x7s8UiDLaU",
+  authDomain: "open-climb-gym-3d.firebaseapp.com",
+  projectId: "open-climb-gym-3d",
+  storageBucket: "open-climb-gym-3d.firebasestorage.app",
+  messagingSenderId: "240619266174",
+  appId: "1:240619266174:web:fcbfdbe8908c643650782f",
 };

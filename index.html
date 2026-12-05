@@ -16,7 +16,7 @@
   <title>Open Climb — Interactive Bouldering Wall</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=8">
+  <link rel="stylesheet" href="./styles.css?v=9">
   <script type="importmap">
     {
       "imports": {
@@ -67,6 +67,15 @@
                 <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
               </svg>
               <span>Fit</span>
+            </button>
+
+            <button type="button" id="top-google-link-btn" class="surface-pill icon-only-pill google-link-pill" hidden aria-label="Link Google account" title="Link Google account">
+              <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.5v2.9h3.9c2.3-2.1 3.5-5.2 3.5-8.6z"/>
+                <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-2.9c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3C3.2 21.4 7.3 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.2-1.7.4-2.4v-3H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3z"/>
+                <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.6 1.2 6.6l4 3c1-2.9 3.7-4.8 6.8-4.8z"/>
+              </svg>
             </button>
 
             <button type="button" id="account-open-btn" class="surface-pill profile-pill" aria-label="Climber profile and appearance">
@@ -537,7 +546,18 @@
     <div class="modal-body">
       <div class="profile-status-row">
         <span class="status-badge" id="cloud-status-badge">Saved on this device</span>
-        <button type="button" id="guest-refresh-btn" class="text-link-btn" hidden>Refresh climbs</button>
+        <div class="profile-status-actions">
+          <button type="button" id="profile-quick-link-btn" class="mini-google-pill" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.5v2.9h3.9c2.3-2.1 3.5-5.2 3.5-8.6z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-2.9c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3C3.2 21.4 7.3 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.2-1.7.4-2.4v-3H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3z"/>
+              <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.6 1.2 6.6l4 3c1-2.9 3.7-4.8 6.8-4.8z"/>
+            </svg>
+            <span>Link Google</span>
+          </button>
+          <button type="button" id="guest-refresh-btn" class="text-link-btn" hidden>Refresh</button>
+        </div>
       </div>
 
       <!-- Logbook Stats -->
@@ -594,9 +614,9 @@
             <path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.2-1.7.4-2.4v-3H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3z"/>
             <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.6 1.2 6.6l4 3c1-2.9 3.7-4.8 6.8-4.8z"/>
           </svg>
-          <span>Continue with Google</span>
+          <span>Link Google Account</span>
         </button>
-        <p class="credit-note">Optional: sync sends, custom climbs &amp; First Ascents across devices.</p>
+        <p class="credit-note">Keep all your guest sends &amp; climbs — upgrade anytime to sync across devices and claim verified First Ascents.</p>
       </div>
 
       <!-- Appearance 3-State Switcher (Light "Chalk & Birch" / Dark "Warm Obsidian" / System) -->
@@ -670,7 +690,45 @@
     </div>
   </dialog>
 
+  <!-- ======================================================================
+       MODAL 6: LINK GOOGLE ACCOUNT (Dedicated Guest -> Google Upgrade Sheet)
+       ====================================================================== -->
+  <dialog id="link-google-modal" class="modal-dialog is-compact" closedby="any" aria-labelledby="link-google-title">
+    <div class="modal-head">
+      <div class="link-modal-title-wrap">
+        <span class="link-g-badge" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24">
+            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.5v2.9h3.9c2.3-2.1 3.5-5.2 3.5-8.6z"/>
+            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-2.9c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3C3.2 21.4 7.3 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.2-1.7.4-2.4v-3H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3z"/>
+            <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.6 1.2 6.6l4 3c1-2.9 3.7-4.8 6.8-4.8z"/>
+          </svg>
+        </span>
+        <h1 id="link-google-title">Link Google Account</h1>
+      </div>
+      <button type="button" class="icon-close-btn" id="link-google-close" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-sub">Keep everything you've climbed as a guest. Linking your Google account upgrades your session in place so your sends, custom boulders, and First Ascents stay synced on any phone.</p>
+      <div class="save-summary-pill" id="link-progress-summary">Ready to link your guest session</div>
+      <div class="modal-footer-stack">
+        <button type="button" id="link-google-confirm-btn" class="google-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.5v2.9h3.9c2.3-2.1 3.5-5.2 3.5-8.6z"/>
+            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-2.9c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3C3.2 21.4 7.3 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.2-1.7.4-2.4v-3H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3z"/>
+            <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.6 1.2 6.6l4 3c1-2.9 3.7-4.8 6.8-4.8z"/>
+          </svg>
+          <span>Link with Google</span>
+        </button>
+        <button type="button" id="link-google-stay-btn" class="btn-tonal btn-full">Stay as Guest</button>
+      </div>
+    </div>
+  </dialog>
+
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=8"></script>
+  <script type="module" src="./app.js?v=9"></script>
 </body>
 </html>
