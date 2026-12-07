@@ -2,6 +2,29 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
 import { generateQrSvg } from './qr.js';
 import {
+  LANG_KEY,
+  hasStoredLang,
+  detectInitialLang,
+  getLang,
+  setLang,
+  t,
+  translateStaticDom,
+  getWallLabel,
+  getWallBarAllLabel,
+  formatHoldCount,
+  formatTopCount,
+  formatSendCount,
+  formatZoneCount,
+  formatClimbCount,
+  formatPodiumLabelLocalized,
+  formatMedalFilterLabel,
+  formatRelativeTimeLocalized,
+  getBadgeColorName,
+  getBadgeIconName,
+  getTapeColorName,
+  getLocalizedSeedMeta,
+} from './i18n.js?v=17';
+import {
   toEpochMs,
   initCloud,
   isCloudConfigured,
@@ -28,7 +51,7 @@ import {
   upsertPublicSendDoc,
   saveRuntimeFirebaseConfig,
   clearRuntimeFirebaseConfig,
-} from './cloud.js?v=16';
+} from './cloud.js?v=17';
 
 // Conditional Popover polyfill only when native support is missing
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
@@ -478,16 +501,7 @@ function formatGradeText(g) {
 }
 
 function formatRelativeTime(ms) {
-  const t = toEpochMs(ms);
-  if (!t) return '';
-  const diff = Date.now() - t;
-  if (diff < 60_000) return 'Just now';
-  if (diff < 3600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86400_000) return `${Math.floor(diff / 3600_000)}h ago`;
-  const days = Math.floor(diff / 86400_000);
-  if (days === 1) return 'Yesterday';
-  if (days < 14) return `${days}d ago`;
-  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return formatRelativeTimeLocalized(ms, toEpochMs);
 }
 
 function deterministicBadgeColor(seedStr) {
@@ -597,6 +611,7 @@ function syncAllLiquidThumbs(instant = true) {
     ['climber-tab-bar', 'climber-tab-thumb', document.getElementById(state.climberTab === 'sends' ? 'ctab-sends' : 'ctab-sets')],
     ['theme-seg-control', 'theme-seg-thumb', document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`)],
     ['grade-scale-control', 'grade-scale-thumb', document.querySelector(`#grade-scale-control button[data-grade-scale="${state.prefs.gradeScale}"]`)],
+    ['lang-seg-control', 'lang-seg-thumb', document.querySelector(`#lang-seg-control button[data-lang-choice="${getLang()}"]`)],
   ];
   for (const [trackId, thumbId, btn] of pairs) {
     moveLiquidThumb(document.getElementById(trackId), document.getElementById(thumbId), btn, { instant });
@@ -644,9 +659,94 @@ function applyThemePreference(pref, persist = true) {
   syncThreeTheme();
 }
 
+function applyLocalizedSeedFields(route) {
+  if (!route || route.source !== 'seed') return route;
+  const meta = getLocalizedSeedMeta(route.id);
+  if (!meta) return route;
+  route.name = meta.name;
+  route.notes = meta.notes;
+  if (meta.tapeLabel) route.tapeLabel = meta.tapeLabel;
+  return route;
+}
+
+function syncLangSegmentedControl(instant = false) {
+  const lang = getLang();
+  let activeBtn = null;
+  for (const b of document.querySelectorAll('#lang-seg-control button')) {
+    const isAct = b.dataset.langChoice === lang;
+    b.setAttribute('aria-pressed', String(isAct));
+    if (isAct) activeBtn = b;
+  }
+  moveLiquidThumb(
+    document.getElementById('lang-seg-control'),
+    document.getElementById('lang-seg-thumb'),
+    activeBtn,
+    { instant }
+  );
+}
+
+function applyLanguage(lang, { persist = true, announceSwitch = false } = {}) {
+  setLang(lang, { persist });
+  translateStaticDom();
+
+  // Translate dynamic <option data-wall-opt> items in Starting Wall selector
+  for (const opt of document.querySelectorAll('#pref-start-wall option[data-wall-opt]')) {
+    opt.textContent = getWallLabel(opt.dataset.wallOpt);
+  }
+
+  // Update built-in seed routes in-place so language switch is 100% live!
+  for (const r of state.routes) {
+    if (r.source === 'seed') applyLocalizedSeedFields(r);
+  }
+
+  syncLangSegmentedControl(!persist);
+  buildWallCapsules();
+  initBadgeCustomizer();
+  populateSaveModalControls();
+
+  // Refresh active wall filter banner text if open
+  if (state.wallFilter && state.wallFilter !== 'overview') {
+    const wfEl = document.getElementById('wall-filter-text');
+    if (wfEl) wfEl.textContent = t('browse.filteredTo', { wall: getWallLabel(state.wallFilter) });
+  }
+
+  // Re-render all visible UI surfaces cleanly
+  if (state.routes.length > 0) {
+    renderRouteLists();
+    renderAccountUI();
+  }
+  if (state.appMode === 'climb') renderClimbView();
+  if (state.appMode === 'create') {
+    const stTitle = document.getElementById('setter-top-title');
+    if (stTitle) stTitle.textContent = state.editingRouteId ? t('hud.editClimb') : t('hud.newClimb');
+    renderSetterTools(true);
+    updateSetterCounts();
+  }
+  if (state.viewMode === 'flat' && state.data) renderFlatStrip();
+  if (document.getElementById('gym-qr-modal')?.open) renderGymQrModal();
+  if (document.getElementById('ascents-modal')?.open && state.ascentsModalRouteId) {
+    const ar = state.routes.find((x) => x.id === state.ascentsModalRouteId);
+    if (ar) openAscentsModal(ar, { force: false });
+  }
+
+  // Force off-screen wall pills to pick up new language
+  const edgeLayer = document.getElementById('edge-indicators-layer');
+  if (edgeLayer) edgeLayer.dataset.edgeKey = '';
+  updateSpatialPins();
+
+  requestAnimationFrame(() => {
+    syncAllLiquidThumbs(true);
+    syncSettingsSegmentedThumbs(true);
+  });
+
+  if (announceSwitch) {
+    showToast(t('toast.langSwitched'), 1800, { allowOverModal: true });
+  }
+}
+
 function getCurrentIdentity() {
   if (state.cloudUser) {
-    const cleanName = (state.cloudUser.displayName || '').trim() || 'Climber';
+    const cleanName = (state.cloudUser.displayName || '').trim() || t('profile.climberFallback');
     const usePhoto = typeof state.cloudUser.useGooglePhoto === 'boolean'
       ? state.cloudUser.useGooglePhoto
       : state.guestProfile.useGooglePhoto !== false;
@@ -671,7 +771,7 @@ function getCurrentIdentity() {
   const anonUid = state.authSession?.isAnonymous ? state.authSession.uid : null;
   return {
     uid: anonUid || state.guestProfile.uid || 'guest_local',
-    name: hasCustomName ? rawName : 'Climber',
+    name: hasCustomName ? rawName : t('profile.climberFallback'),
     googleName: '',
     photo: '',
     rawGooglePhoto: '',
@@ -790,7 +890,7 @@ function clearSetterDraftFromSession() {
 // ============================================================================
 // ACCESSIBLE DESTRUCTIVE CONFIRMATION MODAL (<dialog> with smooth close!)
 // ============================================================================
-function confirmAction({ title, desc, okLabel = 'Confirm', cancelLabel = 'Keep' }) {
+function confirmAction({ title, desc, okLabel = t('confirm.defaultOk'), cancelLabel = t('confirm.defaultCancel') }) {
   return new Promise((resolve) => {
     const dlg = document.getElementById('confirm-modal');
     const form = document.getElementById('confirm-form');
@@ -1310,7 +1410,7 @@ function updateSpatialPins() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'edge-pill is-left';
-    b.textContent = `← ${WALL_LABELS[offLeftWall] || 'Wall'}`;
+    b.textContent = `← ${getWallLabel(offLeftWall)}`;
     b.addEventListener('click', () => flyCameraTo(offLeftWall));
     edgeLayer.appendChild(b);
   }
@@ -1318,7 +1418,7 @@ function updateSpatialPins() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'edge-pill is-right';
-    b.textContent = `${WALL_LABELS[offRightWall] || 'Wall'} →`;
+    b.textContent = `${getWallLabel(offRightWall)} →`;
     b.addEventListener('click', () => flyCameraTo(offRightWall));
     edgeLayer.appendChild(b);
   }
@@ -2047,7 +2147,7 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
         console.warn('Panel texture load warning:', pid, err);
       } finally {
         loaded++;
-        if (statusEl) statusEl.textContent = `Loading walls ${loaded}/${entries.length}`;
+        if (statusEl) statusEl.textContent = t('stream.progress', { loaded, total: entries.length });
         if (loaded >= entries.length) setVisible(pill, false);
       }
     })
@@ -2192,15 +2292,15 @@ function renderFlatStrip() {
   document.getElementById('flat-zoom-reset').textContent = `${Math.round(state.flatZoom * 100)}%`;
 
   const columns = [
-    { id: 'col_wall_A',       label: 'Wall A',    panels: [['wall_A', wallH]] },
-    { id: 'col_wall_B',       label: 'Wall B',    panels: [['wall_B', wallH]] },
-    { id: 'col_wall_C_left',  label: 'B–C Cheek', panels: [['wall_C_left', wallH]] },
-    { id: 'col_wall_C',       label: 'Wall C',    panels: [['wall_C', wallH]] },
-    { id: 'col_wall_D_left',  label: 'D Left',    panels: [['wall_D_left', wallH]] },
-    { id: 'col_wall_D',       label: 'Wall D',    panels: [['wall_D_upper', Math.round(wallH * 0.37)], ['wall_D_lower', Math.round(wallH * 0.61)]] },
-    { id: 'col_wall_D_right', label: 'D Right',   panels: [['wall_D_right', wallH]] },
-    { id: 'col_wall_E',       label: 'Wall E',    panels: [['wall_E', wallH]] },
-    { id: 'col_wall_F',       label: 'Wall F',    panels: [['wall_F', wallH]] },
+    { id: 'col_wall_A',       label: getWallLabel('wall_A'),       panels: [['wall_A', wallH]] },
+    { id: 'col_wall_B',       label: getWallLabel('wall_B'),       panels: [['wall_B', wallH]] },
+    { id: 'col_wall_C_left',  label: getWallLabel('wall_C_left'),  panels: [['wall_C_left', wallH]] },
+    { id: 'col_wall_C',       label: getWallLabel('wall_C'),       panels: [['wall_C', wallH]] },
+    { id: 'col_wall_D_left',  label: getWallLabel('wall_D_left'),  panels: [['wall_D_left', wallH]] },
+    { id: 'col_wall_D',       label: getWallLabel('wall_D'),       panels: [['wall_D_upper', Math.round(wallH * 0.37)], ['wall_D_lower', Math.round(wallH * 0.61)]] },
+    { id: 'col_wall_D_right', label: getWallLabel('wall_D_right'), panels: [['wall_D_right', wallH]] },
+    { id: 'col_wall_E',       label: getWallLabel('wall_E'),       panels: [['wall_E', wallH]] },
+    { id: 'col_wall_F',       label: getWallLabel('wall_F'),       panels: [['wall_F', wallH]] },
   ];
 
   for (const col of columns) {
@@ -2797,8 +2897,8 @@ function updateSpatialDockMorphLabel() {
 
   const matchingAll = state.routes.filter((r) => routeMatchesWall(r, state.wallFilter)).length;
   titleEl.textContent = state.wallFilter === 'overview'
-    ? 'All Climbs'
-    : `${WALL_LABELS[state.wallFilter] || 'Wall'} Climbs`;
+    ? t('spatial.allClimbs')
+    : t('spatial.wallClimbs', { wall: getWallLabel(state.wallFilter) });
   countEl.textContent = String(matchingAll);
 }
 
@@ -2830,7 +2930,7 @@ function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
   const isFiltered = state.wallFilter !== 'overview';
   setOpenAttr(banner, isFiltered);
   if (isFiltered) {
-    document.getElementById('wall-filter-text').textContent = `Filtered to ${WALL_LABELS[state.wallFilter] || state.wallFilter}`;
+    document.getElementById('wall-filter-text').textContent = t('browse.filteredTo', { wall: getWallLabel(state.wallFilter) });
   }
 
   renderRouteLists();
@@ -2910,7 +3010,7 @@ function attachThumbScrub(trackEl, btnMap, onSelect) {
 
 function buildWallCapsules() {
   const mainWalls = [
-    ['overview', 'All'], ['wall_A', 'A'], ['wall_B', 'B'],
+    ['overview', getWallBarAllLabel()], ['wall_A', 'A'], ['wall_B', 'B'],
     ['wall_C', 'C'], ['wall_D', 'D'], ['wall_E', 'E'], ['wall_F', 'F'],
   ];
 
@@ -3010,7 +3110,7 @@ function undoLastEdit() {
 function updateSetterCounts() {
   const n = Object.keys(state.selected).length;
   const countEl = document.getElementById('setter-hold-count');
-  if (countEl) countEl.textContent = `${n} hold${n === 1 ? '' : 's'}`;
+  if (countEl) countEl.textContent = formatHoldCount(n);
   const undoBtn = document.getElementById('undo-btn');
   if (undoBtn) undoBtn.disabled = state.undoStack.length === 0;
   const clearBtn = document.getElementById('clear-holds-btn');
@@ -3045,20 +3145,25 @@ function renderSetterTools(instantThumb = false) {
   moreBtn.setAttribute('aria-pressed', String(isMore || state.openMoreBar));
   moreBtn.setAttribute('aria-expanded', String(state.openMoreBar));
 
-  const startShort = { start: 'Start', start_l: 'Start L', start_r: 'Start R', start_2: 'Match' };
-  document.getElementById('tool-start-label').textContent = startShort[state.startVariant] || 'Start';
+  const startShort = {
+    start: t('setter.toolStart'),
+    start_l: t('setter.toolStartL'),
+    start_r: t('setter.toolStartR'),
+    start_2: t('setter.toolMatch'),
+  };
+  document.getElementById('tool-start-label').textContent = startShort[state.startVariant] || t('setter.toolStart');
   setOpenAttr(document.getElementById('setter-start-bar'), isStart && !state.openMoreBar);
   for (const btn of document.querySelectorAll('#setter-start-bar [data-start-variant]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.startVariant === state.activeTool));
   }
 
   const moreMeta = {
-    zone:  { label: 'Zone',  color: 'var(--pin-zone)' },
-    foot:  { label: 'Foot',  color: 'var(--pin-foot)' },
-    hand:  { label: 'Hand',  color: 'var(--pin-hand)' },
-    erase: { label: 'Erase', color: 'var(--text-tertiary)' },
+    zone:  { label: t('setter.toolZone'),  color: 'var(--pin-zone)' },
+    foot:  { label: t('setter.toolFoot'),  color: 'var(--pin-foot)' },
+    hand:  { label: t('setter.toolHand'),  color: 'var(--pin-hand)' },
+    erase: { label: t('setter.toolErase'), color: 'var(--text-tertiary)' },
   };
-  const mInfo = isMore ? moreMeta[state.activeTool] : { label: 'More', color: 'var(--pin-zone)' };
+  const mInfo = isMore ? moreMeta[state.activeTool] : { label: t('setter.toolMore'), color: 'var(--pin-zone)' };
   document.getElementById('tool-more-label').textContent = mInfo.label;
   document.getElementById('tool-more-dot').style.background = mInfo.color;
   setOpenAttr(document.getElementById('setter-more-bar'), state.openMoreBar);
@@ -3090,7 +3195,7 @@ function enterSetterMode(routeToEdit = null) {
   state.undoStack = [];
   state.visibleMask = null;
 
-  document.getElementById('setter-top-title').textContent = routeToEdit ? 'Edit Climb' : 'New Climb';
+  document.getElementById('setter-top-title').textContent = routeToEdit ? t('hud.editClimb') : t('hud.newClimb');
 
   if (routeToEdit) {
     state.selected = { ...(routeToEdit.holds || {}) };
@@ -3110,7 +3215,7 @@ function enterSetterMode(routeToEdit = null) {
       state.draftGradeIdx = Number.isFinite(restored.gradeIdx) ? restored.gradeIdx : 3;
       state.draftCategory = restored.category === 'gym' ? 'gym' : 'custom';
       state.draftTapeColor = restored.tapeColor || '#16A34A';
-      showToast('Restored unsaved draft holds', 2000);
+      showToast(t('toast.restoredDraft'), 2000);
     } else {
       state.selected = {};
       state.draftCategory = 'custom';
@@ -3153,12 +3258,12 @@ async function requestExitSetterMode() {
     : n > 0;
   if (isDirty) {
     const ok = await confirmAction({
-      title: 'Discard draft?',
+      title: t('confirm.discardTitle'),
       desc: state.editingRouteId
-        ? 'Discard your unsaved hold changes on this climb?'
-        : `You have ${n} hold${n === 1 ? '' : 's'} placed. Discard your changes?`,
-      okLabel: 'Discard',
-      cancelLabel: 'Keep editing',
+        ? t('confirm.discardEditDesc')
+        : t('confirm.discardNewDesc', { n, s: n === 1 ? '' : 's' }),
+      okLabel: t('confirm.discardOk'),
+      cancelLabel: t('confirm.discardCancel'),
     });
     if (!ok) return;
   }
@@ -3254,7 +3359,7 @@ function decodeRouteFromHash() {
     return {
       id: detId,
       cloudId: p.cid ? String(p.cid) : null,
-      name: String(p.n || 'Shared Climb'),
+      name: String(p.n || t('save.defaultClimbName', { grade: gInfo.short })),
       gradeIndex: gInfo.idx,
       grade: gInfo.short,
       category: p.c === 'g' ? 'gym' : 'custom',
@@ -3262,7 +3367,7 @@ function decodeRouteFromHash() {
       tapeLabel: String(p.tl || ''),
       notes: String(p.d || ''),
       focus: VALID_FOCUS_KEYS.has(p.f) ? p.f : 'wall_D',
-      setterName: String(p.s || 'Friend'),
+      setterName: String(p.s || t('profile.friendFallback')),
       setterUid: null,
       holds,
       topCount: 0,
@@ -3281,17 +3386,18 @@ function openRouteShareModal(route, { postPublish = false } = {}) {
   const gInfo = getGradeInfo(route.gradeIndex);
   const url = encodeRouteToUrl(route);
 
-  document.getElementById('qr-modal-title').textContent = postPublish ? 'Climb Published' : 'Share Climb';
+  document.getElementById('qr-modal-title').textContent = postPublish ? t('qr.titlePublished') : t('qr.titleShare');
   const swatch = document.getElementById('qr-climb-grade');
   if (swatch) {
     swatch.className = `grade-swatch ${gInfo.cls}`;
     swatch.innerHTML = formatGradeHtml(gInfo);
   }
   document.getElementById('qr-climb-name').textContent = route.name;
-  document.getElementById('qr-climb-sub').textContent = `${WALL_LABELS[route.focus] || 'Gym'} · ${route.setterName || 'Climber'}`;
+  const shareSetterTxt = isOfficialSetterRoute(route) ? t('climb.gymCircuit') : (route.setterName || t('profile.climberFallback'));
+  document.getElementById('qr-climb-sub').textContent = `${getWallLabel(route.focus)} · ${shareSetterTxt}`;
   document.getElementById('qr-caption').textContent = postPublish
-    ? 'Live on the wall — scan or share this link with your climbing partner.'
-    : 'Scan to open this climb directly on any phone.';
+    ? t('qr.captionPublished')
+    : t('qr.captionShare');
   document.getElementById('share-url-input').value = url;
   document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, { size: 204 });
 
@@ -3309,22 +3415,24 @@ function buildGymPlacardSvg(url, wallTitle) {
   const vb = innerMatch ? innerMatch[1] : '0 0 380 380';
   const qrInner = innerMatch ? innerMatch[2] : '';
 
+  const placardFont = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", Helvetica, Arial, sans-serif';
+  const placardTitle = getLang() === 'ja' ? wallTitle : wallTitle.toUpperCase();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 760" width="600" height="760">
   <rect width="600" height="760" rx="36" fill="#FFFFFF"/>
   <rect x="14" y="14" width="572" height="732" rx="28" fill="none" stroke="#E5E0D8" stroke-width="3"/>
-  <text x="300" y="78" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="3" fill="#CC522B">OPEN CLIMB 3D</text>
-  <text x="300" y="138" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="48" font-weight="800" fill="#1C1917">${escapeHtml(wallTitle.toUpperCase())}</text>
+  <text x="300" y="78" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="700" letter-spacing="3" fill="#CC522B">OPEN CLIMB 3D</text>
+  <text x="300" y="138" text-anchor="middle" font-family='${placardFont}' font-size="46" font-weight="800" fill="#1C1917">${escapeHtml(placardTitle)}</text>
   <rect x="92" y="176" width="416" height="416" rx="22" fill="#FFFFFF" stroke="#ECE8E1" stroke-width="2"/>
   <svg x="110" y="194" width="380" height="380" viewBox="${vb}">${qrInner}</svg>
-  <text x="300" y="654" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="24" font-weight="600" fill="#1C1917">Scan to browse climbs &amp; log sends</text>
-  <text x="300" y="694" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="18" font-weight="500" fill="#6C665E">Interactive 3D gym topo · No app install required</text>
+  <text x="300" y="654" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="600" fill="#1C1917">${escapeHtml(t('gymQr.placardLine1'))}</text>
+  <text x="300" y="694" text-anchor="middle" font-family='${placardFont}' font-size="17" font-weight="500" fill="#6C665E">${escapeHtml(t('gymQr.placardLine2'))}</text>
 </svg>`;
 }
 
 function renderGymQrModal() {
   const picks = [
-    ['all', 'All Walls'], ['a', 'Wall A'], ['b', 'Wall B'],
-    ['c', 'Wall C'], ['d', 'Wall D'], ['e', 'Wall E'], ['f', 'Wall F'],
+    ['all', getWallLabel('overview')], ['a', getWallLabel('wall_A')], ['b', getWallLabel('wall_B')],
+    ['c', getWallLabel('wall_C')], ['d', getWallLabel('wall_D')], ['e', getWallLabel('wall_E')], ['f', getWallLabel('wall_F')],
   ];
   const host = document.getElementById('gym-qr-wall-picks');
   host.innerHTML = '';
@@ -3340,7 +3448,7 @@ function renderGymQrModal() {
     });
     host.appendChild(b);
   }
-  const activeLabel = picks.find(([id]) => id === state.gymQrWall)?.[1] || 'All Walls';
+  const activeLabel = picks.find(([id]) => id === state.gymQrWall)?.[1] || getWallLabel('overview');
   const u = new URL(window.location.href);
   u.hash = '';
   u.search = state.gymQrWall === 'all' ? '' : `?wall=${state.gymQrWall.toUpperCase()}`;
@@ -3487,7 +3595,7 @@ function buildSeedRoutes() {
 }
 
 function loadInitialRoutes() {
-  const seeds = buildSeedRoutes();
+  const seeds = buildSeedRoutes().map((r) => applyLocalizedSeedFields(r));
   let savedLocal = [];
   try {
     const raw = JSON.parse(localStorage.getItem(ROUTES_KEY) || 'null');
@@ -3575,18 +3683,16 @@ function getUserPodiumRank(route, uid) {
 }
 
 function formatPodiumLabel(rank, { short = false } = {}) {
-  if (rank === 1) return short ? '★ FA' : 'First Ascent';
-  if (rank === 2) return short ? '2nd' : '2nd Ascent';
-  if (rank === 3) return short ? '3rd' : '3rd Ascent';
-  return '';
+  return formatPodiumLabelLocalized(rank, { short });
 }
 
 function getEffectiveProfileFor(uid, fallback = {}) {
   const me = getCurrentIdentity();
+  const fallbackClimber = t('profile.climberFallback');
   if (uid && uid === me.uid) {
     return {
       uid: me.uid,
-      name: me.hasCustomName || me.isLinked ? me.name : (fallback.name || 'Climber'),
+      name: me.hasCustomName || me.isLinked ? me.name : (fallback.name || fallbackClimber),
       photo: me.photo,
       avatarColor: me.avatarColor,
       avatarIcon: me.avatarIcon,
@@ -3597,7 +3703,7 @@ function getEffectiveProfileFor(uid, fallback = {}) {
   if (cached) {
     return {
       uid,
-      name: cached.displayName || fallback.name || 'Climber',
+      name: cached.displayName || fallback.name || fallbackClimber,
       photo: cached.photoURL || '',
       avatarColor: cached.avatarColor || fallback.avatarColor || '',
       avatarIcon: cached.avatarIcon || fallback.avatarIcon || 'initials',
@@ -3606,7 +3712,7 @@ function getEffectiveProfileFor(uid, fallback = {}) {
   }
   return {
     uid: uid || '',
-    name: fallback.name || 'Climber',
+    name: fallback.name || fallbackClimber,
     photo: fallback.photo || '',
     avatarColor: fallback.avatarColor || '',
     avatarIcon: fallback.avatarIcon || 'initials',
@@ -3680,7 +3786,7 @@ async function toggleAscent(kind, evt = null) {
 
   if (kind === 'zone') {
     if (prev === 'top') {
-      showToast('Already topped — tap Topped to clear', 1800);
+      showToast(t('toast.alreadyTopped'), 1800);
       return;
     }
     next = prev === 'zone' ? 'none' : 'zone';
@@ -3696,20 +3802,20 @@ async function toggleAscent(kind, evt = null) {
     const toppedAtMs = toEpochMs(state.ascents[route.id]?.toppedAt);
     const isHistoricalCloudTop = route.source === 'cloud' && toppedAtMs > 0 && (Date.now() - toppedAtMs) > 5 * 60_000;
     if (myPodiumRank > 0) {
-      const rankLabel = myPodiumRank === 1 ? 'First Ascent (★ FA)' : myPodiumRank === 2 ? '2nd Ascent' : '3rd Ascent';
+      const rankLabel = formatPodiumLabel(myPodiumRank, { short: false });
       const ok = await confirmAction({
-        title: `Remove your ${rankLabel}?`,
-        desc: `Clearing your Top forfeits your ${rankLabel} podium spot on "${route.name}". Re-topping later records a new timestamp.`,
-        okLabel: 'Remove Top',
-        cancelLabel: 'Keep Top',
+        title: t('confirm.removePodiumTitle', { rank: rankLabel }),
+        desc: t('confirm.removePodiumDesc', { rank: rankLabel, name: route.name }),
+        okLabel: t('confirm.removeTopOk'),
+        cancelLabel: t('confirm.keepTop'),
       });
       if (!ok) return;
     } else if (isHistoricalCloudTop) {
       const ok = await confirmAction({
-        title: 'Remove this Top?',
-        desc: `Clearing your Top on "${route.name}" removes your completion timestamp. Re-topping later resets your leaderboard position.`,
-        okLabel: 'Remove Top',
-        cancelLabel: 'Keep Top',
+        title: t('confirm.removeTopTitle'),
+        desc: t('confirm.removeTopDesc', { name: route.name }),
+        okLabel: t('confirm.removeTopOk'),
+        cancelLabel: t('confirm.keepTop'),
       });
       if (!ok) return;
     }
@@ -3789,18 +3895,24 @@ async function toggleAscent(kind, evt = null) {
   if (next === 'top') {
     if (route.source === 'cloud' && !me.isLinked && !me.hasCustomName) {
       const podiumOpen = (route.firstAscents?.length || 0) < 3;
-      showToast(`Topped ${route.name}`, 3600, {
-        actionLabel: podiumOpen ? 'Claim' : 'Add Name',
+      showToast(t('toast.topped', { name: route.name, badge: '' }), 3600, {
+        actionLabel: podiumOpen ? t('toast.actionClaim') : t('toast.actionAddName'),
         onAction: () => openAscentsModal(route, { focusClaim: true }),
       });
     } else {
-      const badge = claimedRank === 1 ? ' · ★ First Ascent' : claimedRank === 2 ? ' · 2nd Ascent' : claimedRank === 3 ? ' · 3rd Ascent' : '';
-      showToast(`Topped ${route.name}${badge}`, 2400);
+      const badge = claimedRank === 1
+        ? t('toast.toppedBadgeFa')
+        : claimedRank === 2
+          ? t('toast.toppedBadge2nd')
+          : claimedRank === 3
+            ? t('toast.toppedBadge3rd')
+            : '';
+      showToast(t('toast.topped', { name: route.name, badge }), 2400);
     }
   } else if (next === 'zone') {
-    showToast(`Zoned ${route.name}`, 1500);
+    showToast(t('toast.zoned', { name: route.name }), 1500);
   } else {
-    showToast('Cleared ascent mark', 1200);
+    showToast(t('toast.clearedAscent'), 1200);
   }
 
   if (state.authSession && isCloudReady()) {
@@ -3845,7 +3957,7 @@ async function toggleFlash() {
   renderClimbView();
   renderRouteLists();
   renderAccountModalStats();
-  showToast(nextFlash ? 'Tagged as Flash (1st try)' : 'Removed Flash tag', 1500);
+  showToast(nextFlash ? t('toast.flashOn') : t('toast.flashOff'), 1500);
 
   if (state.authSession && isCloudReady()) {
     const me = getCurrentIdentity();
@@ -3874,7 +3986,7 @@ function renderFilterChipsForTab(category, containerId) {
   const activeFilter = state.gradeFilters[category] || 'all';
   const unsentOn = Boolean(state.unsentOnly[category]);
   const filters = [
-    { id: 'all', label: 'Any' },
+    { id: 'all', label: t('browse.filterAny') },
     { id: 'beg', label: '8–6級' },
     { id: 'mid', label: '5–3級' },
     { id: 'adv', label: '2–1級' },
@@ -3901,7 +4013,7 @@ function renderFilterChipsForTab(category, containerId) {
   const uBtn = document.createElement('button');
   uBtn.type = 'button';
   uBtn.className = 'filter-chip';
-  uBtn.textContent = 'Unsent';
+  uBtn.textContent = t('browse.filterUnsent');
   uBtn.setAttribute('aria-pressed', String(unsentOn));
   uBtn.addEventListener('click', () => {
     state.unsentOnly[category] = !state.unsentOnly[category];
@@ -3925,15 +4037,16 @@ function renderSingleRouteList(category, listElId, filterElId) {
     li.className = 'empty-list-box';
     const hasWall = state.wallFilter !== 'overview';
     const hasGrade = (state.gradeFilters[category] || 'all') !== 'all' || state.unsentOnly[category];
+    const catLabel = category === 'gym' ? t('browse.catGym') : t('browse.catCustom');
     const msg = hasWall
-      ? `No ${category === 'gym' ? 'gym tape' : 'custom'} climbs match on ${WALL_LABELS[state.wallFilter]}.`
-      : `No ${category === 'gym' ? 'gym tape' : 'custom'} climbs match this filter.`;
+      ? t('browse.emptyWall', { cat: catLabel, wall: getWallLabel(state.wallFilter) })
+      : t('browse.emptyFilter', { cat: catLabel });
     li.innerHTML = `<span>${escapeHtml(msg)}</span>`;
     if (hasWall || hasGrade) {
       const reset = document.createElement('button');
       reset.type = 'button';
       reset.className = 'btn-tonal';
-      reset.textContent = hasWall ? 'Show all walls' : 'Reset filters';
+      reset.textContent = hasWall ? t('browse.showAllWalls') : t('browse.resetFilters');
       reset.addEventListener('click', () => {
         state.gradeFilters[category] = 'all';
         state.unsentOnly[category] = false;
@@ -3951,14 +4064,14 @@ function renderSingleRouteList(category, listElId, filterElId) {
     const g = getGradeInfo(r.gradeIndex);
     const st = getAscentStatus(r.id);
     const flashed = isRouteFlashed(r.id);
-    const wallTxt = WALL_LABELS[r.focus] || 'Gym';
+    const wallTxt = getWallLabel(r.focus);
     const holdN = Object.keys(r.holds || {}).length;
     const isFaOpen = r.source === 'cloud' && Number(r.topCount || 0) === 0;
     const sendsHtml = r.topCount > 0
-      ? escapeHtml(`${r.topCount} top${r.topCount === 1 ? '' : 's'}`)
+      ? escapeHtml(formatTopCount(r.topCount, { lower: true }))
       : isFaOpen
-        ? `<span class="fa-open-cue">★ FA open</span>`
-        : escapeHtml(`${holdN} holds`);
+        ? `<span class="fa-open-cue">${escapeHtml(t('browse.faOpen'))}</span>`
+        : escapeHtml(formatHoldCount(holdN));
 
     const li = document.createElement('li');
     const btn = document.createElement('button');
@@ -3974,14 +4087,14 @@ function renderSingleRouteList(category, listElId, filterElId) {
     if (st === 'top') {
       if (myPodium >= 1 && myPodium <= 3) {
         const mLabel = formatPodiumLabel(myPodium, { short: true });
-        statusHtml = `<span class="row-status-tag is-medal-${myPodium}">${mLabel}${flashed ? ' · ⚡' : ''}</span>`;
+        statusHtml = `<span class="row-status-tag is-medal-${myPodium}">${escapeHtml(mLabel)}${flashed ? ' · ⚡' : ''}</span>`;
       } else if (flashed) {
-        statusHtml = `<span class="row-status-tag is-flash">⚡ Flash</span>`;
+        statusHtml = `<span class="row-status-tag is-flash">${escapeHtml(t('ascent.flashPill'))}</span>`;
       } else {
-        statusHtml = `<span class="row-status-tag is-top">Topped</span>`;
+        statusHtml = `<span class="row-status-tag is-top">${escapeHtml(t('ascent.topped'))}</span>`;
       }
     } else if (st === 'zone') {
-      statusHtml = `<span class="row-status-tag is-zone">Zoned</span>`;
+      statusHtml = `<span class="row-status-tag is-zone">${escapeHtml(t('ascent.zoned'))}</span>`;
     }
 
     const setterPart = (!isOfficialSetterRoute(r) && r.setterName)
@@ -4012,9 +4125,13 @@ function renderSingleRouteList(category, listElId, filterElId) {
 }
 
 function renderRouteLists() {
-  const sortNames = { grade: 'Grade', newest: 'Newest', popular: 'Popular' };
+  const sortNames = {
+    grade: t('browse.sort.grade'),
+    newest: t('browse.sort.newest'),
+    popular: t('browse.sort.popular'),
+  };
   const sortLbl = document.getElementById('catalog-sort-label');
-  if (sortLbl) sortLbl.textContent = sortNames[state.sortBy] || 'Grade';
+  if (sortLbl) sortLbl.textContent = sortNames[state.sortBy] || t('browse.sort.grade');
 
   renderSingleRouteList('custom', 'route-list-custom', 'filter-custom');
   renderSingleRouteList('gym', 'route-list-gym', 'filter-gym');
@@ -4025,29 +4142,29 @@ function buildRoleLegendItems(holdsMap) {
   const present = new Set(Object.values(holdsMap || {}));
   const items = [];
   if (present.has('start_l') || present.has('start_r')) {
-    items.push({ color: 'var(--pin-start)', label: 'L / R Start' });
+    items.push({ color: 'var(--pin-start)', label: t('setter.legendLRStart') });
   } else if (present.has('start_2')) {
-    items.push({ color: 'var(--pin-start)', label: 'Match Start' });
+    items.push({ color: 'var(--pin-start)', label: t('setter.legendMatchStart') });
   } else if (present.has('start')) {
-    items.push({ color: 'var(--pin-start)', label: 'Start' });
+    items.push({ color: 'var(--pin-start)', label: t('setter.legendStart') });
   }
-  if (present.has('hold')) items.push({ color: 'var(--pin-hold)', label: 'Hold (Any)' });
-  if (present.has('zone')) items.push({ color: 'var(--pin-zone)', label: 'Zone' });
-  if (present.has('foot')) items.push({ color: 'var(--pin-foot)', label: 'Foot Only' });
-  if (present.has('hand')) items.push({ color: 'var(--pin-hand)', label: 'Hand Only' });
-  if (present.has('top'))  items.push({ color: 'var(--pin-top)', label: 'Top' });
+  if (present.has('hold')) items.push({ color: 'var(--pin-hold)', label: t('setter.legendHoldAny') });
+  if (present.has('zone')) items.push({ color: 'var(--pin-zone)', label: t('setter.legendZone') });
+  if (present.has('foot')) items.push({ color: 'var(--pin-foot)', label: t('setter.legendFoot') });
+  if (present.has('hand')) items.push({ color: 'var(--pin-hand)', label: t('setter.legendHand') });
+  if (present.has('top'))  items.push({ color: 'var(--pin-top)', label: t('setter.legendTop') });
   return items;
 }
 
-/** Render a chronological 3-column Horizontal Podium (★ FA | 2nd | 3rd) with muted Apple metallics */
+/** Render a chronological 3-column Horizontal Podium with muted Apple metallics */
 function renderPodiumGrid(hostEl, route, entries, { compact = false, onOpenClimber = null, onOpenLeaderboard = null } = {}) {
   if (!hostEl) return;
   hostEl.innerHTML = '';
 
   const slots = [
-    { rank: 1, label: '★ FA', openLabel: 'FA Open', cls: 'is-gold', ring: 'is-ring-1' },
-    { rank: 2, label: '2nd',  openLabel: '2nd Open', cls: 'is-silver', ring: 'is-ring-2' },
-    { rank: 3, label: '3rd',  openLabel: '3rd Open', cls: 'is-bronze', ring: 'is-ring-3' },
+    { rank: 1, label: t('podium.faShort'),  openLabel: t('podium.faOpen'),  cls: 'is-gold',   ring: 'is-ring-1' },
+    { rank: 2, label: t('podium.2ndShort'), openLabel: t('podium.2ndOpen'), cls: 'is-silver', ring: 'is-ring-2' },
+    { rank: 3, label: t('podium.3rdShort'), openLabel: t('podium.3rdOpen'), cls: 'is-bronze', ring: 'is-ring-3' },
   ];
 
   // Compact desktop card at 0 tops shows a single calm champagne-gold FA open callout
@@ -4061,10 +4178,10 @@ function renderPodiumGrid(hostEl, route, entries, { compact = false, onOpenClimb
     invite.style.padding = '0.58rem 0.78rem';
     invite.innerHTML = `
       <span style="display:inline-flex;align-items:center;gap:0.42rem;min-width:0;">
-        <span class="podium-rank">★ FA</span>
-        <span class="podium-name">First Ascent Open</span>
+        <span class="podium-rank">${escapeHtml(t('podium.faShort'))}</span>
+        <span class="podium-name">${escapeHtml(t('climb.faOpenTitle'))}</span>
       </span>
-      <span class="podium-sub-tag">Be first ›</span>
+      <span class="podium-sub-tag">${escapeHtml(t('climb.beFirst'))}</span>
     `;
     invite.addEventListener('click', () => onOpenLeaderboard?.());
     hostEl.appendChild(invite);
@@ -4078,8 +4195,8 @@ function renderPodiumGrid(hostEl, route, entries, { compact = false, onOpenClimb
       const openEl = document.createElement('div');
       openEl.className = 'podium-card is-open';
       openEl.innerHTML = `
-        <span class="podium-rank">${slot.label}</span>
-        <span class="podium-name">${slot.openLabel}</span>
+        <span class="podium-rank">${escapeHtml(slot.label)}</span>
+        <span class="podium-name">${escapeHtml(slot.openLabel)}</span>
       `;
       hostEl.appendChild(openEl);
       continue;
@@ -4095,7 +4212,7 @@ function renderPodiumGrid(hostEl, route, entries, { compact = false, onOpenClimb
     const card = document.createElement('button');
     card.type = 'button';
     card.className = `podium-card ${slot.cls}`;
-    card.innerHTML = `<span class="podium-rank">${slot.label}</span>`;
+    card.innerHTML = `<span class="podium-rank">${escapeHtml(slot.label)}</span>`;
 
     const av = document.createElement('span');
     av.className = `avatar-dot ${compact ? 'is-xs' : 'is-sm'} ${slot.ring}`;
@@ -4114,12 +4231,12 @@ function renderPodiumGrid(hostEl, route, entries, { compact = false, onOpenClimb
     sub.className = 'podium-sub-tag';
     if (raw.flash) {
       sub.classList.add('is-flash-sub');
-      sub.textContent = isSetter ? 'Setter · ⚡' : '⚡ Flash';
+      sub.textContent = isSetter ? t('ascent.setterFlash') : t('ascent.flashPill');
     } else if (isSetter) {
-      sub.textContent = 'Setter';
+      sub.textContent = t('ascent.setter');
     } else {
       const when = formatRelativeTime(raw.atMs || raw.at);
-      sub.textContent = when || (compact ? '' : 'Topped');
+      sub.textContent = when || (compact ? '' : t('ascent.topped'));
     }
     if (sub.textContent) card.appendChild(sub);
 
@@ -4140,9 +4257,9 @@ function renderClimbView() {
   const flashed = isRouteFlashed(r.id);
   const hasZone = routeHasZoneHold(r);
   const editable = canEditRoute(r);
-  const wallTxt = WALL_LABELS[r.focus] || 'Gym';
+  const wallTxt = getWallLabel(r.focus);
   const holdN = Object.keys(r.holds || {}).length;
-  const notesText = r.notes || 'All marked holds are hand & foot OK unless tagged otherwise.';
+  const notesText = r.notes || t('climb.defaultNotes');
   const isCloudRoute = r.source === 'cloud';
   const officialSetter = isOfficialSetterRoute(r);
 
@@ -4164,14 +4281,14 @@ function renderClimbView() {
   const me = getCurrentIdentity();
   const setterProf = officialSetter
     ? {
-        name: r.setterName === 'Wall Tape' ? 'Gym Circuit' : (r.setterName || 'Gym Circuit'),
+        name: t('climb.gymCircuit'),
         photo: '',
         avatarColor: '#57534E',
         avatarIcon: 'summit',
         useGooglePhoto: false,
       }
     : getEffectiveProfileFor(r.setterUid, {
-        name: r.setterName || 'Climber',
+        name: r.setterName || t('profile.climberFallback'),
         photo: r.setterPhoto || '',
         avatarColor: r.setterAvatarColor || '',
         avatarIcon: r.setterAvatarIcon || 'initials',
@@ -4179,7 +4296,7 @@ function renderClimbView() {
 
   renderAvatarBadge(document.getElementById('mobile-setter-avatar'), setterProf);
   renderAvatarBadge(document.getElementById('desk-setter-avatar'), setterProf);
-  const setterLabelTxt = officialSetter ? setterProf.name : `Set by ${setterProf.name}`;
+  const setterLabelTxt = officialSetter ? setterProf.name : t('climb.setBy', { name: setterProf.name });
   document.getElementById('mobile-setter-label').textContent = setterLabelTxt;
 
   const mobileSetterBtn = document.getElementById('mobile-setter-btn');
@@ -4230,10 +4347,10 @@ function renderClimbView() {
     lbCount.classList.remove('is-my-rank');
 
     if (fas.length === 0) {
-      lbLeft.innerHTML = `<span class="mlb-fa-open">★ First Ascent open</span>`;
+      lbLeft.innerHTML = `<span class="mlb-fa-open">${escapeHtml(t('climb.faOpenBar'))}</span>`;
       lbCount.textContent = effTopCount > 0
-        ? `${effTopCount} Top${effTopCount === 1 ? '' : 's'}`
-        : (zoneOnlyCount > 0 ? `${zoneOnlyCount} Zone${zoneOnlyCount === 1 ? '' : 's'}` : 'Leaderboard');
+        ? formatTopCount(effTopCount)
+        : (zoneOnlyCount > 0 ? formatZoneCount(zoneOnlyCount) : t('climb.leaderboard'));
     } else {
       const stack = document.createElement('span');
       stack.className = 'podium-avatar-stack';
@@ -4253,19 +4370,20 @@ function renderClimbView() {
       const sum = document.createElement('span');
       sum.className = 'mlb-summary';
       if (fas.length === 1) {
-        sum.innerHTML = `FA ${escapeHtml(names[0])} <span class="mlb-dim">· 2nd open</span>`;
+        sum.innerHTML = `${escapeHtml(t('climb.faOneSummary', { name: names[0] }))} <span class="mlb-dim">${escapeHtml(t('climb.secondOpenSuffix'))}</span>`;
       } else if (fas.length === 2) {
-        sum.innerHTML = `${escapeHtml(names[0])}, ${escapeHtml(names[1])} <span class="mlb-dim">· 3rd open</span>`;
+        const sep = getLang() === 'ja' ? '・' : ', ';
+        sum.innerHTML = `${escapeHtml(names[0])}${sep}${escapeHtml(names[1])} <span class="mlb-dim">${escapeHtml(t('climb.thirdOpenSuffix'))}</span>`;
       } else {
-        sum.textContent = names.join(', ');
+        sum.textContent = names.join(getLang() === 'ja' ? '・' : ', ');
       }
       lbLeft.appendChild(sum);
 
       if (myExactRank >= 4) {
         lbCount.classList.add('is-my-rank');
-        lbCount.textContent = `You #${myExactRank} · ${effTopCount}`;
+        lbCount.textContent = t('climb.yourRankCompact', { rank: myExactRank, total: effTopCount });
       } else {
-        lbCount.textContent = `${effTopCount} Top${effTopCount === 1 ? '' : 's'}`;
+        lbCount.textContent = formatTopCount(effTopCount);
       }
     }
   }
@@ -4286,13 +4404,13 @@ function renderClimbView() {
     dTape.hidden = true;
   }
   document.getElementById('desk-climb-name').textContent = r.name;
-  document.getElementById('desk-climb-meta').textContent = `${setterLabelTxt} · ${holdN} holds`;
+  document.getElementById('desk-climb-meta').textContent = `${setterLabelTxt} · ${formatHoldCount(holdN)}`;
   document.getElementById('desk-climb-notes').textContent = notesText;
 
   // Hold Key (merged cleanly inside #desk-beta-card)
   const legendItems = buildRoleLegendItems(r.holds);
   const legendHtml = legendItems.map((it) =>
-    `<span class="legend-item"><span class="role-dot" style="background:${it.color}"></span><span>${it.label}</span></span>`
+    `<span class="legend-item"><span class="role-dot" style="background:${it.color}"></span><span>${escapeHtml(it.label)}</span></span>`
   ).join('');
   document.getElementById('desk-role-legend').innerHTML = legendHtml;
   document.getElementById('mobile-role-legend').innerHTML = legendHtml;
@@ -4304,8 +4422,8 @@ function renderClimbView() {
   deskLbCard.hidden = !isCloudRoute;
   if (isCloudRoute) {
     const countTxt = effTopCount > 0
-      ? `${effTopCount} Top${effTopCount === 1 ? '' : 's'} ›`
-      : (zoneOnlyCount > 0 ? `${zoneOnlyCount} Zone${zoneOnlyCount === 1 ? '' : 's'} ›` : 'View all ›');
+      ? `${formatTopCount(effTopCount)} ›`
+      : (zoneOnlyCount > 0 ? `${formatZoneCount(zoneOnlyCount)} ›` : `${t('climb.viewAll')} ›`);
     document.getElementById('desk-sends-count').textContent = countTxt;
 
     renderPodiumGrid(document.getElementById('desk-podium-grid'), r, fas, {
@@ -4318,17 +4436,17 @@ function renderClimbView() {
     if (myExactRank >= 4) {
       const when = formatRelativeTime(toEpochMs(state.ascents[r.id]?.toppedAt));
       rankBtn.hidden = false;
-      rankBtn.innerHTML = `<span>Your rank: <strong>#${myExactRank}</strong>${when ? ` · ${escapeHtml(when)}` : ''}</span><span>View ›</span>`;
+      rankBtn.innerHTML = `<span>${t('climb.yourRankDesk', { rank: myExactRank })}${when ? ` · ${escapeHtml(when)}` : ''}</span><span>${escapeHtml(t('climb.view'))}</span>`;
     } else {
       rankBtn.hidden = true;
     }
   }
 
-  // ---- Ascent Keys + Mobile 0px Post-Top Morph (Zone->◆ + Topped · Rank + ⚡ Flash) ----
+  // ---- Ascent Keys + Post-Top Morph (Zone->◆ + Topped · Rank + ⚡ Flash) ----
   const isTopped = st === 'top';
   const isZonedOnly = st === 'zone';
-  const mobileAscentRow = document.getElementById('mobile-ascent-row');
-  mobileAscentRow?.classList.toggle('is-topped-morph', isTopped);
+  document.getElementById('mobile-ascent-row')?.classList.toggle('is-topped-morph', isTopped);
+  document.getElementById('desk-ascent-row')?.classList.toggle('is-topped-morph', isTopped);
 
   const earnedRankSuffix = isTopped
     ? (myPodiumRank > 0
@@ -4342,17 +4460,20 @@ function renderClimbView() {
     zBtn.hidden = !hasZone;
     zBtn.setAttribute('aria-pressed', String(isZonedOnly));
     zBtn.classList.toggle('is-implied-by-top', isTopped);
-    zBtn.setAttribute('aria-label', isTopped ? 'Zoned (implied by Top)' : (isZonedOnly ? 'Zoned' : 'Mark Zone'));
-    document.getElementById(`${prefix}-zone-label`).textContent = (isZonedOnly || isTopped) ? 'Zoned' : 'Zone';
+    const zAria = isTopped ? t('ascent.zoneImpliedAria') : (isZonedOnly ? t('ascent.zoned') : t('ascent.markZoneAria'));
+    zBtn.setAttribute('aria-label', zAria);
+    if (isTopped) zBtn.setAttribute('title', zAria);
+    else zBtn.removeAttribute('title');
+    document.getElementById(`${prefix}-zone-label`).textContent = (isZonedOnly || isTopped) ? t('ascent.zoned') : t('ascent.zone');
 
     tBtn.setAttribute('aria-pressed', String(isTopped));
     const topLblEl = document.getElementById(`${prefix}-top-label`);
     if (isTopped) {
       topLblEl.innerHTML = earnedRankSuffix
-        ? `Topped<span class="top-rank-sub">${escapeHtml(earnedRankSuffix)}</span>`
-        : 'Topped';
+        ? `${escapeHtml(t('ascent.topped'))}<span class="top-rank-sub">${escapeHtml(earnedRankSuffix)}</span>`
+        : escapeHtml(t('ascent.topped'));
     } else {
-      topLblEl.textContent = hasZone ? 'Top' : 'Mark Topped';
+      topLblEl.textContent = hasZone ? t('ascent.top') : t('ascent.markTopped');
     }
 
     const flBtn = document.getElementById(`${prefix}-flash-btn`);
@@ -4360,10 +4481,10 @@ function renderClimbView() {
       flBtn.hidden = !isTopped;
       flBtn.setAttribute('aria-pressed', String(flashed));
       if (prefix === 'mobile') {
-        flBtn.setAttribute('aria-label', flashed ? 'Flashed (1st try) — tap to remove' : 'Tag as Flash (1st try)');
+        flBtn.setAttribute('aria-label', flashed ? t('ascent.flashTapRemoveAria') : t('ascent.flashTapAddAria'));
       } else {
         const flLbl = document.getElementById('desk-flash-label');
-        if (flLbl) flLbl.textContent = flashed ? 'Flashed (1st try)' : 'Tag as Flash (1st try)';
+        if (flLbl) flLbl.textContent = flashed ? t('ascent.flashTagged') : t('ascent.flashTag');
       }
     }
   }
@@ -4373,7 +4494,7 @@ function renderClimbView() {
   document.getElementById('pop-delete-sep').hidden = !editable;
   document.getElementById('desk-edit-btn').hidden = !editable;
   document.getElementById('desk-delete-btn').hidden = !editable;
-  document.getElementById('pop-spotlight-label').textContent = state.spotlight ? 'Brighten full wall' : 'Dim surrounding wall';
+  document.getElementById('pop-spotlight-label').textContent = state.spotlight ? t('hud.brightenWall') : t('hud.dimWall');
 }
 
 function stepClimb(delta) {
@@ -4497,7 +4618,7 @@ function renderAscentsZonesPane(route) {
     const trail = document.createElement('span');
     trail.className = 'ascent-person-trail';
     trail.innerHTML = `
-      ${isMe ? '<span class="row-status-tag is-set">You</span>' : ''}
+      ${isMe ? `<span class="row-status-tag is-set">${escapeHtml(t('ascent.you'))}</span>` : ''}
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
     `;
     btn.append(main, trail);
@@ -4530,8 +4651,8 @@ function syncAscentsStickyFooter(route, { myRowEl = null, myRank = 0, totalTops 
     claimForm.hidden = false;
     const podiumOpen = (state.ascentsTopsList.length || 0) < 3;
     document.getElementById('ascents-claim-sub').textContent = podiumOpen
-      ? 'You topped this climb — add a nickname to claim your podium spot.'
-      : 'You topped this climb — add a nickname to appear on the leaderboard.';
+      ? t('ascents.claimPodiumSub')
+      : t('ascents.claimBoardSub');
     return;
   }
 
@@ -4540,9 +4661,9 @@ function syncAscentsStickyFooter(route, { myRowEl = null, myRank = 0, totalTops 
     document.getElementById('ascents-your-rank-num').textContent = `#${myRank}`;
     const when = formatRelativeTime(myAtMs);
     document.getElementById('ascents-your-rank-text').textContent = totalTops > 50 && !myRowEl
-      ? `of ${totalTops} · Your Rank`
-      : `Your Rank${when ? ` · ${when}` : ''}`;
-    document.getElementById('ascents-your-rank-trail').textContent = myRowEl ? 'Jump ↑' : '';
+      ? t('ascents.yourRankOf', { total: totalTops })
+      : `${t('ascents.yourRank')}${when ? ` · ${when}` : ''}`;
+    document.getElementById('ascents-your-rank-trail').textContent = myRowEl ? t('ascents.jumpUp') : '';
     rankBar.dataset.canScroll = myRowEl ? '1' : '0';
     rankBar.hidden = false;
     foot.hidden = false;
@@ -4582,9 +4703,9 @@ function renderAscentsTopsPane(route) {
     emptyEl.hidden = true;
     document.getElementById('ascents-zero-sub').textContent = route.source === 'cloud'
       ? (totalCloudTops > 0
-        ? `${totalCloudTops} anonymous guest top${totalCloudTops === 1 ? '' : 's'} — add a name to claim #1 FA.`
-        : 'No summits logged yet. Top this climb to claim #1 FA.')
-      : 'Starter climbs stay local until published to Firestore.';
+        ? t('ascents.zeroAnon', { tops: formatTopCount(totalCloudTops, { lower: true }) })
+        : t('ascents.zeroNone'))
+      : t('ascents.zeroStarter');
     syncAscentsStickyFooter(route);
     return;
   }
@@ -4647,7 +4768,7 @@ function renderAscentsTopsPane(route) {
       const txt = document.createElement('span');
       txt.className = 'ascent-person-text';
       const subBits = [];
-      if (isSetter) subBits.push('Setter');
+      if (isSetter) subBits.push(t('ascent.setter'));
       const when = formatRelativeTime(item.atMs);
       if (when) subBits.push(when);
       txt.innerHTML = `
@@ -4660,8 +4781,8 @@ function renderAscentsTopsPane(route) {
       const trail = document.createElement('span');
       trail.className = 'ascent-person-trail';
       const tags = [];
-      if (item.flash) tags.push('<span class="row-status-tag is-flash">⚡ Flash</span>');
-      if (isMe) tags.push('<span class="row-status-tag is-set">You</span>');
+      if (item.flash) tags.push(`<span class="row-status-tag is-flash">${escapeHtml(t('ascent.flashPill'))}</span>`);
+      if (isMe) tags.push(`<span class="row-status-tag is-set">${escapeHtml(t('ascent.you'))}</span>`);
       trail.innerHTML = `${tags.join('')}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
 
       btn.append(main, trail);
@@ -4680,7 +4801,7 @@ function renderAscentsTopsPane(route) {
   const anonDiff = Math.max(0, totalCloudTops - tops.length);
   if (anonDiff > 0) {
     emptyEl.hidden = false;
-    emptyEl.textContent = `+ ${anonDiff} anonymous guest top${anonDiff === 1 ? '' : 's'}`;
+    emptyEl.textContent = t('ascents.anonMore', { count: anonDiff, s: anonDiff === 1 ? '' : 's' });
   } else {
     emptyEl.hidden = true;
   }
@@ -4713,7 +4834,7 @@ async function handleAscentsInlineClaim(e) {
   }
 
   submitBtn.disabled = true;
-  submitBtn.textContent = 'Claiming…';
+  submitBtn.textContent = t('ascents.claimingBtn');
   try {
     if (!state.cloudUser) {
       state.guestProfile.name = cleanName;
@@ -4741,8 +4862,10 @@ async function handleAscentsInlineClaim(e) {
           state.ascents[route.id]._sendPublished = true;
           saveLocalAscents();
         }
-        const badge = res.claimedRank === 1 ? '★ First Ascent' : res.claimedRank === 2 ? '2nd Ascent' : res.claimedRank === 3 ? '3rd Ascent' : 'Leaderboard spot';
-        showToast(`${badge} claimed as ${me.name}!`, 2600, { allowOverModal: true });
+        const badge = res.claimedRank >= 1 && res.claimedRank <= 3
+          ? formatPodiumLabel(res.claimedRank, { short: false })
+          : t('ascents.claimedSpotLabel');
+        showToast(t('ascents.claimedToast', { badge, name: me.name }), 2600, { allowOverModal: true });
       }
     }
     renderAccountUI();
@@ -4751,7 +4874,7 @@ async function handleAscentsInlineClaim(e) {
     await openAscentsModal(route, { force: true });
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Claim Spot';
+    submitBtn.textContent = t('ascents.claimBtn');
   }
 }
 
@@ -4773,15 +4896,15 @@ async function openAscentsModal(route, { focusClaim = false, force = false } = {
   // Header Setter attribution chip (neutral, tappable for community setters)
   const officialSetter = isOfficialSetterRoute(route);
   const setterProf = officialSetter
-    ? { name: route.setterName === 'Wall Tape' ? 'Gym Circuit' : (route.setterName || 'Gym Circuit'), photo: '', avatarColor: '#57534E', avatarIcon: 'summit', useGooglePhoto: false }
+    ? { name: t('climb.gymCircuit'), photo: '', avatarColor: '#57534E', avatarIcon: 'summit', useGooglePhoto: false }
     : getEffectiveProfileFor(route.setterUid, {
-        name: route.setterName || 'Climber',
+        name: route.setterName || t('profile.climberFallback'),
         photo: route.setterPhoto || '',
         avatarColor: route.setterAvatarColor || '',
         avatarIcon: route.setterAvatarIcon || 'initials',
       });
   renderAvatarBadge(document.getElementById('ascents-setter-avatar'), setterProf);
-  document.getElementById('ascents-setter-name').textContent = officialSetter ? setterProf.name : `Set by ${setterProf.name}`;
+  document.getElementById('ascents-setter-name').textContent = officialSetter ? setterProf.name : t('climb.setBy', { name: setterProf.name });
   document.getElementById('ascents-setter-btn').classList.toggle('is-static', officialSetter);
 
   const mySt = getAscentStatus(route.id);
@@ -4789,7 +4912,7 @@ async function openAscentsModal(route, { focusClaim = false, force = false } = {
   const zoneTotal = Math.max(Number(route.zoneCount || 0), mySt !== 'none' ? 1 : 0);
   const zoneOnlyCount = Math.max(0, zoneTotal - topCount);
   document.getElementById('ascents-modal-sub').textContent =
-    `${topCount} Top${topCount === 1 ? '' : 's'}${zoneOnlyCount ? ` · ${zoneOnlyCount} Zone${zoneOnlyCount === 1 ? '' : 's'}` : ''}`;
+    `${formatTopCount(topCount)}${zoneOnlyCount ? ` · ${formatZoneCount(zoneOnlyCount)}` : ''}`;
 
   const tabBar = document.getElementById('ascents-tab-bar');
   tabBar.hidden = zoneOnlyCount === 0;
@@ -4920,10 +5043,10 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
   const backBtn = document.getElementById('climber-back-btn');
   backBtn.hidden = !fromRouteId;
 
-  const displayName = (isMe ? me.name : fallbackInfo.name) || 'Climber';
-  document.getElementById('climber-modal-title').textContent = isMe ? 'Your Public Card' : 'Climber';
+  const displayName = (isMe ? me.name : fallbackInfo.name) || t('profile.climberFallback');
+  document.getElementById('climber-modal-title').textContent = isMe ? t('climber.titleMe') : t('climber.title');
   document.getElementById('climber-name').textContent = displayName;
-  document.getElementById('climber-role-sub').textContent = isMe ? 'How other climbers see you' : 'Gym Climber';
+  document.getElementById('climber-role-sub').textContent = isMe ? t('climber.subMe') : t('climber.subOther');
   renderAvatarBadge(document.getElementById('climber-avatar'), {
     name: displayName,
     photo: isMe ? me.photo : (fallbackInfo.photo || ''),
@@ -4955,9 +5078,9 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
   const renderClimberMedals = (flashes = 0) => {
     if (!medalRibbon) return;
     const pills = [];
-    if (secondCountLocal > 0) pills.push(`<span class="trophy-pill is-silver">2nd · ${secondCountLocal}</span>`);
-    if (thirdCountLocal > 0) pills.push(`<span class="trophy-pill is-bronze">3rd · ${thirdCountLocal}</span>`);
-    if (flashes > 0) pills.push(`<span class="trophy-pill is-flash">⚡ ${flashes} Flash${flashes === 1 ? '' : 'es'}</span>`);
+    if (secondCountLocal > 0) pills.push(`<span class="trophy-pill is-silver">${escapeHtml(t('profile.trophy2nd', { n: secondCountLocal }))}</span>`);
+    if (thirdCountLocal > 0) pills.push(`<span class="trophy-pill is-bronze">${escapeHtml(t('profile.trophy3rd', { n: thirdCountLocal }))}</span>`);
+    if (flashes > 0) pills.push(`<span class="trophy-pill is-flash">${escapeHtml(t('profile.trophyFlash', { n: flashes, s: flashes === 1 ? '' : 'es' }))}</span>`);
     medalRibbon.innerHTML = pills.join('');
     medalRibbon.hidden = pills.length === 0;
   };
@@ -4978,7 +5101,7 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
         <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
         <span class="route-row-text">
           <span class="route-row-name">${escapeHtml(r.name)}</span>
-          <span class="route-row-sub">${escapeHtml(WALL_LABELS[r.focus] || 'Gym')} · ${r.topCount || 0} send${r.topCount === 1 ? '' : 's'}</span>
+          <span class="route-row-sub">${escapeHtml(getWallLabel(r.focus))} · ${escapeHtml(formatSendCount(r.topCount || 0))}</span>
         </span>
       </span>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
@@ -5028,7 +5151,7 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
     document.getElementById('climber-fas').textContent = String(Math.max(faCountLocal, pubProfile.faCount || 0));
     if (pubProfile.bestGradeIdx >= 0) {
       const bg = getGradeInfo(pubProfile.bestGradeIdx);
-      document.getElementById('climber-role-sub').textContent = `Best ${formatGradeText(bg)}`;
+      document.getElementById('climber-role-sub').textContent = t('climber.subBest', { grade: formatGradeText(bg) });
     }
   } else {
     const topsInSends = recentSends.filter((s) => s.status === 'top').length;
@@ -5070,16 +5193,16 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
       : (s.status === 'top' ? (s.flash ? 'is-flash' : 'is-top') : 'is-zone');
     const badgeLbl = pRank > 0
       ? `${formatPodiumLabel(pRank, { short: true })}${s.flash ? ' · ⚡' : ''}`
-      : (s.status === 'top' ? (s.flash ? '⚡ Flash' : 'Topped') : 'Zoned');
+      : (s.status === 'top' ? (s.flash ? t('ascent.flashPill') : t('ascent.topped')) : t('ascent.zoned'));
     b.innerHTML = `
       <span class="route-row-main">
         <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
         <span class="route-row-text">
           <span class="route-row-name">${escapeHtml(r.name)}</span>
-          <span class="route-row-sub">${escapeHtml(WALL_LABELS[r.focus] || 'Gym')}${when ? ` · ${escapeHtml(when)}` : ''}</span>
+          <span class="route-row-sub">${escapeHtml(getWallLabel(r.focus))}${when ? ` · ${escapeHtml(when)}` : ''}</span>
         </span>
       </span>
-      <span class="row-status-tag ${badgeCls}">${badgeLbl}</span>
+      <span class="row-status-tag ${badgeCls}">${escapeHtml(badgeLbl)}</span>
     `;
     b.addEventListener('click', () => jumpToClimbFromModal(dlg, r));
     li.appendChild(b);
@@ -5093,10 +5216,10 @@ async function handleDeleteActiveRoute() {
   const r = getActiveRoute();
   if (!r || !canEditRoute(r)) return;
   const ok = await confirmAction({
-    title: 'Delete climb?',
-    desc: `"${r.name}" will be permanently removed.`,
-    okLabel: 'Delete',
-    cancelLabel: 'Keep',
+    title: t('confirm.deleteClimbTitle'),
+    desc: t('confirm.deleteClimbDesc', { name: r.name }),
+    okLabel: t('confirm.deleteOk'),
+    cancelLabel: t('confirm.keep'),
   });
   if (!ok) return;
 
@@ -5108,7 +5231,7 @@ async function handleDeleteActiveRoute() {
     } catch (_) {}
   }
   saveLocalRoutes();
-  showToast(`Deleted "${r.name}"`);
+  showToast(t('toast.deletedClimb', { name: r.name }));
   enterBrowseMode({ flyToCurrentWall: true, refreshList: true });
 }
 
@@ -5196,6 +5319,7 @@ function activateProfileTab(tabId, instant = false) {
 }
 
 function syncSettingsSegmentedThumbs(instant = true) {
+  syncLangSegmentedControl(instant);
   moveLiquidThumb(
     document.getElementById('theme-seg-control'),
     document.getElementById('theme-seg-thumb'),
@@ -5260,7 +5384,7 @@ function initBadgeCustomizer() {
     b.className = 'badge-color-opt';
     b.style.background = c.hex;
     b.dataset.badgeColor = c.hex;
-    b.setAttribute('aria-label', `${c.name} badge color`);
+    b.setAttribute('aria-label', t('settings.badgeColorOptAria', { name: getBadgeColorName(c.id) }));
     b.addEventListener('click', () => applyBadgeChange({ avatarColor: c.hex, useGooglePhoto: false }));
     colorHost.appendChild(b);
   }
@@ -5271,7 +5395,7 @@ function initBadgeCustomizer() {
     b.type = 'button';
     b.className = 'badge-icon-opt';
     b.dataset.badgeIcon = ic.id;
-    b.setAttribute('aria-label', `${ic.label} badge icon`);
+    b.setAttribute('aria-label', t('settings.badgeIconOptAria', { name: getBadgeIconName(ic.id) }));
     b.innerHTML = ic.svg ? ic.svg : 'Aa';
     b.addEventListener('click', () => applyBadgeChange({ avatarIcon: ic.id, useGooglePhoto: false }));
     iconHost.appendChild(b);
@@ -5409,7 +5533,7 @@ async function handleDisplayNameSubmit(e) {
     nameSavedTimer = setTimeout(() => { tag.hidden = true; }, 2200);
   }
   haptic(10);
-  announce(`Display name saved as ${me.name}`);
+  announce(t('toast.nameSavedAnnounce', { name: me.name }));
 
   if (state.authSession && isCloudReady() && (me.isLinked || me.hasCustomName)) {
     batchUpdateOwnedRoutesAuthor(state.routes, {
@@ -5511,19 +5635,19 @@ async function triggerGoogleLinkFlow() {
       await handleAuthSessionChange(res.user);
       syncMyPublicProfileQuietly();
       const msg = res.mode === 'linked'
-        ? `Linked Google (${res.user.displayName})`
+        ? t('toast.googleLinked', { name: res.user.displayName })
         : res.mode === 'merged'
-          ? `Signed in as ${res.user.displayName} — guest sends merged`
-          : `Signed in as ${res.user.displayName}`;
+          ? t('toast.googleMerged', { name: res.user.displayName })
+          : t('toast.googleSignedIn', { name: res.user.displayName });
       showToast(msg, 2800, { allowOverModal: true });
     }
   } catch (err) {
     if (err.code === 'auth/popup-closed-by-user') return;
     if (err.code === 'auth/unauthorized-domain') {
-      showToast('Add this domain in Firebase Auth → Authorized domains', 3800, { allowOverModal: true });
+      showToast(t('toast.googleDomainErr'), 3800, { allowOverModal: true });
       return;
     }
-    showToast(err.message || 'Could not link Google account', 2800, { allowOverModal: true });
+    showToast(err.message || t('toast.googleErr'), 2800, { allowOverModal: true });
   }
 }
 
@@ -5559,10 +5683,10 @@ function renderAccountUI() {
   renderAvatarBadge(modalAvatar, badgeSpec);
 
   if (user) {
-    const firstWord = (me.name || 'Climber').split(' ')[0];
+    const firstWord = (me.name || t('profile.climberFallback')).split(' ')[0];
     topLabel.textContent = firstWord;
     modalName.textContent = me.name;
-    statusText.textContent = me.isAdmin ? 'Google Synced · Admin' : 'Google Synced';
+    statusText.textContent = me.isAdmin ? t('profile.statusAdmin') : t('profile.statusSynced');
     statusText.classList.add('is-live');
 
     if (document.activeElement !== nameInput) {
@@ -5573,10 +5697,10 @@ function renderAccountUI() {
     signInBlock.hidden = true;
     guestRefresh.hidden = false;
   } else {
-    topLabel.textContent = me.hasCustomName ? me.name : 'Profile';
-    modalName.textContent = me.hasCustomName ? me.name : 'Guest Climber';
+    topLabel.textContent = me.hasCustomName ? me.name : t('hud.profile');
+    modalName.textContent = me.hasCustomName ? me.name : t('profile.guestName');
 
-    statusText.textContent = isAnonCloud ? 'Guest · Cloud Ready' : 'Saved on device';
+    statusText.textContent = isAnonCloud ? t('profile.statusAnonCloud') : t('profile.statusLocal');
     statusText.classList.toggle('is-live', isAnonCloud);
 
     if (document.activeElement !== nameInput) {
@@ -5601,7 +5725,7 @@ function renderGradePyramid(perGrade) {
 
   host.innerHTML = '';
   if (!activeGrades.length) {
-    host.innerHTML = `<p class="sub-meta" style="margin:0.2rem 0;text-align:center;">Top or zone climbs to build your grade pyramid.</p>`;
+    host.innerHTML = `<p class="sub-meta" style="margin:0.2rem 0;text-align:center;">${escapeHtml(t('profile.pyramidEmpty'))}</p>`;
     return false;
   }
 
@@ -5658,7 +5782,7 @@ function renderWallCoverageGrid() {
     btn.type = 'button';
     btn.className = `wall-cov-cell${isComplete ? ' is-complete' : ''}`;
     btn.setAttribute('aria-pressed', String(isActive));
-    btn.setAttribute('aria-label', `Wall ${s.letter}: ${topped} of ${total} topped`);
+    btn.setAttribute('aria-label', t('profile.wallCovAria', { wall: getWallLabel(s.key), topped, total }));
     btn.innerHTML = `
       <span class="wall-cov-letter">${s.letter}</span>
       <span class="wall-cov-bar"><span class="wall-cov-fill" style="width:${pct}%"></span></span>
@@ -5677,10 +5801,10 @@ function renderTrophyRibbon({ faCount, secondCount, thirdCount, flashCount }) {
   const ribbon = document.getElementById('trophy-ribbon');
   if (!ribbon) return;
   const items = [
-    { id: 'fa',    count: faCount,     cls: 'is-gold',   label: `★ ${faCount} FA` },
-    { id: '2nd',   count: secondCount, cls: 'is-silver', label: `2nd · ${secondCount}` },
-    { id: '3rd',   count: thirdCount,  cls: 'is-bronze', label: `3rd · ${thirdCount}` },
-    { id: 'flash', count: flashCount,  cls: 'is-flash',  label: `⚡ ${flashCount} Flash${flashCount === 1 ? '' : 'es'}` },
+    { id: 'fa',    count: faCount,     cls: 'is-gold',   label: t('profile.trophyFa', { n: faCount }) },
+    { id: '2nd',   count: secondCount, cls: 'is-silver', label: t('profile.trophy2nd', { n: secondCount }) },
+    { id: '3rd',   count: thirdCount,  cls: 'is-bronze', label: t('profile.trophy3rd', { n: thirdCount }) },
+    { id: 'flash', count: flashCount,  cls: 'is-flash',  label: t('profile.trophyFlash', { n: flashCount, s: flashCount === 1 ? '' : 'es' }) },
   ].filter((x) => x.count > 0);
 
   ribbon.innerHTML = '';
@@ -5777,7 +5901,7 @@ function renderAccountModalStats() {
   const faPill = document.getElementById('modal-fa-pill');
   if (faPill) {
     faPill.hidden = faCount === 0;
-    faPill.textContent = `★ ${faCount} FA`;
+    faPill.textContent = t('profile.trophyFa', { n: faCount });
   }
 
   // Progressive Earned Trophy Ribbon
@@ -5800,27 +5924,31 @@ function renderAccountModalStats() {
   for (const b of document.querySelectorAll('#logbook-filter-bar [data-log-filter]')) {
     b.setAttribute('aria-pressed', String(b.dataset.logFilter === state.logbookFilter));
   }
-  const sortLabels = { recent: 'Recent', hardest: 'Hardest', wall: 'Wall', podiums: 'Podiums' };
+  const sortLabels = {
+    recent: t('profile.colSort.recent'),
+    hardest: t('profile.colSort.hardest'),
+    wall: t('profile.colSort.wall'),
+    podiums: t('profile.colSort.podiums'),
+  };
   const sortLblEl = document.getElementById('collection-sort-label');
-  if (sortLblEl) sortLblEl.textContent = sortLabels[state.logbookSort] || 'Recent';
+  if (sortLblEl) sortLblEl.textContent = sortLabels[state.logbookSort] || t('profile.colSort.recent');
 
   // Active Cross-Filter Banner (Grade / Wall / Trophy Pill)
   const activeFilterParts = [];
   if (state.logbookMedalFilter) {
-    const mMap = { fa: '★ First Ascents', '2nd': '2nd Ascents', '3rd': '3rd Ascents', flash: '⚡ Flashed' };
-    activeFilterParts.push(mMap[state.logbookMedalFilter] || state.logbookMedalFilter);
+    activeFilterParts.push(formatMedalFilterLabel(state.logbookMedalFilter));
   }
   if (state.logbookGradeFilter !== null) {
     activeFilterParts.push(formatGradeText(getGradeInfo(state.logbookGradeFilter)));
   }
   if (state.logbookWallFilter) {
-    activeFilterParts.push(WALL_LABELS[state.logbookWallFilter] || state.logbookWallFilter);
+    activeFilterParts.push(getWallLabel(state.logbookWallFilter));
   }
   const activeBar = document.getElementById('collection-active-filter');
   if (activeBar) {
     activeBar.hidden = activeFilterParts.length === 0;
     if (activeFilterParts.length) {
-      document.getElementById('collection-active-filter-text').textContent = `Filtered to ${activeFilterParts.join(' · ')}`;
+      document.getElementById('collection-active-filter-text').textContent = t('profile.activeFilterPrefix', { parts: activeFilterParts.join(' · ') });
     }
   }
 
@@ -5830,10 +5958,11 @@ function renderAccountModalStats() {
   backupRow.hidden = !showBackup;
   if (showBackup) {
     const parts = [];
-    if (tops) parts.push(`${tops} top${tops === 1 ? '' : 's'}`);
-    if (zones) parts.push(`${zones} zone${zones === 1 ? '' : 's'}`);
-    if (mySetRoutes.length) parts.push(`${mySetRoutes.length} climb${mySetRoutes.length === 1 ? '' : 's'}`);
-    document.getElementById('logbook-backup-sub').textContent = `Carries over ${parts.join(', ')} to any device`;
+    if (tops) parts.push(formatTopCount(tops, { lower: true }));
+    if (zones) parts.push(formatZoneCount(zones, { lower: true }));
+    if (mySetRoutes.length) parts.push(formatClimbCount(mySetRoutes.length));
+    const sep = getLang() === 'ja' ? '・' : ', ';
+    document.getElementById('logbook-backup-sub').textContent = t('profile.backupSubDetail', { summary: parts.join(sep) });
   }
 
   // Progressive Search (revealed once user has >= 6 total logbook/set items)
@@ -5893,7 +6022,7 @@ function renderAccountModalStats() {
         rows.push({
           route: null,
           archived: true,
-          name: item.asc.routeName || 'Archived Climb',
+          name: item.asc.routeName || t('ascent.archivedClimb'),
           gradeIndex: typeof item.asc.gradeIndex === 'number' ? item.asc.gradeIndex : 2,
           focus: item.asc.routeFocus || 'wall_D',
           setterName: item.asc.routeSetterName || '',
@@ -5923,7 +6052,7 @@ function renderAccountModalStats() {
   }
   if (q) {
     rows = rows.filter((x) => {
-      const wName = (WALL_LABELS[x.focus] || '').toLowerCase();
+      const wName = getWallLabel(x.focus).toLowerCase();
       const gTxt = getGradeInfo(x.gradeIndex).short.toLowerCase();
       return x.name.toLowerCase().includes(q) || wName.includes(q) || gTxt.includes(q) || (x.setterName || '').toLowerCase().includes(q);
     });
@@ -5960,9 +6089,9 @@ function renderAccountModalStats() {
     if (item.archived) b.disabled = true;
 
     const when = formatRelativeTime(item.at);
-    const subParts = [WALL_LABELS[item.focus] || 'Gym'];
+    const subParts = [getWallLabel(item.focus)];
     if (item.kind === 'set' && item.route) {
-      subParts.push(`${item.route.topCount || 0} top${item.route.topCount === 1 ? '' : 's'}`);
+      subParts.push(formatTopCount(item.route.topCount || 0, { lower: true }));
     } else {
       if (item.setterName && item.setterName !== 'Home Gym' && item.setterName !== 'Wall Tape') {
         subParts.push(item.setterName);
@@ -5971,23 +6100,23 @@ function renderAccountModalStats() {
     }
 
     let tagCls = 'is-zone';
-    let tagLbl = 'Zoned';
+    let tagLbl = t('ascent.zoned');
     if (item.archived) {
       tagCls = 'is-muted';
-      tagLbl = item.kind === 'top' ? 'Topped · Archived' : 'Archived';
+      tagLbl = item.kind === 'top' ? t('ascent.toppedArchived') : t('ascent.archived');
     } else if (item.kind === 'set') {
       tagCls = 'is-set';
-      tagLbl = 'Set';
+      tagLbl = t('profile.filterSet');
     } else if (item.kind === 'top') {
       if (item.podiumRank >= 1 && item.podiumRank <= 3) {
         tagCls = `is-medal-${item.podiumRank}`;
         tagLbl = `${formatPodiumLabel(item.podiumRank, { short: true })}${item.flash ? ' · ⚡' : ''}`;
       } else if (item.flash) {
         tagCls = 'is-flash';
-        tagLbl = '⚡ Flash';
+        tagLbl = t('ascent.flashPill');
       } else {
         tagCls = 'is-top';
-        tagLbl = 'Topped';
+        tagLbl = t('ascent.topped');
       }
     }
 
@@ -5999,7 +6128,7 @@ function renderAccountModalStats() {
           <span class="route-row-sub">${escapeHtml(subParts.join(' · '))}</span>
         </span>
       </span>
-      <span class="row-status-tag ${tagCls}">${tagLbl}</span>
+      <span class="row-status-tag ${tagCls}">${escapeHtml(tagLbl)}</span>
     `;
     if (item.route) {
       b.addEventListener('click', () => jumpToClimbFromModal(dlg, item.route));
@@ -6011,8 +6140,8 @@ function renderAccountModalStats() {
       const sh = document.createElement('button');
       sh.type = 'button';
       sh.className = 'row-share-btn';
-      sh.setAttribute('aria-label', `Share ${item.route.name} QR code`);
-      sh.title = 'Share QR';
+      sh.setAttribute('aria-label', t('profile.shareRowQrAria', { name: item.route.name }));
+      sh.title = t('profile.shareRowQrTitle');
       sh.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h6"/></svg>`;
       sh.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -6031,10 +6160,10 @@ function renderAccountModalStats() {
   if (rows.length === 0) {
     const hasFilter = activeFilterParts.length > 0 || Boolean(q);
     emptyNote.textContent = state.logbookFilter === 'set'
-      ? 'Tap + to set your first climb on any wall.'
+      ? t('profile.emptySet')
       : hasFilter
-        ? 'No climbs match your active filters.'
-        : 'Log a Zone or Top on any climb to start your personal collection.';
+        ? t('profile.emptyFiltered')
+        : t('profile.emptyDefault');
     exploreBtn.hidden = hasFilter;
   }
 }
@@ -6055,7 +6184,7 @@ function exportLogbookJson() {
   a.download = `open-climb-logbook-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
-  showToast('Exported logbook backup (JSON)', 2200, { allowOverModal: true });
+  showToast(t('toast.exportedJson'), 2200, { allowOverModal: true });
 }
 
 async function importLogbookJsonFile(file) {
@@ -6064,7 +6193,7 @@ async function importLogbookJsonFile(file) {
     const text = await file.text();
     const data = JSON.parse(text);
     if (!data || typeof data !== 'object' || (!data.ascents && !data.localRoutes)) {
-      throw new Error('Not a valid Open Climb backup file.');
+      throw new Error(t('toast.invalidBackup'));
     }
     if (data.ascents && typeof data.ascents === 'object') {
       const incoming = data.ascents.items && typeof data.ascents.items === 'object' ? data.ascents.items : data.ascents;
@@ -6091,18 +6220,18 @@ async function importLogbookJsonFile(file) {
     if (state.authSession && isCloudReady()) {
       handleAuthSessionChange(state.authSession).catch(() => {});
     }
-    showToast('Logbook backup imported', 2400, { allowOverModal: true });
+    showToast(t('toast.importedBackup'), 2400, { allowOverModal: true });
   } catch (err) {
-    showToast('Import failed: ' + err.message, 3000, { allowOverModal: true });
+    showToast(t('toast.importFailed', { msg: err.message }), 3000, { allowOverModal: true });
   }
 }
 
 async function handleResetLocalCache() {
   const ok = await confirmAction({
-    title: 'Reset local cache?',
-    desc: 'Clears local guest sends, cached climbs, and preferences on this browser. Linked Google cloud data stays safe.',
-    okLabel: 'Reset Cache',
-    cancelLabel: 'Keep',
+    title: t('confirm.resetCacheTitle'),
+    desc: t('confirm.resetCacheDesc'),
+    okLabel: t('confirm.resetCacheOk'),
+    cancelLabel: t('confirm.keep'),
   });
   if (!ok) return;
   clearCloudSessionCaches();
@@ -6134,16 +6263,16 @@ async function handleResetLocalCache() {
   }
   renderRouteLists();
   renderAccountUI();
-  showToast('Local cache cleared', 2200, { allowOverModal: true });
+  showToast(t('toast.cacheCleared'), 2200, { allowOverModal: true });
 }
 
 async function seedStarterRoutesToCloud() {
   if (!state.authSession || !isCloudReady()) {
-    showToast('Cloud sync not ready yet', 2200, { allowOverModal: true });
+    showToast(t('toast.cloudNotReady'), 2200, { allowOverModal: true });
     return;
   }
   if (!state.cloudUser?.isAdmin) {
-    showToast('Sign in with an Admin email listed in Firestore /admins to seed official climbs', 3400, { allowOverModal: true });
+    showToast(t('toast.adminSeedReq'), 3400, { allowOverModal: true });
     return;
   }
   const existingCloudIds = new Set(state.routes.filter((r) => r.source === 'cloud').map((r) => r.id));
@@ -6161,7 +6290,7 @@ async function seedStarterRoutesToCloud() {
   const fresh = await fetchCloudRoutes({ force: true });
   mergeCloudRoutes(fresh);
   showToast(
-    count > 0 ? `Seeded ${count} new starter climb${count === 1 ? '' : 's'} to Firestore` : 'All starter climbs are already live in Firestore',
+    count > 0 ? t('toast.seededCount', { n: count, s: count === 1 ? '' : 's' }) : t('toast.seededAllDone'),
     2800,
     { allowOverModal: true }
   );
@@ -6311,7 +6440,7 @@ function populateSaveModalControls() {
     b.type = 'button';
     b.className = 'tape-opt';
     b.style.background = tc.hex;
-    b.setAttribute('aria-label', `${tc.name} tape`);
+    b.setAttribute('aria-label', t('save.tapeAria', { color: getTapeColorName(tc.id) }));
     b.setAttribute('aria-pressed', String(state.draftTapeColor === tc.hex));
     b.addEventListener('click', () => {
       state.draftTapeColor = tc.hex;
@@ -6340,7 +6469,7 @@ function detectPrimaryWallFromHolds(holdsMap) {
 function openSaveModal() {
   const roles = Object.values(state.selected);
   if (roles.length === 0) {
-    showToast('Tap at least one hold on the wall first', 1800);
+    showToast(t('toast.tapHoldFirst'), 1800);
     return;
   }
 
@@ -6348,13 +6477,16 @@ function openSaveModal() {
   const startCount = roles.filter((r) => r.startsWith('start')).length;
   const topCount = roles.filter((r) => r === 'top').length;
 
-  document.getElementById('save-summary-pill').textContent =
-    `${WALL_LABELS[wall] || 'Wall'} · ${roles.length} hold${roles.length === 1 ? '' : 's'}${startCount ? ` · ${startCount} Start` : ''}${topCount ? ` · ${topCount} Top` : ''}`;
+  const summaryBits = [getWallLabel(wall), formatHoldCount(roles.length)];
+  if (startCount) summaryBits.push(t('save.summaryStart', { n: startCount }));
+  if (topCount) summaryBits.push(t('save.summaryTop', { n: topCount }));
+  document.getElementById('save-summary-pill').textContent = summaryBits.join(' · ');
 
   const warn = document.getElementById('save-warn-note');
   if (!startCount || !topCount) {
-    const missing = [!startCount ? 'Start' : '', !topCount ? 'Top' : ''].filter(Boolean).join(' & ');
-    warn.textContent = `No ${missing} hold tagged yet — you can still publish or tap Back to add one.`;
+    const missingJoin = getLang() === 'ja' ? '・' : ' & ';
+    const missing = [!startCount ? t('setter.toolStart') : '', !topCount ? t('setter.toolTop') : ''].filter(Boolean).join(missingJoin);
+    warn.textContent = t('save.warnMissing', { missing });
     warn.hidden = false;
   } else {
     warn.hidden = true;
@@ -6388,19 +6520,19 @@ function openSaveModal() {
   }
 
   document.getElementById('setter-credit-preview').textContent = isAdminEditingOther
-    ? `Editing as Admin · Original author credit (${existingForEdit.setterName || 'Climber'}) preserved`
+    ? t('save.creditAdmin', { author: existingForEdit.setterName || t('profile.climberFallback') })
     : me.isLinked
-      ? `Publishing to cloud as ${me.name}`
+      ? t('save.creditLinked', { name: me.name })
       : me.isAnonymous
-        ? `Publishing as ${me.name} · Link Google in Settings to sync across devices`
+        ? t('save.creditAnon', { name: me.name })
         : me.hasCustomName
-          ? `Saving locally as ${me.name}`
-          : 'Saved on device · Shareable via QR immediately';
+          ? t('save.creditLocal', { name: me.name })
+          : t('save.creditDevice');
 
-  document.getElementById('save-modal-title').textContent = isEdit ? 'Update Climb' : 'Publish Climb';
+  document.getElementById('save-modal-title').textContent = isEdit ? t('save.titleUpdate') : t('save.titlePublish');
   const btn = document.getElementById('save-confirm-btn');
   btn.disabled = false;
-  btn.textContent = isEdit ? 'Save Changes' : 'Publish Climb';
+  btn.textContent = isEdit ? t('save.btnSave') : t('save.btnPublish');
 
   document.getElementById('save-modal').showModal();
   if (!isCoarsePointer()) {
@@ -6414,12 +6546,12 @@ async function confirmSaveRoute() {
   const confirmBtn = document.getElementById('save-confirm-btn');
   if (confirmBtn) {
     confirmBtn.disabled = true;
-    confirmBtn.textContent = 'Publishing…';
+    confirmBtn.textContent = t('save.btnPublishing');
   }
 
   try {
     const gInfo = getGradeInfo(state.draftGradeIdx);
-    const name = document.getElementById('route-name').value.trim() || `${gInfo.short} Climb`;
+    const name = document.getElementById('route-name').value.trim() || t('save.defaultClimbName', { grade: gInfo.short });
     const notes = document.getElementById('route-notes').value.trim();
     const isGym = document.getElementById('save-is-gym-tape').checked;
     state.draftCategory = isGym ? 'gym' : 'custom';
@@ -6533,7 +6665,7 @@ async function confirmSaveRoute() {
       } catch (err) {
         console.warn('Cloud publish failed, saved locally:', err);
         if (!isNew) {
-          showToast('Permission denied — only the author or a backend Admin can edit this climb', 3400, { allowOverModal: true });
+          showToast(t('toast.permissionDenied'), 3400, { allowOverModal: true });
           return;
         }
       }
@@ -6553,13 +6685,13 @@ async function confirmSaveRoute() {
     if (isNew) {
       setTimeout(() => openRouteShareModal(savedRoute, { postPublish: true }), 220);
     } else {
-      showToast(`Updated "${savedRoute.name}"`, 2000);
+      showToast(t('toast.updatedClimb', { name: savedRoute.name }), 2000);
     }
   } finally {
     state.isPublishing = false;
     if (confirmBtn) {
       confirmBtn.disabled = false;
-      confirmBtn.textContent = state.editingRouteId ? 'Save Changes' : 'Publish Climb';
+      confirmBtn.textContent = state.editingRouteId ? t('save.btnSave') : t('save.btnPublish');
     }
   }
 }
@@ -6625,7 +6757,7 @@ function initCopyButtons() {
     const tip = button.nextElementSibling;
     clearTimeout(timers.get(button));
     button.toggleAttribute('data-copied', ok);
-    if (tip) tip.textContent = ok ? 'Copied' : 'Copy failed';
+    if (tip) tip.textContent = ok ? t('qr.copied') : t('qr.copyFailed');
     timers.set(button, setTimeout(() => {
       button.removeAttribute('data-copied');
       if (tip) tip.textContent = '';
@@ -6673,15 +6805,42 @@ function initClimbDockSwipe() {
   }, { passive: true });
 }
 
+function initFirstVisitLanguagePrompt() {
+  const dlg = document.getElementById('lang-modal');
+  const form = document.getElementById('lang-picker-form');
+  if (!dlg || !form) return;
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const chosen = e.submitter?.value === 'en' ? 'en' : 'ja';
+    haptic(10);
+    applyLanguage(chosen, { persist: true, announceSwitch: false });
+    closeModalAnimated(dlg, chosen);
+  });
+
+  dlg.addEventListener('close', () => {
+    const val = dlg.returnValue;
+    dlg.returnValue = '';
+    if (!hasStoredLang()) {
+      const fallback = val === 'en' ? 'en' : 'ja';
+      applyLanguage(fallback, { persist: true, announceSwitch: false });
+    }
+  });
+
+  if (!hasStoredLang()) {
+    requestAnimationFrame(() => {
+      if (!dlg.open) dlg.showModal();
+    });
+  }
+}
+
 // ============================================================================
 // BOOTSTRAP
 // ============================================================================
 async function boot() {
   loadLocalStore();
+  applyLanguage(detectInitialLang(), { persist: false, announceSwitch: false });
   applyThemePreference(state.themePref, false);
-  buildWallCapsules();
-  populateSaveModalControls();
-  initBadgeCustomizer();
   initCategoryTabs();
   initBottomSheetGestures();
   initDialogAnimatedDismiss();
@@ -6731,7 +6890,7 @@ async function boot() {
     activateCategoryTab(targetRoute.category, true);
     renderRouteLists();
     enterClimbMode(targetRoute, { fly: true });
-    showToast(`Opened "${targetRoute.name}" (${formatGradeText(getGradeInfo(targetRoute.gradeIndex))})`, 2400);
+    showToast(t('toast.openedShared', { name: targetRoute.name, grade: formatGradeText(getGradeInfo(targetRoute.gradeIndex)) }), 2400);
   } else {
     setWallFilter(initialWall, { fly: false, instantThumb: true });
     if (isDesktopLayout()) {
@@ -6949,12 +7108,13 @@ async function boot() {
 
   document.getElementById('undo-btn').addEventListener('click', undoLastEdit);
   document.getElementById('clear-holds-btn').addEventListener('click', async () => {
-    if (!Object.keys(state.selected).length) return;
+    const n = Object.keys(state.selected).length;
+    if (!n) return;
     const ok = await confirmAction({
-      title: 'Clear all holds?',
-      desc: `Remove all ${Object.keys(state.selected).length} selected holds from this draft?`,
-      okLabel: 'Clear',
-      cancelLabel: 'Keep',
+      title: t('confirm.clearHoldsTitle'),
+      desc: t('confirm.clearHoldsDesc', { n }),
+      okLabel: t('confirm.clearOk'),
+      cancelLabel: t('confirm.keep'),
     });
     if (!ok) return;
     pushUndo();
@@ -7120,7 +7280,15 @@ async function boot() {
     applyBadgeChange({ useGooglePhoto: e.target.checked });
   });
 
-  // Appearance, Grade Scale & Climbing Preferences
+  // Language, Appearance, Grade Scale & Climbing Preferences
+  for (const b of document.querySelectorAll('#lang-seg-control button')) {
+    b.addEventListener('click', () => {
+      const next = b.dataset.langChoice === 'en' ? 'en' : 'ja';
+      if (next === getLang()) return;
+      haptic(8);
+      applyLanguage(next, { persist: true, announceSwitch: true });
+    });
+  }
   for (const b of document.querySelectorAll('#theme-seg-control button')) {
     b.addEventListener('click', () => applyThemePreference(b.dataset.themeChoice, true));
   }
@@ -7150,6 +7318,9 @@ async function boot() {
 
   window.addEventListener('storage', (e) => {
     if (e.key === THEME_KEY) applyThemePreference(e.newValue || 'dark', false);
+    if (e.key === LANG_KEY && (e.newValue === 'ja' || e.newValue === 'en')) {
+      applyLanguage(e.newValue, { persist: false, announceSwitch: false });
+    }
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (state.themePref === 'light dark') applyThemePreference('light dark', false);
@@ -7159,10 +7330,10 @@ async function boot() {
   document.getElementById('google-signin-btn').addEventListener('click', triggerGoogleLinkFlow);
   document.getElementById('google-signout-btn').addEventListener('click', async () => {
     const ok = await confirmAction({
-      title: 'Sign out of Google?',
-      desc: 'Clears your synced sends from this browser so a shared device starts fresh as Guest. Your cloud data stays safe.',
-      okLabel: 'Sign Out',
-      cancelLabel: 'Stay Signed In',
+      title: t('confirm.signOutTitle'),
+      desc: t('confirm.signOutDesc'),
+      okLabel: t('confirm.signOutOk'),
+      cancelLabel: t('confirm.staySignedIn'),
     });
     if (!ok) return;
     // Wipe cached ascents & guest name BEFORE signOutGoogle() so they never leak to a fresh anon UID!
@@ -7176,13 +7347,13 @@ async function boot() {
     await signOutGoogle();
     renderRouteLists();
     renderAccountUI();
-    showToast('Signed out — continuing as Guest', 2200, { allowOverModal: true });
+    showToast(t('toast.signedOut'), 2200, { allowOverModal: true });
   });
 
   const refreshCloud = async () => {
     const list = await fetchCloudRoutes({ force: true });
     mergeCloudRoutes(list);
-    showToast('Climbs synced', 1600, { allowOverModal: true });
+    showToast(t('toast.climbsSynced'), 1600, { allowOverModal: true });
   };
   document.getElementById('cloud-refresh-btn').addEventListener('click', refreshCloud);
   document.getElementById('guest-refresh-btn').addEventListener('click', refreshCloud);
@@ -7221,10 +7392,10 @@ async function boot() {
     const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;
     const win = window.open('', '_blank', 'width=680,height=840');
     if (!win) {
-      showToast('Allow popups to print placard, or download SVG', 2600, { allowOverModal: true });
+      showToast(t('toast.allowPopupsPrint'), 2600, { allowOverModal: true });
       return;
     }
-    win.document.write(`<!doctype html><html><head><title>Open Climb QR Placard</title><style>body{margin:0;display:grid;place-items:center;min-height:100vh;background:#fff}svg{width:min(92vw,560px);height:auto}@media print{body{background:#fff}}</style></head><body>${svgHtml}<script>window.onload=function(){window.print();}<\/script></body></html>`);
+    win.document.write(`<!doctype html><html lang="${getLang()}"><head><title>${escapeHtml(t('gymQr.printTitle'))}</title><style>body{margin:0;display:grid;place-items:center;min-height:100vh;background:#fff}svg{width:min(92vw,560px);height:auto}@media print{body{background:#fff}}</style></head><body>${svgHtml}<script>window.onload=function(){window.print();}<\/script></body></html>`);
     win.document.close();
   });
 
@@ -7236,9 +7407,9 @@ async function boot() {
       saveRuntimeFirebaseConfig(parsed);
       const res = await initCloud({ onAuthChange: handleAuthSessionChange });
       renderAccountUI();
-      showToast(res.connected ? 'Cloud connected' : 'Config saved (check keys)', 2400, { allowOverModal: true });
+      showToast(res.connected ? t('toast.cloudConnected') : t('toast.configSavedCheck'), 2400, { allowOverModal: true });
     } catch (err) {
-      showToast('Invalid JSON: ' + err.message, 2600, { allowOverModal: true });
+      showToast(t('toast.invalidJson', { msg: err.message }), 2600, { allowOverModal: true });
     }
   });
   document.getElementById('firebase-cfg-clear').addEventListener('click', async () => {
@@ -7246,7 +7417,7 @@ async function boot() {
     state.cloudUser = null;
     state.authSession = null;
     renderAccountUI();
-    showToast('Disconnected cloud config', 2000, { allowOverModal: true });
+    showToast(t('toast.disconnectedCloud'), 2000, { allowOverModal: true });
   });
 
   // 2D Zoom controls
@@ -7278,9 +7449,11 @@ async function boot() {
       enterSpatialMode({ flyToCurrentWall: false });
     }
   });
+  // First-visit language selector prompt (shown once until user picks 日本語 or English)
+  initFirstVisitLanguagePrompt();
 }
 
 boot().catch((err) => {
   console.error(err);
-  showToast('Load error: ' + err.message, 5000, { allowOverModal: true });
+  showToast(t('toast.loadError', { msg: err.message }), 5000, { allowOverModal: true });
 });

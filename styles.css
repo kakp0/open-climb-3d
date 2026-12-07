@@ -21,9 +21,39 @@
   }
 
   /* ---- Native Apple System Typography (SF Pro + Hiragino Sans) ---- */
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
-  --font-ui:      -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
-  --font-jp:      "Hiragino Sans", "SF Pro Rounded", -apple-system, "Yu Gothic", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+  --font-ui:      -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+  --font-jp:      "Hiragino Sans", "Hiragino Kaku Gothic ProN", "SF Pro Rounded", -apple-system, "Yu Gothic", "Noto Sans JP", sans-serif;
+}
+
+:root[lang="ja"] {
+  --font-display: "Hiragino Sans", "Hiragino Kaku Gothic ProN", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+  --font-ui:      "Hiragino Sans", "Hiragino Kaku Gothic ProN", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+}
+
+:root[lang="ja"] body {
+  line-height: 1.5;
+  line-break: strict;
+}
+
+:root[lang="ja"] .modal-head h1,
+:root[lang="ja"] .inspector-title,
+:root[lang="ja"] .dock-climb-title,
+:root[lang="ja"] .identity-name,
+:root[lang="ja"] .empty-collection-title {
+  font-feature-settings: "palt" 1;
+  text-wrap: balance;
+}
+
+:root[lang="ja"] .modal-sub,
+:root[lang="ja"] .beta-notes-text,
+:root[lang="ja"] .empty-collection-sub,
+:root[lang="ja"] .credit-note {
+  word-break: auto-phrase;
+  text-wrap: pretty;
+}
+
+:root {
 
   /* ---- Warm Obsidian (Dark Default) & Warm Chalk (Light) Studio Surfaces ---- */
   --stage-bg-top: light-dark(#F4F2EE, #1D1B19);
@@ -4425,6 +4455,154 @@ dialog[data-closing]::backdrop {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
+}
+
+/* ---- First-Visit Bilingual Language Picker Modal ---- */
+.modal-dialog.is-lang-picker {
+  max-width: 392px;
+}
+
+.lang-picker-body {
+  padding: 1.45rem 1.25rem 1.35rem;
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.lang-picker-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  align-self: center;
+  padding: 0.35rem 0.78rem;
+  border-radius: var(--r-pill);
+  background: var(--surface-subtle);
+  border: 0.5px solid var(--rule);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+}
+
+.lang-picker-title {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  text-wrap: balance;
+}
+
+.lang-title-sep {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+
+.lang-choice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+}
+
+.lang-choice-card {
+  width: 100%;
+  min-block-size: 66px;
+  padding: 0.85rem 1.05rem;
+  border-radius: var(--r-card);
+  background: var(--surface-card);
+  border: 1px solid var(--rule-strong);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 180ms var(--spring-snappy);
+}
+
+.lang-choice-card:hover {
+  background: var(--surface-subtle);
+  border-color: var(--accent);
+}
+
+.lang-choice-card.is-recommended {
+  border-color: light-dark(rgba(204, 82, 43, 0.42), rgba(229, 108, 68, 0.52));
+  background: light-dark(rgba(204, 82, 43, 0.05), rgba(229, 108, 68, 0.10));
+}
+
+.lang-choice-card.is-recommended:hover {
+  background: light-dark(rgba(204, 82, 43, 0.10), rgba(229, 108, 68, 0.16));
+}
+
+.lang-choice-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.lang-choice-native {
+  font-family: var(--font-display);
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.lang-choice-sub {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lang-choice-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.lang-choice-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 0.2rem 0.48rem;
+  border-radius: var(--r-pill);
+  background: var(--surface-subtle);
+  border: 0.5px solid var(--rule);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.lang-choice-card.is-recommended .lang-choice-badge {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.lang-picker-foot {
+  margin: 0.1rem 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.14rem;
+  text-align: center;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+
+.lang-foot-en {
+  opacity: 0.82;
 }
 
 /* ============================================================================
