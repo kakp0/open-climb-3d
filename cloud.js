@@ -1,27 +1,30 @@
 /**
- * Optional Google Cloud / Firebase Spark Free-Tier Sync Layer (v11).
+ * Open Climb 3D — Firebase Spark Free-Tier Sync Layer (v13)
  *
- * Key upgrades in v11:
- *  - Chronological order-of-completion Leaderboards (`status == 'top'`, `toppedAt ASC`, limit 50)
- *    with lazy unranked `Zones` tab + `getCountFromServer` exact rank for #51+ finishers.
- *  - Dedicated immutable server `toppedAt` / `zonedAt` timestamps on `/users/{uid}/ascents` and
- *    `/routes/{routeId}/sends` (blocking Zone->Top backdating and keeping Flash toggles rank-safe!).
- *  - Two-layer self-healing Podium (`firstAscents[0..2]`): verified `#4` atomic promotion on
- *    podium un-top + strictly-improving `reconcileRouteFirstAscents()` on leaderboard open.
- *  - Post-top 1-tap unnamed-guest claim (`claimOpenPodiumAfterNaming`) inheriting server `toppedAt`.
- *  - Read-time `/profiles/{uid}` badge & nickname hydration (10-min cache, 0 send fanout writes).
- *  - Incremental personal ascent delta sync (`updatedAt > sinceMs`), route metadata snapshots for
- *    archived climbs, pre-switch `mode === 'merged'` cleanup hook, and atomic route+sends batch delete.
- *  - Backend `/admins/{email}` verification + author-preserving Admin edits & official route flags.
+ * Hardening & Features in v13:
+ *  - Lazy anonymous authentication on first write (zero auth/too-many-requests storms on gym Wi-Fi NAT!)
+ *  - Strict hex color (#RRGGBB) & beta video URL allowlist sanitization on read & write (FIX-2)
+ *  - Firestore persistentLocalCache() for offline basement-gym reads (IDEA-3)
+ *  - Paginated fetchCloudRoutes() past 200 climbs + 10-min TTL cache (FIX-4)
+ *  - Fixed reconcileRouteFirstAscents() timestamp tolerance (eliminates phantom writes & cache wipes!)
+ *  - Safe returning-Google merge + LINE/Instagram in-app browser detection + redirect error recovery (FIX-5, FIX-8)
+ *  - Paginated orphan-free deleteCloudRoute() + Reset-Cache anonymous sign-out (FIX-11)
+ *  - Projects (宿題), Crew Pins (仲間), Climber Height, Quality Recommend & Felt Grade Consensus,
+ *    Spoiler-gated Beta Video URLs/Tips, Lazy Gym Pulse (15 reads max), and Broken-Hold Reports!
  */
 
 import { FIREBASE_CONFIG } from './firebase-config.js?v=10';
 
 const RUNTIME_CFG_KEY = 'open_climb_firebase_cfg_v6';
-const ROUTES_CACHE_KEY = 'open_climb_cloud_routes_cache_v11';
+const ROUTES_CACHE_KEY = 'open_climb_cloud_routes_cache_v13';
+const PROFILES_SESSION_KEY = 'open_climb_public_profiles_v13';
 const ROUTES_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const PROFILE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const PULSE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const SDK_VER = '11.6.1';
+
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+const BETA_VIDEO_URL_RE = /^https:\/\/([a-zA-Z0-9-]+\.)?(instagram\.com|youtube\.com|youtu\.be|x\.com|twitter\.com|tiktok\.com)\/.+/;
 
 let fbApp = null;
 let fbAuth = null;
@@ -29,13 +32,81 @@ let fbDb = null;
 let sdk = null;
 let currentAuthUser = null;
 let cloudReady = false;
-let anonAttempted = false;
+let anonSignInPromise = null;
 
 // In-session caches to stay well inside Spark 50k reads/day
 const routeSendsCache = new Map();     // `${routeId}:${status}` -> { at, list }
 const publicProfileCache = new Map();  // uid -> { at, profile }
 const profileInflight = new Map();     // uid -> Promise
 const climberSendsCache = new Map();   // uid -> { at, list }
+let gymPulseCache = null;              // { at, list }
+
+// Hydrate short-lived publicProfileCache from sessionStorage so page reloads save reads
+try {
+  const raw = sessionStorage.getItem(PROFILES_SESSION_KEY);
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    const now = Date.now();
+    if (parsed && typeof parsed === 'object') {
+      for (const [uid, entry] of Object.entries(parsed)) {
+        if (entry && typeof entry.at === 'number' && (now - entry.at) < PROFILE_CACHE_TTL_MS) {
+          publicProfileCache.set(uid, entry);
+        }
+      }
+    }
+  }
+} catch (_) {}
+
+function persistProfileCacheSoon() {
+  try {
+    const obj = {};
+    let count = 0;
+    const now = Date.now();
+    for (const [uid, entry] of publicProfileCache.entries()) {
+      if ((now - entry.at) < PROFILE_CACHE_TTL_MS && count < 80) {
+        obj[uid] = entry;
+        count++;
+      }
+    }
+    sessionStorage.setItem(PROFILES_SESSION_KEY, JSON.stringify(obj));
+  } catch (_) {}
+}
+
+export function sanitizeHexColor(v) {
+  const s = String(v || '').trim();
+  return HEX_COLOR_RE.test(s) ? s : '';
+}
+
+export function sanitizeBetaVideoUrl(v) {
+  const s = String(v || '').trim().slice(0, 300);
+  if (!s) return '';
+  return BETA_VIDEO_URL_RE.test(s) ? s : '';
+}
+
+export function isValidBetaVideoUrl(v) {
+  const s = String(v || '').trim();
+  if (!s) return true;
+  return s.length <= 300 && BETA_VIDEO_URL_RE.test(s);
+}
+
+export function sanitizeHeightCm(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < 100 || n > 230) return null;
+  return n;
+}
+
+/** Detect LINE / Instagram / Facebook / WeChat in-app WebViews where Google OAuth blocks popups */
+export function detectInAppBrowser() {
+  try {
+    const ua = navigator.userAgent || '';
+    if (/\bLine\//i.test(ua)) return 'LINE';
+    if (/\bInstagram\b/i.test(ua)) return 'Instagram';
+    if (/\b(FBAN|FBAV)\b/i.test(ua)) return 'Facebook';
+    if (/\bMicroMessenger\b/i.test(ua)) return 'WeChat';
+  } catch (_) {}
+  return '';
+}
 
 export function toEpochMs(v) {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
@@ -46,10 +117,12 @@ export function toEpochMs(v) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+export function hasStaticFirebaseConfig() {
+  return Boolean(FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
+}
+
 export function getActiveFirebaseConfig() {
-  if (FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId) {
-    return FIREBASE_CONFIG;
-  }
+  // Allow explicit runtime override to take precedence over bundled default when present
   try {
     const raw = localStorage.getItem(RUNTIME_CFG_KEY);
     if (raw) {
@@ -57,12 +130,17 @@ export function getActiveFirebaseConfig() {
       if (parsed && parsed.apiKey && parsed.projectId) return parsed;
     }
   } catch (_) {}
+  if (FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId) {
+    return FIREBASE_CONFIG;
+  }
   return null;
 }
 
 export function saveRuntimeFirebaseConfig(cfgObj) {
   if (!cfgObj || !cfgObj.apiKey || !cfgObj.projectId) {
-    throw new Error('Config must include at least apiKey and projectId.');
+    const e = new Error('INVALID_FIREBASE_CONFIG');
+    e.code = 'invalid-config';
+    throw e;
   }
   const clean = {
     apiKey: String(cfgObj.apiKey).trim(),
@@ -109,12 +187,35 @@ export function clearCloudSessionCaches() {
   publicProfileCache.clear();
   profileInflight.clear();
   climberSendsCache.clear();
+  gymPulseCache = null;
   try { localStorage.removeItem(ROUTES_CACHE_KEY); } catch (_) {}
+  try { sessionStorage.removeItem(PROFILES_SESSION_KEY); } catch (_) {}
 }
 
 function invalidateRouteSendsCache(routeId) {
   routeSendsCache.delete(`${routeId}:top`);
   routeSendsCache.delete(`${routeId}:zone`);
+  gymPulseCache = null;
+}
+
+/** Update a single cached route in localStorage without forcing a full 200-doc re-fetch */
+export function patchCachedCloudRoute(routeId, patchFn) {
+  if (!routeId || typeof patchFn !== 'function') return;
+  try {
+    const cached = JSON.parse(localStorage.getItem(ROUTES_CACHE_KEY) || 'null');
+    if (!cached || !Array.isArray(cached.routes)) return;
+    let touched = false;
+    cached.routes = cached.routes.map((r) => {
+      if (r.id === routeId) {
+        touched = true;
+        return patchFn(r);
+      }
+      return r;
+    });
+    if (touched) {
+      localStorage.setItem(ROUTES_CACHE_KEY, JSON.stringify(cached));
+    }
+  } catch (_) {}
 }
 
 async function loadFirebaseSdk() {
@@ -142,9 +243,16 @@ function serializeAuthUser(user, stored = {}) {
     displayName: effectiveName,
     googleName,
     photoURL: user.photoURL || '',
-    avatarColor: String(stored.avatarColor || ''),
-    avatarIcon: String(stored.avatarIcon || ''),
+    avatarColor: sanitizeHexColor(stored.avatarColor),
+    avatarIcon: String(stored.avatarIcon || '').slice(0, 24),
     useGooglePhoto: typeof stored.useGooglePhoto === 'boolean' ? stored.useGooglePhoto : true,
+    heightCm: sanitizeHeightCm(stored.heightCm),
+    projects: Array.isArray(stored.projects)
+      ? [...new Set(stored.projects.filter((x) => typeof x === 'string' && x.length > 0))].slice(0, 50)
+      : [],
+    crewUids: Array.isArray(stored.crewUids)
+      ? [...new Set(stored.crewUids.filter((x) => typeof x === 'string' && x.length > 0))].slice(0, 15)
+      : [],
   };
 }
 
@@ -161,7 +269,7 @@ async function checkIsAdmin(user) {
   }
 }
 
-/** Read stored custom nickname, badge & admin status; create initial doc only if missing! */
+/** Read stored custom nickname, badge, projects, crew, height & admin status */
 async function syncOrReadUserProfile(user, preferred = {}) {
   if (!user || !fbDb || !sdk) return serializeAuthUser(user, preferred);
   if (user.isAnonymous) {
@@ -174,6 +282,9 @@ async function syncOrReadUserProfile(user, preferred = {}) {
         avatarColor: d.avatarColor || preferred.avatarColor || '',
         avatarIcon: d.avatarIcon || preferred.avatarIcon || '',
         useGooglePhoto: typeof d.useGooglePhoto === 'boolean' ? d.useGooglePhoto : true,
+        heightCm: d.heightCm ?? preferred.heightCm ?? null,
+        projects: Array.isArray(d.projects) ? d.projects : (preferred.projects || []),
+        crewUids: Array.isArray(d.crewUids) ? d.crewUids : (preferred.crewUids || []),
       });
     } catch (_) {
       return serializeAuthUser(user, { ...preferred, isAdmin: false });
@@ -185,55 +296,106 @@ async function syncOrReadUserProfile(user, preferred = {}) {
     const [snap, isAdmin] = await Promise.all([sdk.getDoc(ref), checkIsAdmin(user)]);
     const d = snap.exists() ? snap.data() : {};
     const existingName = String(d.displayName || '').trim();
-    const finalName = (existingName || preferred.displayName || user.displayName || 'Climber').slice(0, 48);
-    const avatarColor = String(d.avatarColor || preferred.avatarColor || '');
-    const avatarIcon = String(d.avatarIcon || preferred.avatarIcon || '');
+    const finalName = (existingName || preferred.displayName || user.displayName || 'Climber').trim().slice(0, 48);
+    const avatarColor = sanitizeHexColor(d.avatarColor || preferred.avatarColor || '');
+    const avatarIcon = String(d.avatarIcon || preferred.avatarIcon || '').slice(0, 24);
     const useGooglePhoto = typeof d.useGooglePhoto === 'boolean'
       ? d.useGooglePhoto
       : (typeof preferred.useGooglePhoto === 'boolean' ? preferred.useGooglePhoto : true);
+    const heightCm = sanitizeHeightCm(d.heightCm ?? preferred.heightCm ?? null);
+    const projects = Array.isArray(d.projects) ? d.projects : (preferred.projects || []);
+    const crewUids = Array.isArray(d.crewUids) ? d.crewUids : (preferred.crewUids || []);
 
     if (!snap.exists() || (!existingName && finalName)) {
       const payload = {
         displayName: finalName,
         photoURL: user.photoURL || '',
+        useGooglePhoto,
         updatedAt: sdk.serverTimestamp(),
       };
       if (avatarColor) payload.avatarColor = avatarColor;
       if (avatarIcon) payload.avatarIcon = avatarIcon;
-      payload.useGooglePhoto = useGooglePhoto;
+      if (heightCm !== null) payload.heightCm = heightCm;
+      if (projects.length) payload.projects = projects.slice(0, 50);
+      if (crewUids.length) payload.crewUids = crewUids.slice(0, 15);
       await sdk.setDoc(ref, payload, { merge: true });
     }
-    return serializeAuthUser(user, { displayName: finalName, avatarColor, avatarIcon, useGooglePhoto, isAdmin });
+    return serializeAuthUser(user, {
+      displayName: finalName,
+      avatarColor,
+      avatarIcon,
+      useGooglePhoto,
+      heightCm,
+      projects,
+      crewUids,
+      isAdmin,
+    });
   } catch (_) {
     const isAdmin = await checkIsAdmin(user);
     return serializeAuthUser(user, { ...preferred, isAdmin });
   }
 }
 
-/** Persist Display Name & Custom Climber Badge to /users/{uid} AND public /profiles/{uid}! */
+/**
+ * Lazy Anonymous Auth (FIX-4):
+ * Only creates an anonymous Firebase Auth session when the user actually writes data
+ * (tops a climb, publishes a route, saves profile/projects/crew, reports a hold),
+ * keeping read-only QR scans completely zero-auth to protect gym Wi-Fi NAT quotas!
+ */
+export async function ensureCloudAuth() {
+  if (!cloudReady || !fbAuth || !sdk) return null;
+  if (fbAuth.currentUser) {
+    if (!currentAuthUser || currentAuthUser.uid !== fbAuth.currentUser.uid) {
+      currentAuthUser = await syncOrReadUserProfile(fbAuth.currentUser);
+    }
+    return currentAuthUser;
+  }
+  if (anonSignInPromise) return anonSignInPromise;
+  anonSignInPromise = (async () => {
+    try {
+      const res = await sdk.signInAnonymously(fbAuth);
+      currentAuthUser = await syncOrReadUserProfile(res.user);
+      return currentAuthUser;
+    } catch (err) {
+      console.info('Anonymous auth unavailable, continuing locally:', err.code || err.message);
+      return null;
+    } finally {
+      anonSignInPromise = null;
+    }
+  })();
+  return anonSignInPromise;
+}
+
+/** Persist Display Name, Badge & Optional Height to /users/{uid} AND public /profiles/{uid}! */
 export async function saveUserProfileToCloud({
   displayName,
   avatarColor = '',
   avatarIcon = '',
   useGooglePhoto = true,
+  heightCm = undefined,
   stats = null,
 } = {}) {
   const clean = String(displayName || '').trim().slice(0, 48);
   if (!clean) return false;
-  const cleanColor = String(avatarColor || '').slice(0, 16);
+  const cleanColor = sanitizeHexColor(avatarColor);
   const cleanIcon = String(avatarIcon || '').slice(0, 24);
   const usePhoto = Boolean(useGooglePhoto);
+  const cleanHeight = heightCm === undefined
+    ? (currentAuthUser?.heightCm ?? null)
+    : sanitizeHeightCm(heightCm);
 
-  if (currentAuthUser) {
-    currentAuthUser = {
-      ...currentAuthUser,
-      displayName: clean,
-      avatarColor: cleanColor,
-      avatarIcon: cleanIcon,
-      useGooglePhoto: usePhoto,
-    };
-  }
-  if (!cloudReady || !fbDb || !sdk || !currentAuthUser) return true;
+  if (!cloudReady || !fbDb || !sdk) return true;
+  await ensureCloudAuth();
+  if (!currentAuthUser) return false;
+
+  currentAuthUser = {
+    ...currentAuthUser,
+    displayName: clean,
+    avatarColor: cleanColor,
+    avatarIcon: cleanIcon,
+    useGooglePhoto: usePhoto,
+    heightCm: cleanHeight,
+  };
 
   const now = sdk.serverTimestamp();
   const effectivePhoto = (usePhoto && !currentAuthUser.isAnonymous && currentAuthUser.photoURL)
@@ -247,6 +409,7 @@ export async function saveUserProfileToCloud({
       avatarColor: cleanColor,
       avatarIcon: cleanIcon,
       useGooglePhoto: usePhoto,
+      heightCm: cleanHeight,
       updatedAt: now,
     };
     const publicPayload = {
@@ -255,6 +418,7 @@ export async function saveUserProfileToCloud({
       avatarColor: cleanColor,
       avatarIcon: cleanIcon,
       useGooglePhoto: usePhoto,
+      heightCm: cleanHeight,
       updatedAt: now,
     };
     if (stats && typeof stats === 'object') {
@@ -279,12 +443,14 @@ export async function saveUserProfileToCloud({
         avatarColor: cleanColor,
         avatarIcon: cleanIcon,
         useGooglePhoto: usePhoto,
+        heightCm: cleanHeight,
         topCount: publicPayload.topCount || 0,
         zoneCount: publicPayload.zoneCount || 0,
         faCount: publicPayload.faCount || 0,
         bestGradeIdx: typeof publicPayload.bestGradeIdx === 'number' ? publicPayload.bestGradeIdx : -1,
       },
     });
+    persistProfileCacheSoon();
     return true;
   } catch (err) {
     console.warn('Could not save profile to cloud:', err.message);
@@ -294,6 +460,34 @@ export async function saveUserProfileToCloud({
 
 export async function saveUserDisplayName(newName, extra = {}) {
   return saveUserProfileToCloud({ displayName: newName, ...extra });
+}
+
+/** Save user's bookmarked Projects (`宿題`, max 50) & Crew Pins (`仲間`, max 15) on /users/{uid} */
+export async function saveUserListsToCloud({ projects = null, crewUids = null, fallbackName = 'Climber' } = {}) {
+  if (!cloudReady || !fbDb || !sdk) return false;
+  await ensureCloudAuth();
+  if (!currentAuthUser) return false;
+  const payload = {
+    displayName: String(currentAuthUser.displayName || fallbackName || 'Climber').trim().slice(0, 48) || 'Climber',
+    updatedAt: sdk.serverTimestamp(),
+  };
+  if (Array.isArray(projects)) {
+    const clean = [...new Set(projects.filter((x) => typeof x === 'string' && x.length > 0 && x.length <= 128))].slice(0, 50);
+    payload.projects = clean;
+    currentAuthUser = { ...currentAuthUser, projects: clean };
+  }
+  if (Array.isArray(crewUids)) {
+    const clean = [...new Set(crewUids.filter((x) => typeof x === 'string' && x.length > 0 && x.length <= 128 && x !== currentAuthUser.uid))].slice(0, 15);
+    payload.crewUids = clean;
+    currentAuthUser = { ...currentAuthUser, crewUids: clean };
+  }
+  try {
+    await sdk.setDoc(sdk.doc(fbDb, 'users', currentAuthUser.uid), payload, { merge: true });
+    return true;
+  } catch (err) {
+    console.warn('Could not save user lists:', err.message);
+    return false;
+  }
 }
 
 export async function initCloud({ onAuthChange } = {}) {
@@ -308,24 +502,41 @@ export async function initCloud({ onAuthChange } = {}) {
     const s = await loadFirebaseSdk();
     fbApp = s.getApps().length ? s.getApps()[0] : s.initializeApp(cfg);
     fbAuth = s.getAuth(fbApp);
-    fbDb = s.getFirestore(fbApp);
+
+    // Enable Firestore IndexedDB offline cache when supported (IDEA-3)
+    try {
+      if (typeof s.initializeFirestore === 'function' && typeof s.persistentLocalCache === 'function') {
+        const tabManager = typeof s.persistentMultipleTabManager === 'function'
+          ? s.persistentMultipleTabManager()
+          : undefined;
+        fbDb = s.initializeFirestore(fbApp, {
+          localCache: s.persistentLocalCache(tabManager ? { tabManager } : {}),
+        });
+      } else {
+        fbDb = s.getFirestore(fbApp);
+      }
+    } catch (_) {
+      fbDb = s.getFirestore(fbApp);
+    }
     cloudReady = true;
 
+    // Recover redirect sign-in cleanly, including returning-Google credential-already-in-use (FIX-5)!
     try {
       await s.getRedirectResult(fbAuth);
-    } catch (_) {}
-
-    s.onAuthStateChanged(fbAuth, async (user) => {
-      if (!user && !anonAttempted) {
-        anonAttempted = true;
-        try {
-          await s.signInAnonymously(fbAuth);
-          return;
-        } catch (err) {
-          console.info('Anonymous auth unavailable, using local device cache:', err.code || err.message);
+    } catch (redirectErr) {
+      if (redirectErr?.code === 'auth/credential-already-in-use' || redirectErr?.code === 'auth/email-already-in-use') {
+        const cred = s.GoogleAuthProvider.credentialFromError(redirectErr);
+        if (cred) {
+          try {
+            await s.signInWithCredential(fbAuth, cred);
+          } catch (_) {}
         }
       }
+    }
 
+    // Read-only QR guests do NOT eagerly call signInAnonymously() (protects shared gym Wi-Fi NAT!)
+    // Existing signed-in or previously-created anonymous sessions restore automatically here.
+    s.onAuthStateChanged(fbAuth, async (user) => {
       currentAuthUser = user ? await syncOrReadUserProfile(user) : null;
       onAuthChange?.(currentAuthUser);
     });
@@ -341,23 +552,40 @@ export async function initCloud({ onAuthChange } = {}) {
 
 /**
  * Link an anonymous guest UID to Google in-place via linkWithPopup(),
- * or cleanly clean up anonymous sends/routes BEFORE switching into a returning Google account!
+ * or cleanly switch into a returning Google account WITHOUT risking data loss if user cancels!
  */
 export async function linkOrSignInWithGoogle({
   preferredNickname = '',
   avatarColor = '',
   avatarIcon = '',
   useGooglePhoto = true,
+  heightCm = null,
   beforeMergedSwitch = null,
 } = {}) {
   if (!cloudReady || !fbAuth || !sdk) {
-    throw new Error('Cloud sync is not configured.');
+    const e = new Error('CLOUD_NOT_CONFIGURED');
+    e.code = 'cloud-not-configured';
+    throw e;
   }
+  const iab = detectInAppBrowser();
+  if (iab) {
+    const e = new Error(`IN_APP_BROWSER:${iab}`);
+    e.code = 'auth/in-app-browser';
+    e.inAppBrowser = iab;
+    throw e;
+  }
+
   const provider = new sdk.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   const cur = fbAuth.currentUser;
   const prevAnonUid = cur && cur.isAnonymous ? cur.uid : null;
-  const pref = { displayName: preferredNickname, avatarColor, avatarIcon, useGooglePhoto };
+  const pref = {
+    displayName: preferredNickname,
+    avatarColor: sanitizeHexColor(avatarColor),
+    avatarIcon: String(avatarIcon || '').slice(0, 24),
+    useGooglePhoto,
+    heightCm: sanitizeHeightCm(heightCm),
+  };
 
   if (cur && cur.isAnonymous) {
     try {
@@ -368,16 +596,20 @@ export async function linkOrSignInWithGoogle({
     } catch (err) {
       if (err.code === 'auth/credential-already-in-use' || err.code === 'auth/email-already-in-use') {
         const cred = sdk.GoogleAuthProvider.credentialFromError(err);
-        // Run cleanup hook WHILE still authenticated as prevAnonUid so zero double-counts occur!
-        if (typeof beforeMergedSwitch === 'function' && prevAnonUid) {
-          try { await beforeMergedSwitch(prevAnonUid); } catch (_) {}
+        // Only run pre-switch cleanup when we ALREADY hold a valid OAuth credential (`cred`),
+        // guaranteeing we NEVER destroy anonymous data if the user cancels a second popup! (FIX-5)
+        let cleanedRoutes = false;
+        if (cred && typeof beforeMergedSwitch === 'function' && prevAnonUid) {
+          try {
+            cleanedRoutes = Boolean(await beforeMergedSwitch(prevAnonUid));
+          } catch (_) {}
         }
         const res = cred
           ? await sdk.signInWithCredential(fbAuth, cred)
           : await sdk.signInWithPopup(fbAuth, provider);
         try { await res.user.getIdToken(true); } catch (_) {}
         currentAuthUser = await syncOrReadUserProfile(res.user, pref);
-        return { user: currentAuthUser, mode: 'merged', prevAnonUid };
+        return { user: currentAuthUser, mode: 'merged', prevAnonUid, cleanedBeforeSwitch: cleanedRoutes };
       }
       if (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request') {
         await sdk.linkWithRedirect(cur, provider);
@@ -405,38 +637,50 @@ export async function signOutGoogle() {
   if (!cloudReady || !fbAuth || !sdk) return;
   clearCloudSessionCaches();
   await sdk.signOut(fbAuth);
-  try {
-    await sdk.signInAnonymously(fbAuth);
-  } catch (_) {}
+  currentAuthUser = null;
+}
+
+/** Sign out anonymous auth during "Reset Local Cache" so wiped guest ascents don't resurrect (FIX-11) */
+export async function signOutAnonymousForReset() {
+  if (!cloudReady || !fbAuth || !sdk) return;
+  clearCloudSessionCaches();
+  if (fbAuth.currentUser?.isAnonymous) {
+    try { await sdk.signOut(fbAuth); } catch (_) {}
+    currentAuthUser = null;
+  }
 }
 
 function hydrateCloudRouteDoc(id, d) {
   return {
     id,
-    name: d.name || 'Untitled',
+    name: String(d.name || '').trim() || 'Untitled',
     grade: d.grade || '6級',
     gradeIndex: typeof d.gradeIndex === 'number' ? d.gradeIndex : 2,
     category: d.category === 'gym' ? 'gym' : 'custom',
-    tapeColor: d.tapeColor || '',
+    tapeColor: sanitizeHexColor(d.tapeColor),
     tapeLabel: d.tapeLabel || '',
     notes: d.notes || '',
+    betaUrl: sanitizeBetaVideoUrl(d.betaUrl),
     focus: d.focus || 'wall_D',
     holds: d.holds || {},
     setterUid: d.setterUid || null,
-    setterName: d.setterName || 'Climber',
+    setterName: String(d.setterName || '').trim() || 'Climber',
     setterPhoto: d.setterPhoto || '',
-    setterAvatarColor: d.setterAvatarColor || '',
-    setterAvatarIcon: d.setterAvatarIcon || '',
+    setterAvatarColor: sanitizeHexColor(d.setterAvatarColor),
+    setterAvatarIcon: String(d.setterAvatarIcon || '').slice(0, 24),
     isOfficial: Boolean(d.isOfficial),
     topCount: Number(d.topCount || 0),
     zoneCount: Number(d.zoneCount || 0),
+    recommendCount: Number(d.recommendCount || 0),
+    feltGradeSum: Number(d.feltGradeSum || 0),
+    feltGradeCount: Number(d.feltGradeCount || 0),
     firstAscents: Array.isArray(d.firstAscents)
       ? d.firstAscents.map((f) => ({
           uid: f.uid || '',
-          name: f.name || 'Climber',
+          name: String(f.name || '').trim() || 'Climber',
           photo: f.photo || '',
-          avatarColor: f.avatarColor || '',
-          avatarIcon: f.avatarIcon || '',
+          avatarColor: sanitizeHexColor(f.avatarColor),
+          avatarIcon: String(f.avatarIcon || '').slice(0, 24),
           at: toEpochMs(f.at),
         }))
       : [],
@@ -447,7 +691,8 @@ function hydrateCloudRouteDoc(id, d) {
 }
 
 /**
- * Fetch public community routes with a 10-min client TTL cache (protects Spark 50k reads/day!).
+ * Fetch public community routes with a 10-min client TTL cache and pagination past 200 climbs!
+ * (FIX-4: prevents silent 1級–四段 truncation while staying safely inside Spark 50k reads/day)
  */
 export async function fetchCloudRoutes({ force = false } = {}) {
   if (!cloudReady || !fbDb || !sdk) return [];
@@ -461,16 +706,24 @@ export async function fetchCloudRoutes({ force = false } = {}) {
     } catch (_) {}
   }
 
-  const q = sdk.query(
-    sdk.collection(fbDb, 'routes'),
-    sdk.orderBy('gradeIndex', 'asc'),
-    sdk.limit(200)
-  );
-  const snap = await sdk.getDocs(q);
   const out = [];
-  snap.forEach((docSnap) => {
-    out.push(hydrateCloudRouteDoc(docSnap.id, docSnap.data()));
-  });
+  const PAGE_SIZE = 200;
+  const MAX_PAGES = 3; // Up to 600 routes before stopping safely
+  let lastDoc = null;
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const constraints = [
+      sdk.orderBy('gradeIndex', 'asc'),
+      ...(lastDoc ? [sdk.startAfter(lastDoc)] : []),
+      sdk.limit(PAGE_SIZE),
+    ];
+    const snap = await sdk.getDocs(sdk.query(sdk.collection(fbDb, 'routes'), ...constraints));
+    snap.forEach((docSnap) => {
+      out.push(hydrateCloudRouteDoc(docSnap.id, docSnap.data()));
+    });
+    if (snap.size < PAGE_SIZE) break;
+    lastDoc = snap.docs[snap.docs.length - 1];
+  }
 
   try {
     localStorage.setItem(ROUTES_CACHE_KEY, JSON.stringify({ at: Date.now(), routes: out }));
@@ -490,9 +743,7 @@ export async function fetchCloudRouteById(routeId) {
   }
 }
 
-/**
- * Fetch personal ascents (supports 1-read incremental delta sync via sinceMs!).
- */
+/** Fetch personal ascents (supports 1-read incremental delta sync via sinceMs!) */
 export async function fetchUserAscents(uid, { sinceMs = 0 } = {}) {
   if (!cloudReady || !fbDb || !sdk || !uid) return {};
   const col = sdk.collection(fbDb, 'users', uid, 'ascents');
@@ -511,13 +762,17 @@ export async function fetchUserAscents(uid, { sinceMs = 0 } = {}) {
       grade: raw.grade || '6級',
       category: raw.category === 'gym' ? 'gym' : 'custom',
       flash: Boolean(raw.flash),
+      recommend: Boolean(raw.recommend),
+      feltGrade: typeof raw.feltGrade === 'number' ? raw.feltGrade : null,
+      videoUrl: sanitizeBetaVideoUrl(raw.videoUrl),
+      betaTip: String(raw.betaTip || '').slice(0, 140),
       zonedAt: toEpochMs(raw.zonedAt) || null,
       toppedAt: toEpochMs(raw.toppedAt) || null,
       updatedAt: toEpochMs(raw.updatedAt) || null,
       routeName: raw.routeName || '',
       routeFocus: raw.routeFocus || '',
       routeSetterName: raw.routeSetterName || '',
-      tapeColor: raw.tapeColor || '',
+      tapeColor: sanitizeHexColor(raw.tapeColor),
       tapeLabel: raw.tapeLabel || '',
       _dirty: false,
       _syncedUid: uid,
@@ -534,12 +789,17 @@ function hydrateSendDoc(routeId, docSnap) {
   return {
     uid: x.uid || docSnap.id,
     routeId: x.routeId || routeId,
-    name: x.name || 'Climber',
+    name: String(x.name || '').trim() || 'Climber',
     photo: x.photo || '',
-    avatarColor: x.avatarColor || '',
-    avatarIcon: x.avatarIcon || '',
+    avatarColor: sanitizeHexColor(x.avatarColor),
+    avatarIcon: String(x.avatarIcon || '').slice(0, 24),
     status,
     flash: status === 'top' && Boolean(x.flash),
+    recommend: status === 'top' && Boolean(x.recommend),
+    feltGrade: status === 'top' && typeof x.feltGrade === 'number' ? x.feltGrade : null,
+    videoUrl: status === 'top' ? sanitizeBetaVideoUrl(x.videoUrl) : '',
+    betaTip: status === 'top' ? String(x.betaTip || '').slice(0, 140) : '',
+    heightCm: sanitizeHeightCm(x.heightCm),
     toppedAtMs: toEpochMs(toppedTs),
     zonedAtMs: toEpochMs(zonedTs),
     atMs: status === 'top' ? toEpochMs(toppedTs || x.at) : toEpochMs(zonedTs || x.at),
@@ -548,9 +808,7 @@ function hydrateSendDoc(routeId, docSnap) {
 }
 
 /**
- * Fetch chronological route leaderboard:
- *  - status='top': `where('status', '==', 'top'), orderBy('toppedAt', 'asc'), limit(50)` (1st, 2nd, 3rd, 4th...)
- *  - status='zone': lazy-fetched ONLY when user switches to Zones tab (`orderBy('zonedAt', 'asc')`)
+ * Fetch chronological route leaderboard (Tops ordered by toppedAt ASC, Zones by zonedAt ASC)
  */
 export async function fetchRouteSends(routeId, { status = 'top', force = false } = {}) {
   if (!cloudReady || !fbDb || !sdk || !routeId) return [];
@@ -575,7 +833,6 @@ export async function fetchRouteSends(routeId, { status = 'top', force = false }
     routeSendsCache.set(cacheKey, { at: Date.now(), list });
     return list;
   } catch (err) {
-    // Graceful fallback while newly deployed composite indexes finish building (or for legacy docs without toppedAt)
     try {
       const qFallback = sdk.query(col, sdk.orderBy('at', 'asc'), sdk.limit(50));
       const snap = await sdk.getDocs(qFallback);
@@ -589,6 +846,50 @@ export async function fetchRouteSends(routeId, { status = 'top', force = false }
       return list;
     } catch (err2) {
       console.warn('Could not load route sends:', err2.message || err.message);
+      return [];
+    }
+  }
+}
+
+/** Lazy-loaded Gym Pulse feed: latest 15 topped sends across the gym (5-min cache, IDEA-15) */
+export async function fetchGymPulse({ force = false } = {}) {
+  if (!cloudReady || !fbDb || !sdk) return [];
+  if (!force && gymPulseCache && (Date.now() - gymPulseCache.at) < PULSE_CACHE_TTL_MS) {
+    return gymPulseCache.list;
+  }
+  try {
+    const q = sdk.query(
+      sdk.collectionGroup(fbDb, 'sends'),
+      sdk.where('status', '==', 'top'),
+      sdk.orderBy('toppedAt', 'desc'),
+      sdk.limit(15)
+    );
+    const snap = await sdk.getDocs(q);
+    const list = [];
+    snap.forEach((d) => {
+      const x = d.data();
+      list.push(hydrateSendDoc(x.routeId || '', d));
+    });
+    gymPulseCache = { at: Date.now(), list };
+    return list;
+  } catch (err) {
+    // Graceful fallback while newly deployed composite index finishes building
+    try {
+      const q2 = sdk.query(
+        sdk.collectionGroup(fbDb, 'sends'),
+        sdk.orderBy('at', 'desc'),
+        sdk.limit(15)
+      );
+      const snap = await sdk.getDocs(q2);
+      const list = [];
+      snap.forEach((d) => {
+        const item = hydrateSendDoc(d.data().routeId || '', d);
+        if (item.status === 'top') list.push(item);
+      });
+      gymPulseCache = { at: Date.now(), list };
+      return list;
+    } catch (err2) {
+      console.warn('Gym pulse skipped:', err2.message || err.message);
       return [];
     }
   }
@@ -614,8 +915,8 @@ export async function fetchUserRouteRank(routeId, myToppedAtMs) {
 
 /**
  * Self-healing podium reconcile (Path 3 in firestore.rules):
- * When chronological sends reveal an earlier finisher or ghost slot in `route.firstAscents`,
- * silently updates `/routes/{routeId}.firstAscents` to the exact canonical top 3!
+ * Uses a 15-second tolerance on timestamps when UID & name match so client-vs-server clock
+ * skew NEVER causes phantom Firestore writes or wipes ROUTES_CACHE_KEY! (FIX-4)
  */
 export async function reconcileRouteFirstAscents(routeId, topSends, currentFirstAscents = []) {
   if (!cloudReady || !fbDb || !sdk || !currentAuthUser || !routeId || !Array.isArray(topSends)) return null;
@@ -623,9 +924,9 @@ export async function reconcileRouteFirstAscents(routeId, topSends, currentFirst
     .filter((s) => s && s.uid && s.name && s._toppedTs)
     .map((s) => ({
       uid: s.uid,
-      name: String(s.name).slice(0, 48),
+      name: String(s.name).trim().slice(0, 48),
       photo: String(s.photo || '').slice(0, 500),
-      avatarColor: String(s.avatarColor || '').slice(0, 16),
+      avatarColor: sanitizeHexColor(s.avatarColor),
       avatarIcon: String(s.avatarIcon || '').slice(0, 24),
       at: s._toppedTs,
     }));
@@ -634,7 +935,7 @@ export async function reconcileRouteFirstAscents(routeId, topSends, currentFirst
   const same = cur.length === canonical.length && cur.every((e, i) =>
     e.uid === canonical[i].uid &&
     e.name === canonical[i].name &&
-    toEpochMs(e.at) === toEpochMs(canonical[i].at)
+    Math.abs(toEpochMs(e.at) - toEpochMs(canonical[i].at)) < 15_000
   );
   if (same) return null;
 
@@ -643,8 +944,9 @@ export async function reconcileRouteFirstAscents(routeId, topSends, currentFirst
       firstAscents: canonical,
       updatedAt: sdk.serverTimestamp(),
     });
-    try { localStorage.removeItem(ROUTES_CACHE_KEY); } catch (_) {}
-    return canonical.map((e) => ({ ...e, at: toEpochMs(e.at) }));
+    const hydrated = canonical.map((e) => ({ ...e, at: toEpochMs(e.at) }));
+    patchCachedCloudRoute(routeId, (r) => ({ ...r, firstAscents: hydrated }));
+    return hydrated;
   } catch (_) {
     return null;
   }
@@ -665,22 +967,25 @@ export async function fetchPublicProfile(uid, { force = false } = {}) {
       const snap = await sdk.getDoc(sdk.doc(fbDb, 'profiles', uid));
       if (!snap.exists()) {
         publicProfileCache.set(uid, { at: Date.now(), profile: null });
+        persistProfileCacheSoon();
         return null;
       }
       const d = snap.data();
       const profile = {
         uid,
-        displayName: d.displayName || 'Climber',
+        displayName: String(d.displayName || '').trim() || 'Climber',
         photoURL: d.photoURL || '',
-        avatarColor: d.avatarColor || '',
-        avatarIcon: d.avatarIcon || '',
+        avatarColor: sanitizeHexColor(d.avatarColor),
+        avatarIcon: String(d.avatarIcon || '').slice(0, 24),
         useGooglePhoto: typeof d.useGooglePhoto === 'boolean' ? d.useGooglePhoto : true,
+        heightCm: sanitizeHeightCm(d.heightCm),
         topCount: Number(d.topCount || 0),
         zoneCount: Number(d.zoneCount || 0),
         faCount: Number(d.faCount || 0),
         bestGradeIdx: typeof d.bestGradeIdx === 'number' ? d.bestGradeIdx : -1,
       };
       publicProfileCache.set(uid, { at: Date.now(), profile });
+      persistProfileCacheSoon();
       return profile;
     } catch (_) {
       return null;
@@ -692,7 +997,7 @@ export async function fetchPublicProfile(uid, { force = false } = {}) {
   return promise;
 }
 
-/** Read-time hydration for multiple UIDs using the shared 10-min session cache (0 send fanout!) */
+/** Read-time hydration for multiple UIDs using the shared 10-min cache (0 send fanout!) */
 export async function hydratePublicProfiles(uids = []) {
   const unique = [...new Set((uids || []).filter((u) => typeof u === 'string' && u.length > 0))].slice(0, 30);
   const results = await Promise.all(unique.map((uid) => fetchPublicProfile(uid)));
@@ -737,7 +1042,10 @@ export async function fetchClimberRecentSends(uid, { force = false } = {}) {
 }
 
 export async function saveCloudRoute(route, fallbackDisplayName = 'Climber', { customDocId = null, isOfficial = null } = {}) {
-  if (!cloudReady || !fbDb || !sdk || !currentAuthUser) return null;
+  if (!cloudReady || !fbDb || !sdk) return null;
+  await ensureCloudAuth();
+  if (!currentAuthUser) return null;
+
   const isOwner = Boolean(route.setterUid && route.setterUid === currentAuthUser.uid);
   const isAdmin = Boolean(currentAuthUser.isAdmin);
   const isUpdate = route.source === 'cloud' && Boolean(route.id) && (isOwner || isAdmin);
@@ -751,7 +1059,7 @@ export async function saveCloudRoute(route, fallbackDisplayName = 'Climber', { c
 
   const setterDisplay = String(
     route.setterName || currentAuthUser.displayName || fallbackDisplayName || 'Climber'
-  ).slice(0, 48);
+  ).trim().slice(0, 48) || 'Climber';
 
   const effectivePhoto = (isOfficial === true || route.isOfficial)
     ? ''
@@ -761,26 +1069,27 @@ export async function saveCloudRoute(route, fallbackDisplayName = 'Climber', { c
 
   const setterColor = (isOfficial === true || route.isOfficial)
     ? ''
-    : String(route.setterAvatarColor || currentAuthUser.avatarColor || '').slice(0, 16);
+    : sanitizeHexColor(route.setterAvatarColor || currentAuthUser.avatarColor);
   const setterIcon = (isOfficial === true || route.isOfficial)
     ? 'summit'
     : String(route.setterAvatarIcon || currentAuthUser.avatarIcon || '').slice(0, 24);
 
   const now = sdk.serverTimestamp();
+  const cleanName = String(route.name || '').trim().slice(0, 60) || 'Untitled';
   const basePayload = {
-    name: String(route.name || 'Untitled').slice(0, 60),
+    name: cleanName,
     grade: String(route.grade || '6級').slice(0, 20),
     gradeIndex: Math.max(0, Math.min(15, Number(route.gradeIndex || 0))),
     category: route.category === 'gym' ? 'gym' : 'custom',
-    tapeColor: String(route.tapeColor || '').slice(0, 32),
+    tapeColor: sanitizeHexColor(route.tapeColor),
     tapeLabel: String(route.tapeLabel || '').slice(0, 24),
     notes: String(route.notes || '').slice(0, 300),
+    betaUrl: sanitizeBetaVideoUrl(route.betaUrl),
     focus: String(route.focus || 'wall_D').slice(0, 24),
     holds: route.holds || {},
     updatedAt: now,
   };
 
-  // Preserve original community author credit when an admin edits someone else's climb!
   if (!isAdminEditOther) {
     basePayload.setterName = setterDisplay;
     basePayload.setterPhoto = effectivePhoto;
@@ -806,6 +1115,9 @@ export async function saveCloudRoute(route, fallbackDisplayName = 'Climber', { c
     setterUid: currentAuthUser.uid,
     topCount: 0,
     zoneCount: 0,
+    recommendCount: 0,
+    feltGradeSum: 0,
+    feltGradeCount: 0,
     firstAscents: [],
     createdAt: now,
   };
@@ -824,12 +1136,15 @@ export async function batchUpdateOwnedRoutesAuthor(routes, { setterName, setterP
   try {
     const batch = sdk.writeBatch(fbDb);
     const now = sdk.serverTimestamp();
+    const cleanName = String(setterName || '').trim().slice(0, 48) || 'Climber';
+    const cleanColor = sanitizeHexColor(setterAvatarColor);
+    const cleanIcon = String(setterAvatarIcon || '').slice(0, 24);
     for (const r of targets) {
       batch.update(sdk.doc(fbDb, 'routes', r.id), {
-        setterName: String(setterName || 'Climber').slice(0, 48),
+        setterName: cleanName,
         setterPhoto: String(setterPhoto || '').slice(0, 500),
-        setterAvatarColor: String(setterAvatarColor || '').slice(0, 16),
-        setterAvatarIcon: String(setterAvatarIcon || '').slice(0, 24),
+        setterAvatarColor: cleanColor,
+        setterAvatarIcon: cleanIcon,
         updatedAt: now,
       });
     }
@@ -840,48 +1155,75 @@ export async function batchUpdateOwnedRoutesAuthor(routes, { setterName, setterP
   }
 }
 
-/** Atomically delete a cloud route AND its public sends docs (leaving zero orphans!) */
-export async function deleteCloudRoute(routeId, { hasSends = true } = {}) {
-  if (!cloudReady || !fbDb || !sdk || !currentAuthUser || !routeId) return;
+/** Atomically delete a cloud route AND paginate remaining sends cleanup so zero orphans remain (FIX-11) */
+export async function deleteCloudRoute(routeId) {
+  if (!cloudReady || !fbDb || !sdk || !currentAuthUser || !routeId) {
+    throw new Error('NOT_SIGNED_IN');
+  }
   const routeRef = sdk.doc(fbDb, 'routes', routeId);
-  if (hasSends) {
-    try {
-      const sendsSnap = await sdk.getDocs(sdk.query(sdk.collection(fbDb, 'routes', routeId, 'sends'), sdk.limit(50)));
-      const batch = sdk.writeBatch(fbDb);
-      sendsSnap.forEach((d) => batch.delete(d.ref));
-      batch.delete(routeRef);
-      await batch.commit();
-    } catch (_) {
-      await sdk.deleteDoc(routeRef);
-    }
-  } else {
+  const sendsCol = sdk.collection(fbDb, 'routes', routeId, 'sends');
+
+  let firstSnapSize = 0;
+  try {
+    const sendsSnap = await sdk.getDocs(sdk.query(sendsCol, sdk.limit(50)));
+    firstSnapSize = sendsSnap.size;
+    const batch = sdk.writeBatch(fbDb);
+    sendsSnap.forEach((d) => batch.delete(d.ref));
+    batch.delete(routeRef);
+    await batch.commit();
+  } catch (err) {
+    // If sends read/batch fails for any reason on a 0-send climb, fall back to direct route delete (still throws on perm error!)
     await sdk.deleteDoc(routeRef);
   }
+
+  // If popular route had >50 sends and caller is admin, mop up orphaned sends in paginated chunks
+  if (firstSnapSize === 50 && currentAuthUser.isAdmin) {
+    for (let i = 0; i < 6; i++) {
+      try {
+        const more = await sdk.getDocs(sdk.query(sendsCol, sdk.limit(50)));
+        if (more.empty) break;
+        const batch = sdk.writeBatch(fbDb);
+        more.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+        if (more.size < 50) break;
+      } catch (_) {
+        break;
+      }
+    }
+  }
+
   invalidateRouteSendsCache(routeId);
   try { localStorage.removeItem(ROUTES_CACHE_KEY); } catch (_) {}
+  return true;
 }
 
 /**
  * Post-top 1-tap inline claim for unnamed guests:
- * Inherits exact server-committed `toppedAt` / `zonedAt` from `/users/{uid}/ascents/{routeId}`,
- * creates `/routes/{routeId}/sends/{uid}`, and claims an open podium slot (if <3) atomically!
+ * Inherits exact server-committed `toppedAt` / `zonedAt`, creates `/routes/{routeId}/sends/{uid}`,
+ * and claims an open podium slot (if <3) atomically!
  */
 export async function claimOpenPodiumAfterNaming(route, {
   name,
   photo = '',
   avatarColor = '',
   avatarIcon = '',
+  heightCm = null,
   flash = false,
 } = {}) {
-  if (!cloudReady || !fbDb || !sdk || !currentAuthUser || !route?.id || route.source !== 'cloud' || !name) return null;
+  if (!cloudReady || !fbDb || !sdk || !route?.id || route.source !== 'cloud' || !name) return null;
+  await ensureCloudAuth();
+  if (!currentAuthUser) return null;
+
   const routeRef = sdk.doc(fbDb, 'routes', route.id);
   const ascRef = sdk.doc(fbDb, 'users', currentAuthUser.uid, 'ascents', route.id);
   const sendRef = sdk.doc(fbDb, 'routes', route.id, 'sends', currentAuthUser.uid);
 
   const cleanName = String(name).trim().slice(0, 48);
+  if (!cleanName) return null;
   const cleanPhoto = String(photo || '').slice(0, 500);
-  const cleanColor = String(avatarColor || '').slice(0, 16);
+  const cleanColor = sanitizeHexColor(avatarColor);
   const cleanIcon = String(avatarIcon || '').slice(0, 24);
+  const cleanHeight = sanitizeHeightCm(heightCm ?? currentAuthUser.heightCm);
 
   try {
     const res = await sdk.runTransaction(fbDb, async (tx) => {
@@ -894,7 +1236,7 @@ export async function claimOpenPodiumAfterNaming(route, {
       const zonedTs = asc.zonedAt || now;
       const toppedTs = isTop ? (asc.toppedAt || now) : null;
 
-      tx.set(sendRef, {
+      const sendDoc = {
         uid: currentAuthUser.uid,
         routeId: route.id,
         name: cleanName,
@@ -903,11 +1245,17 @@ export async function claimOpenPodiumAfterNaming(route, {
         avatarIcon: cleanIcon,
         status: asc.status,
         flash: isTop ? Boolean(asc.flash ?? flash) : false,
+        recommend: isTop ? Boolean(asc.recommend) : false,
+        feltGrade: isTop && typeof asc.feltGrade === 'number' ? asc.feltGrade : null,
+        videoUrl: isTop ? sanitizeBetaVideoUrl(asc.videoUrl) : '',
+        betaTip: isTop ? String(asc.betaTip || '').slice(0, 140) : '',
+        heightCm: cleanHeight,
         zonedAt: zonedTs,
         toppedAt: toppedTs,
         at: isTop ? toppedTs : zonedTs,
         updatedAt: now,
-      });
+      };
+      tx.set(sendRef, sendDoc);
 
       const d = routeSnap.data();
       const fas = Array.isArray(d.firstAscents) ? [...d.firstAscents] : [];
@@ -936,7 +1284,9 @@ export async function claimOpenPodiumAfterNaming(route, {
     });
     invalidateRouteSendsCache(route.id);
     climberSendsCache.delete(currentAuthUser.uid);
-    try { localStorage.removeItem(ROUTES_CACHE_KEY); } catch (_) {}
+    if (res?.firstAscents) {
+      patchCachedCloudRoute(route.id, (r) => ({ ...r, firstAscents: res.firstAscents }));
+    }
     return res;
   } catch (err) {
     console.warn('Inline claim transaction skipped:', err.message);
@@ -951,10 +1301,13 @@ export async function upsertPublicSendDoc(routeId, {
   photo = '',
   avatarColor = '',
   avatarIcon = '',
+  heightCm = null,
   flash = false,
 } = {}) {
   if (!cloudReady || !fbDb || !sdk || !currentAuthUser || !routeId || !name) return false;
   if (status !== 'top' && status !== 'zone') return false;
+  const cleanName = String(name).trim().slice(0, 48);
+  if (!cleanName) return false;
   try {
     const ascSnap = await sdk.getDoc(sdk.doc(fbDb, 'users', currentAuthUser.uid, 'ascents', routeId));
     if (!ascSnap.exists()) return false;
@@ -968,12 +1321,17 @@ export async function upsertPublicSendDoc(routeId, {
     await sdk.setDoc(sdk.doc(fbDb, 'routes', routeId, 'sends', currentAuthUser.uid), {
       uid: currentAuthUser.uid,
       routeId,
-      name: String(name).trim().slice(0, 48),
+      name: cleanName,
       photo: String(photo || '').slice(0, 500),
-      avatarColor: String(avatarColor || '').slice(0, 16),
+      avatarColor: sanitizeHexColor(avatarColor),
       avatarIcon: String(avatarIcon || '').slice(0, 24),
       status,
-      flash: isTop ? Boolean(flash) : false,
+      flash: isTop ? Boolean(asc.flash ?? flash) : false,
+      recommend: isTop ? Boolean(asc.recommend) : false,
+      feltGrade: isTop && typeof asc.feltGrade === 'number' ? asc.feltGrade : null,
+      videoUrl: isTop ? sanitizeBetaVideoUrl(asc.videoUrl) : '',
+      betaTip: isTop ? String(asc.betaTip || '').slice(0, 140) : '',
+      heightCm: sanitizeHeightCm(heightCm ?? currentAuthUser.heightCm),
       zonedAt: zonedTs,
       toppedAt: toppedTs,
       at: isTop ? toppedTs : zonedTs,
@@ -994,10 +1352,18 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
   avatarColor = '',
   avatarIcon = '',
   photo = '',
+  heightCm = null,
   flash = false,
+  recommend = undefined,
+  feltGrade = undefined,
+  videoUrl = undefined,
+  betaTip = undefined,
   allowFaClaim = true,
 } = {}) {
-  if (!cloudReady || !fbDb || !sdk || !currentAuthUser) return null;
+  if (!cloudReady || !fbDb || !sdk) return null;
+  await ensureCloudAuth();
+  if (!currentAuthUser) return null;
+
   const now = sdk.serverTimestamp();
   const ascRef = sdk.doc(fbDb, 'users', currentAuthUser.uid, 'ascents', route.id);
 
@@ -1005,7 +1371,7 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
     routeName: String(route.name || '').slice(0, 60),
     routeFocus: String(route.focus || 'wall_D').slice(0, 24),
     routeSetterName: String(route.setterName || '').slice(0, 48),
-    tapeColor: String(route.tapeColor || '').slice(0, 32),
+    tapeColor: sanitizeHexColor(route.tapeColor),
     tapeLabel: String(route.tapeLabel || '').slice(0, 24),
   };
 
@@ -1020,6 +1386,16 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
       const toppedAt = nextStatus === 'top'
         ? (oldSt === 'top' && prev?.toppedAt ? prev.toppedAt : now)
         : null;
+      const nextRec = nextStatus === 'top' ? Boolean(recommend ?? prev?.recommend) : false;
+      const nextFelt = nextStatus === 'top'
+        ? (feltGrade !== undefined ? (typeof feltGrade === 'number' ? Math.max(0, Math.min(15, Math.round(feltGrade))) : null) : (typeof prev?.feltGrade === 'number' ? prev.feltGrade : null))
+        : null;
+      const nextVid = nextStatus === 'top'
+        ? sanitizeBetaVideoUrl(videoUrl !== undefined ? videoUrl : prev?.videoUrl)
+        : '';
+      const nextTip = nextStatus === 'top'
+        ? String(betaTip !== undefined ? betaTip : (prev?.betaTip || '')).trim().slice(0, 140)
+        : '';
       await sdk.setDoc(ascRef, {
         routeId: route.id,
         status: nextStatus,
@@ -1028,13 +1404,20 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
         grade: String(route.grade || '6級').slice(0, 20),
         category: route.category === 'gym' ? 'gym' : 'custom',
         flash: nextStatus === 'top' ? Boolean(flash) : false,
+        recommend: nextRec,
+        feltGrade: nextFelt,
+        videoUrl: nextVid,
+        betaTip: nextTip,
         zonedAt,
         toppedAt,
         ...snapshotFields,
         updatedAt: now,
       });
-    } catch (_) {}
-    return null;
+      return { ok: true, localOnly: true };
+    } catch (err) {
+      console.warn('Local route ascent backup failed:', err.message);
+      return null;
+    }
   }
 
   const publicName = String(
@@ -1046,13 +1429,13 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
   const effectivePhoto = String(
     photo || ((currentAuthUser.useGooglePhoto !== false && !currentAuthUser.isAnonymous) ? (currentAuthUser.photoURL || '') : '')
   ).slice(0, 500);
-  const effColor = String(avatarColor || currentAuthUser.avatarColor || '').slice(0, 16);
+  const effColor = sanitizeHexColor(avatarColor || currentAuthUser.avatarColor);
   const effIcon = String(avatarIcon || currentAuthUser.avatarIcon || '').slice(0, 24);
+  const effHeight = sanitizeHeightCm(heightCm ?? currentAuthUser.heightCm);
 
   const routeRef = sdk.doc(fbDb, 'routes', route.id);
   const sendRef = sdk.doc(fbDb, 'routes', route.id, 'sends', currentAuthUser.uid);
 
-  // Pre-query #4 promotion candidate ONLY when a podium holder on a 3-slot route un-tops!
   let candidateUid = null;
   const isPodiumUnTop = prevStatus === 'top' && nextStatus !== 'top' &&
     Array.isArray(route.firstAscents) &&
@@ -1090,13 +1473,30 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
       const prevAsc = ascSnap.exists() ? ascSnap.data() : null;
       const actualPrev = prevAsc?.status || 'none';
 
-      // Strict server-verified timestamp conservation (matches firestore.rules!)
       const nextZonedAt = (nextStatus === 'zone' || nextStatus === 'top')
         ? ((actualPrev === 'zone' || actualPrev === 'top') && prevAsc?.zonedAt ? prevAsc.zonedAt : now)
         : null;
       const nextToppedAt = nextStatus === 'top'
         ? (actualPrev === 'top' && prevAsc?.toppedAt ? prevAsc.toppedAt : now)
         : null;
+
+      const prevRec = actualPrev === 'top' && Boolean(prevAsc?.recommend);
+      const prevFelt = actualPrev === 'top' && typeof prevAsc?.feltGrade === 'number' ? prevAsc.feltGrade : null;
+
+      const nextRec = nextStatus === 'top'
+        ? Boolean(recommend !== undefined ? recommend : prevRec)
+        : false;
+      const nextFelt = nextStatus === 'top'
+        ? (feltGrade !== undefined
+            ? (typeof feltGrade === 'number' ? Math.max(0, Math.min(15, Math.round(feltGrade))) : null)
+            : prevFelt)
+        : null;
+      const nextVid = nextStatus === 'top'
+        ? sanitizeBetaVideoUrl(videoUrl !== undefined ? videoUrl : prevAsc?.videoUrl)
+        : '';
+      const nextTip = nextStatus === 'top'
+        ? String(betaTip !== undefined ? betaTip : (prevAsc?.betaTip || '')).trim().slice(0, 140)
+        : '';
 
       const ascPayload = {
         routeId: route.id,
@@ -1106,6 +1506,10 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
         grade: String(route.grade || '6級').slice(0, 20),
         category: route.category === 'gym' ? 'gym' : 'custom',
         flash: nextStatus === 'top' ? Boolean(flash) : false,
+        recommend: nextRec,
+        feltGrade: nextFelt,
+        videoUrl: nextVid,
+        betaTip: nextTip,
         zonedAt: nextZonedAt,
         toppedAt: nextToppedAt,
         ...snapshotFields,
@@ -1128,18 +1532,29 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
           avatarIcon: effIcon,
           status: nextStatus,
           flash: nextStatus === 'top' ? Boolean(flash) : false,
+          recommend: nextRec,
+          feltGrade: nextFelt,
+          videoUrl: nextVid,
+          betaTip: nextTip,
+          heightCm: effHeight,
           zonedAt: nextZonedAt,
           toppedAt: nextToppedAt,
           at: nextStatus === 'top' ? nextToppedAt : nextZonedAt,
           updatedAt: now,
         });
+      } else if (sendSnap.exists() && sendSnap.data()?.status === 'top' && nextStatus !== 'top') {
+        // Prevent stale 'top' doc if an unnamed guest previously had a send doc and downgraded to zone (FIX-19)
+        tx.delete(sendRef);
       }
 
-      if (!routeSnap.exists()) return null;
+      if (!routeSnap.exists()) return { ok: true, routeMissing: true };
       const d = routeSnap.data();
 
       let topCount = Number(d.topCount || 0);
       let zoneCount = Number(d.zoneCount || 0);
+      let recommendCount = Number(d.recommendCount || 0);
+      let feltGradeSum = Number(d.feltGradeSum || 0);
+      let feltGradeCount = Number(d.feltGradeCount || 0);
       let fas = Array.isArray(d.firstAscents) ? [...d.firstAscents] : [];
 
       const wasTop = actualPrev === 'top';
@@ -1147,11 +1562,27 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
       const wasZone = actualPrev === 'zone' || actualPrev === 'top';
       const nowZone = nextStatus === 'zone' || nextStatus === 'top';
 
-      // Fast path: top -> top (e.g. Flash toggle) skips /routes/{routeId} write completely!
-      if (wasTop === nowTop && wasZone === nowZone) {
+      // Feedback aggregate deltas (IDEA-8)
+      const recDelta = (nextRec ? 1 : 0) - (prevRec ? 1 : 0);
+      const feltCountDelta = (nextFelt !== null ? 1 : 0) - (prevFelt !== null ? 1 : 0);
+      const feltSumDelta = (nextFelt !== null ? nextFelt : 0) - (prevFelt !== null ? prevFelt : 0);
+
+      recommendCount = Math.max(0, recommendCount + recDelta);
+      feltGradeCount = Math.max(0, feltGradeCount + feltCountDelta);
+      feltGradeSum = Math.max(0, feltGradeSum + feltSumDelta);
+
+      const statusUnchanged = wasTop === nowTop && wasZone === nowZone;
+      const feedbackChanged = recDelta !== 0 || feltCountDelta !== 0 || feltSumDelta !== 0;
+
+      // Fast path: pure Flash or betaTip/videoUrl edit skips /routes/{routeId} write completely!
+      if (statusUnchanged && !feedbackChanged) {
         return {
+          ok: true,
           topCount,
           zoneCount,
+          recommendCount,
+          feltGradeSum,
+          feltGradeCount,
           firstAscents: fas.map((e) => ({ ...e, at: toEpochMs(e.at) })),
           claimedRank: 0,
           sendPublished,
@@ -1179,16 +1610,15 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
       } else if (wasTop && !nowTop) {
         const hadFullPodium = fas.length === 3 && fas.some((e) => e.uid === currentAuthUser.uid);
         fas = fas.filter((e) => e.uid !== currentAuthUser.uid);
-        // Atomically promote verified #4 finisher into slot #3!
         if (hadFullPodium && candSnap && candSnap.exists()) {
           const cd = candSnap.data();
           const cTopTs = cd.toppedAt || cd.at;
           if (cd.status === 'top' && cTopTs && !fas.some((e) => e.uid === cd.uid)) {
             fas.push({
               uid: cd.uid || candSnap.id,
-              name: String(cd.name || 'Climber').slice(0, 48),
+              name: String(cd.name || '').trim().slice(0, 48) || 'Climber',
               photo: String(cd.photo || '').slice(0, 500),
-              avatarColor: String(cd.avatarColor || '').slice(0, 16),
+              avatarColor: sanitizeHexColor(cd.avatarColor),
               avatarIcon: String(cd.avatarIcon || '').slice(0, 24),
               at: cTopTs,
             });
@@ -1196,16 +1626,26 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
         }
       }
 
-      tx.update(routeRef, {
-        topCount,
-        zoneCount,
-        firstAscents: fas,
-        updatedAt: now,
-      });
+      const routePatch = { updatedAt: now };
+      if (!statusUnchanged) {
+        routePatch.topCount = topCount;
+        routePatch.zoneCount = zoneCount;
+        routePatch.firstAscents = fas;
+      }
+      if (recDelta !== 0) routePatch.recommendCount = recommendCount;
+      if (feltCountDelta !== 0 || feltSumDelta !== 0) {
+        routePatch.feltGradeCount = feltGradeCount;
+        routePatch.feltGradeSum = feltGradeSum;
+      }
+      tx.update(routeRef, routePatch);
 
       return {
+        ok: true,
         topCount,
         zoneCount,
+        recommendCount,
+        feltGradeSum,
+        feltGradeCount,
         firstAscents: fas.map((e) => ({ ...e, at: toEpochMs(e.at) })),
         claimedRank,
         sendPublished,
@@ -1214,12 +1654,115 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
 
     invalidateRouteSendsCache(route.id);
     climberSendsCache.delete(currentAuthUser.uid);
-    if (!result?.skippedRouteWrite) {
-      try { localStorage.removeItem(ROUTES_CACHE_KEY); } catch (_) {}
+    if (result && !result.skippedRouteWrite && !result.routeMissing) {
+      patchCachedCloudRoute(route.id, (r) => ({
+        ...r,
+        topCount: result.topCount,
+        zoneCount: result.zoneCount,
+        recommendCount: result.recommendCount,
+        feltGradeSum: result.feltGradeSum,
+        feltGradeCount: result.feltGradeCount,
+        firstAscents: result.firstAscents,
+      }));
     }
     return result;
   } catch (err) {
     console.warn('Cloud ascent counter tx skipped:', err.message);
     return null;
+  }
+}
+
+// ============================================================================
+// BROKEN / SPINNING HOLD REPORTS (IDEA-13 — Climber Create, Admin Read/Resolve)
+// ============================================================================
+export async function submitHoldReport({
+  routeId,
+  routeName = '',
+  wall = 'wall_D',
+  reason = 'spinning',
+  note = '',
+  reporterName = '',
+} = {}) {
+  if (!cloudReady || !fbDb || !sdk || !routeId) return false;
+  await ensureCloudAuth();
+  if (!currentAuthUser) return false;
+  const ALLOWED = new Set(['spinning', 'broken', 'missing_tape', 'wrong_holds', 'other']);
+  const cleanReason = ALLOWED.has(reason) ? reason : 'other';
+  try {
+    const ref = sdk.doc(sdk.collection(fbDb, 'reports'));
+    await sdk.setDoc(ref, {
+      routeId: String(routeId).slice(0, 128),
+      routeName: String(routeName || '').slice(0, 60),
+      wall: String(wall || 'wall_D').slice(0, 24),
+      reason: cleanReason,
+      note: String(note || '').trim().slice(0, 240),
+      reporterUid: currentAuthUser.uid,
+      reporterName: String(reporterName || currentAuthUser.displayName || '').trim().slice(0, 48),
+      status: 'open',
+      createdAt: sdk.serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('Hold report submission failed:', err.message);
+    return false;
+  }
+}
+
+export async function fetchHoldReports() {
+  if (!cloudReady || !fbDb || !sdk || !currentAuthUser?.isAdmin) return [];
+  try {
+    const q = sdk.query(
+      sdk.collection(fbDb, 'reports'),
+      sdk.orderBy('createdAt', 'desc'),
+      sdk.limit(50)
+    );
+    const snap = await sdk.getDocs(q);
+    const out = [];
+    snap.forEach((d) => {
+      const x = d.data();
+      out.push({
+        id: d.id,
+        routeId: x.routeId || '',
+        routeName: x.routeName || '',
+        wall: x.wall || 'wall_D',
+        reason: x.reason || 'other',
+        note: x.note || '',
+        reporterUid: x.reporterUid || '',
+        reporterName: x.reporterName || '',
+        status: x.status === 'resolved' ? 'resolved' : 'open',
+        createdAtMs: toEpochMs(x.createdAt),
+        resolvedAtMs: toEpochMs(x.resolvedAt),
+      });
+    });
+    return out;
+  } catch (err) {
+    console.warn('Could not load hold reports:', err.message);
+    return [];
+  }
+}
+
+export async function resolveHoldReport(reportId, status = 'resolved') {
+  if (!cloudReady || !fbDb || !sdk || !currentAuthUser?.isAdmin || !reportId) return false;
+  try {
+    await sdk.updateDoc(sdk.doc(fbDb, 'reports', reportId), {
+      status: status === 'open' ? 'open' : 'resolved',
+      resolvedAt: sdk.serverTimestamp(),
+      resolvedBy: String(currentAuthUser.email || currentAuthUser.uid).slice(0, 80),
+    });
+    return true;
+  } catch (err) {
+    console.warn('Could not update report:', err.message);
+    return false;
+  }
+}
+
+export async function deleteHoldReport(reportId) {
+  if (!cloudReady || !fbDb || !sdk || !currentAuthUser?.isAdmin || !reportId) return false;
+  try {
+    await sdk.deleteDoc(sdk.doc(fbDb, 'reports', reportId));
+    return true;
+  } catch (err) {
+    console.warn('Could not delete report:', err.message);
+    return false;
   }
 }

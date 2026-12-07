@@ -19,14 +19,14 @@ export function hasStoredLang() {
 
 export function detectInitialLang() {
   try {
+    const qp = new URLSearchParams(window.location.search).get('lang');
+    if (qp === 'ja' || qp === 'en') return qp;
+  } catch (_) {}
+  try {
     const saved = localStorage.getItem(LANG_KEY);
     if (saved === 'ja' || saved === 'en') return saved;
   } catch (_) {}
-  // Gym is based in Japan — default preview to fluent Japanese unless browser is explicitly non-Japanese English
-  try {
-    const nav = (navigator.language || '').toLowerCase();
-    if (nav.startsWith('ja')) return 'ja';
-  } catch (_) {}
+  // Gym is based in Japan — default initial preview cleanly to Japanese
   return 'ja';
 }
 
@@ -155,7 +155,7 @@ const DICT = {
     'ascent.top': '完登',
     'ascent.markTopped': '完登を記録',
     'ascent.topped': '完登済み',
-    'ascent.flashTag': '一撃（1トライ目）',
+    'ascent.flashTag': '一撃をマーク',
     'ascent.flashTagged': '一撃（1トライ目）',
     'ascent.flashTapRemoveAria': '一撃を記録済み — タップで解除',
     'ascent.flashTapAddAria': '一撃（1トライ目）として記録',
@@ -510,6 +510,172 @@ const DICT = {
     'langModal.title': '言語を選択 · Choose Language',
     'langModal.sub': 'あとからプロフィール設定でいつでも切り替えられます。',
     'langModal.subEn': 'You can switch anytime in Profile Settings.',
+
+    // v13 Fixes & Core Polish
+    'browse.resetFilters': 'フィルターを解除',
+    'browse.searchPlaceholder': '課題名・セッター・テープで検索…',
+    'browse.searchToggleAria': '課題を検索',
+    'browse.searchShort': '検索',
+    'browse.filterExactBtn': '級を指定',
+    'browse.filterFaOpen': '★ 初登空き',
+    'browse.filterProjects': '宿題',
+    'browse.filterTapeAll': '全テープ',
+    'browse.sort.rated': 'おすすめ',
+    'climb.anonOthersCount': 'ほか {n}名の完登',
+    'climb.bookmarkAdd': '宿題に保存',
+    'climb.bookmarkSaved': '宿題に保存済み',
+    'climb.officialBadge': '公式',
+    'save.nameRequired': '課題名を入力してください',
+    'save.defaultClimbTitle': '{grade} 課題',
+    'save.betaUrlLabel': '参考動画URL（任意）',
+    'save.betaUrlPlaceholder': 'Instagram / YouTube / X のリンク',
+    'save.betaUrlInvalid': 'Instagram・YouTube・X・TikTok の https:// URL を入力してください',
+    'setter.redo': 'やり直す',
+    'setter.heatmap': '使用頻度',
+    'setter.heatmapTitle': 'よく使われるホールドと未使用ホールドを可視化',
+    'setter.holdLimitWarn': '1課題につき最大45ホールドまで設定できます',
+    'qr.tooLongFallback': 'リンクをコピーしてください',
+    'qr.ariaLabel': 'スキャン用QRコード',
+    'toast.inAppBrowserGoogle': '{app}内ブラウザではGoogleログインが制限されます。メニューから Safari / Chrome で開いてください。',
+    'toast.routeNotFound': '指定された課題は見つかりませんでした',
+    'toast.syncOfflinePending': 'オフラインのため端末に保存しました（接続時に再同期します）',
+    'toast.deleteFailed': '課題を削除できませんでした（権限または通信を確認してください）',
+    'toast.projectAdded': '「{name}」を宿題リストに追加しました',
+    'toast.projectRemoved': '宿題リストから外しました',
+    'toast.webglRestored': '3D表示を復帰しました',
+    'toast.invalidConfig': 'apiKey と projectId を含む有効な設定を入力してください',
+
+    // Bucket A: Reverse Hold Lookup (IDEA-1) & Story Send Card (IDEA-2)
+    'holdSearch.matches': 'このホールドを使う課題（{n}本）',
+    'holdSearch.empty': 'このホールドを使う課題はまだありません',
+    'holdSearch.setWithHold': 'このホールドで課題を作成',
+    'holdSearch.closeAria': 'ホールド検索を閉じる',
+    'card.tabQr': 'QR共有',
+    'card.tabStory': '画像カード',
+    'card.ratioStory': 'ストーリー (9:16)',
+    'card.ratioPost': '投稿 (4:5)',
+    'card.downloadPng': '画像を保存 (PNG)',
+    'card.shareImage': 'SNSで共有',
+    'card.savedToast': '完登カードを保存しました',
+    'card.stampFa': '★ 初登 · FIRST ASCENT',
+    'card.stampFlash': '⚡ 一撃 · FLASH',
+    'card.stampTop': '✓ 完登 · TOPPED',
+    'card.stampZone': '◆ ゾーン · ZONED',
+    'card.stampOpen': '3D ボルダリング課題',
+    'card.scanFooter': 'QRで3D課題を開く',
+
+    // Bucket B: Today's Session & Calendar (IDEA-6), Warm-Up (IDEA-7)
+    'session.todayTitle': '今日のセッション',
+    'session.summary': '{tops}完登 · {flashes}一撃 · 最高 {best}',
+    'session.summaryNoFlash': '{tops}完登 · 最高 {best}',
+    'session.shareBtn': 'セッションを共有',
+    'progress.calendarTab': 'カレンダー',
+    'calendar.daysThisMonth': '今月 {n}日登攀',
+    'calendar.noSends': 'この月の完登記録はまだありません',
+    'calendar.weekdays': '日,月,火,水,木,金,土',
+    'explore.menuAria': 'アップ提案・おまかせ課題',
+    'explore.chipShort': '提案',
+    'explore.warmupBtn': 'アップ提案',
+    'explore.randomBtn': 'おまかせ未完登',
+    'explore.warmupTitle': 'ウォームアップを組む',
+    'explore.warmupSub': '今日の目標グレードを選ぶと、壁の傾斜に合わせてやさしい順に5本ピックアップします。',
+    'explore.targetGrade': '今日の目標グレード',
+    'explore.startWarmup': 'この5本でスタート',
+    'explore.warmupBanner': 'アップ {idx}/{total}',
+    'explore.warmupExit': '終了',
+    'explore.randomEmpty': '条件に合う未完登の課題がありません',
+    'explore.randomToast': 'おまかせ課題: 「{name}」',
+
+    // Bucket B: Quality Recommend, Felt Grade (IDEA-8) & Spoiler Beta / Height (IDEA-9)
+    'feedback.toggleOpen': 'おすすめ・体感グレード・動画を添える',
+    'feedback.toggleEdit': 'あなたの評価・動画を編集',
+    'feedback.recommend': 'おすすめ',
+    'feedback.recommended': 'おすすめ済み',
+    'feedback.feltGrade': '体感グレード',
+    'feedback.feltKeep': '適正（{grade}）',
+    'feedback.soft': '甘め',
+    'feedback.fair': '適正',
+    'feedback.hard': '辛め',
+    'feedback.consensus': '体感 {grade}',
+    'feedback.recommendCount': '★ {n}',
+    'feedback.save': '評価を保存',
+    'feedback.savedToast': '評価・ムーブを保存しました',
+    'beta.spoilerBtn': '完登動画・ムーブヒントを見る（ネタバレ注意）',
+    'beta.spoilerHide': '完登動画・ムーブヒントを隠す',
+    'beta.watchVideo': '動画を見る',
+    'beta.tipLabel': '1行ムーブメモ（任意）',
+    'beta.tipPlaceholder': '例: 右ヒールからデッドで保持',
+    'beta.videoLabel': '完登動画リンク（任意）',
+    'beta.videoPlaceholder': 'Instagram / YouTube / X のURL',
+    'beta.empty': '登録された動画・ムーブメモはまだありません',
+    'beta.setterVideo': 'セッター参考動画',
+    'profile.heightLabel': '身長（任意・ムーブ参考用）',
+    'profile.heightPlaceholder': '例: 168',
+    'profile.heightUnit': 'cm',
+    'profile.heightDisplay': '{cm}cm',
+
+    // Bucket D: Gym Pulse (IDEA-15), Mastery Badges & Crew Pins (IDEA-16)
+    'pulse.btnAria': 'ジムの最新アクティビティ',
+    'pulse.btnTitle': 'ジムの最新',
+    'pulse.title': 'ジムの最新',
+    'pulse.sub': '直近の完登・初登と新しく公開された課題',
+    'pulse.empty': '最近のアクティビティはまだありません',
+    'pulse.topped': 'が完登',
+    'pulse.flashed': 'が一撃完登',
+    'pulse.fa': 'が ★初登',
+    'pulse.newClimb': 'が新課題を公開',
+    'pulse.refresh': '更新',
+    'badge.sectionTitle': 'マイルストーン',
+    'badge.wallMaster': '{wall}コンプリート',
+    'badge.gradeMaster': '{grade} 全完',
+    'badge.faHunter': '初登ハンター ({n})',
+    'badge.popularSetter': '人気セッター ({n}完登)',
+    'crew.sectionTitle': '仲間（ピン留め）',
+    'crew.empty': 'ランキングやプロフィールQRから仲間をピン留めできます。',
+    'crew.pinBtn': '仲間に追加',
+    'crew.pinnedBtn': '仲間（追加済み）',
+    'crew.shareProfileAria': 'プロフィールQRを共有',
+    'crew.shareProfileTitle': 'プロフィールを共有',
+    'crew.shareProfileSub': 'ジムで仲間にスキャンしてもらうと、あなたのログや作成課題をすぐ見られます。',
+    'crew.pinnedToast': '{name} を仲間に追加しました',
+    'crew.unpinnedToast': '仲間リストから外しました',
+    'crew.maxLimit': '仲間は最大15人までピン留めできます',
+
+    // Admin Studio & Broken Hold Reports (IDEA-13)
+    'report.menuBtn': 'ホールド回り・問題を報告',
+    'report.title': '課題・ホールドの問題を報告',
+    'report.sub': 'ホールドが回る・欠けている・テープ剥がれなど、ジムスタッフに知らせます。',
+    'report.reasonLabel': '内容',
+    'report.reasonSpinning': 'ホールドが回る',
+    'report.reasonBroken': '破損・ひび割れ',
+    'report.reasonTape': 'テープ剥がれ・表示ズレ',
+    'report.reasonHolds': '登録ホールドの誤り',
+    'report.reasonOther': 'その他',
+    'report.notePlaceholder': 'どのホールドか簡単にメモ（任意）',
+    'report.submit': 'スタッフに報告する',
+    'report.submittedToast': '報告を送信しました。ご協力ありがとうございます！',
+    'admin.studioTitle': '管理者スタジオ',
+    'admin.officialToggle': '公式ジム課題として公開',
+    'admin.officialToggleSub': '公式バッジを表示し、管理者のみ編集可にします',
+    'admin.saveAndNext': '公開して次の課題を作成',
+    'admin.balanceBtn': '課題バランス分析',
+    'admin.balanceTitle': '壁 × グレード課題バランス',
+    'admin.balanceSub': '現在の公開課題の分布と、未完登のまま残っている課題を確認できます。',
+    'admin.balanceZeroSends': 'まだ0完登の課題（{n}本）',
+    'admin.batchQrBtn': '全壁まとめ印刷 / 課題シール',
+    'admin.batchQrTitle': 'まとめQR印刷・課題シール',
+    'admin.batchQrSub': '入口＋A壁〜F壁の一括ポスターや、スタート横に貼れる課題別ミニQRシールを作成できます。',
+    'admin.batchQrAllWalls': '入口＋全壁ポスターを一括印刷',
+    'admin.batchQrStickers': '現在の表示課題をミニシール印刷',
+    'admin.reportsBtn': 'ホールド報告キュー',
+    'admin.reportsTitle': 'ホールド・課題報告',
+    'admin.reportsEmpty': '現在オープンな報告はありません。',
+    'admin.reportResolve': '対応済みにする',
+    'admin.reportReopen': '再オープン',
+    'admin.reportResolved': '対応済み',
+    'admin.reportOpen': '未対応',
+    'admin.reportDelete': '削除',
+    'admin.openCount': '{n}件 未対応',
   },
 
   en: {
@@ -971,6 +1137,172 @@ const DICT = {
     'langModal.title': '言語を選択 · Choose Language',
     'langModal.sub': 'あとからプロフィール設定でいつでも切り替えられます。',
     'langModal.subEn': 'You can switch anytime in Profile Settings.',
+
+    // v13 Fixes & Core Polish
+    'browse.resetFilters': 'Reset filters',
+    'browse.searchPlaceholder': 'Search climb, setter, or tape…',
+    'browse.searchToggleAria': 'Search climbs',
+    'browse.searchShort': 'Search',
+    'browse.filterExactBtn': 'Exact grade',
+    'browse.filterFaOpen': '★ FA Open',
+    'browse.filterProjects': 'Projects',
+    'browse.filterTapeAll': 'All tapes',
+    'browse.sort.rated': 'Top Rated',
+    'climb.anonOthersCount': '+ {n} more tops',
+    'climb.bookmarkAdd': 'Save to Projects',
+    'climb.bookmarkSaved': 'Saved in Projects',
+    'climb.officialBadge': 'Official',
+    'save.nameRequired': 'Please enter a climb name',
+    'save.defaultClimbTitle': '{grade} Climb',
+    'save.betaUrlLabel': 'Beta Video URL (optional)',
+    'save.betaUrlPlaceholder': 'Instagram / YouTube / X link',
+    'save.betaUrlInvalid': 'Enter an https:// link from Instagram, YouTube, X, or TikTok',
+    'setter.redo': 'Redo',
+    'setter.heatmap': 'Heatmap',
+    'setter.heatmapTitle': 'Visualize heavily used vs. untouched holds on this wall',
+    'setter.holdLimitWarn': 'Maximum 45 holds per climb',
+    'qr.tooLongFallback': 'Use Copy Link',
+    'qr.ariaLabel': 'Scannable QR code',
+    'toast.inAppBrowserGoogle': 'Google Sign-In is blocked inside {app}. Open this page in Safari or Chrome to link.',
+    'toast.routeNotFound': 'Climb not found or was removed',
+    'toast.syncOfflinePending': 'Saved on device — will retry sync when online',
+    'toast.deleteFailed': 'Could not delete climb — check permissions or connection',
+    'toast.projectAdded': 'Saved "{name}" to Projects',
+    'toast.projectRemoved': 'Removed from Projects',
+    'toast.webglRestored': '3D view restored',
+    'toast.invalidConfig': 'Config must include valid apiKey and projectId',
+
+    // Bucket A: Reverse Hold Lookup (IDEA-1) & Story Send Card (IDEA-2)
+    'holdSearch.matches': 'Climbs using this hold ({n})',
+    'holdSearch.empty': 'No climbs use this hold yet',
+    'holdSearch.setWithHold': 'Set a climb with this hold',
+    'holdSearch.closeAria': 'Close hold lookup',
+    'card.tabQr': 'QR Link',
+    'card.tabStory': 'Story Card',
+    'card.ratioStory': 'Story (9:16)',
+    'card.ratioPost': 'Post (4:5)',
+    'card.downloadPng': 'Save Image (PNG)',
+    'card.shareImage': 'Share Image',
+    'card.savedToast': 'Saved climb card image',
+    'card.stampFa': '★ FIRST ASCENT',
+    'card.stampFlash': '⚡ FLASHED',
+    'card.stampTop': '✓ TOPPED',
+    'card.stampZone': '◆ ZONED',
+    'card.stampOpen': '3D BOULDERING PROBLEM',
+    'card.scanFooter': 'Scan to view in 3D',
+
+    // Bucket B: Today's Session & Calendar (IDEA-6), Warm-Up (IDEA-7)
+    'session.todayTitle': 'Today’s Session',
+    'session.summary': '{tops} tops · {flashes} flashes · Max {best}',
+    'session.summaryNoFlash': '{tops} tops · Max {best}',
+    'session.shareBtn': 'Share Session',
+    'progress.calendarTab': 'Calendar',
+    'calendar.daysThisMonth': '{n} climbing days this month',
+    'calendar.noSends': 'No tops logged this month yet',
+    'calendar.weekdays': 'S,M,T,W,T,F,S',
+    'explore.menuAria': 'Warm-up & random climb',
+    'explore.chipShort': 'Explore',
+    'explore.warmupBtn': 'Warm-Up',
+    'explore.randomBtn': 'Random Unsent',
+    'explore.warmupTitle': 'Build a Warm-Up Ladder',
+    'explore.warmupSub': 'Pick your session target grade to queue 5 progressive climbs from gentler to steeper walls.',
+    'explore.targetGrade': 'Target grade today',
+    'explore.startWarmup': 'Start 5-Climb Warm-Up',
+    'explore.warmupBanner': 'Warm-Up {idx}/{total}',
+    'explore.warmupExit': 'End',
+    'explore.randomEmpty': 'No unsent climbs match your current filter',
+    'explore.randomToast': 'Picked "{name}"',
+
+    // Bucket B: Quality Recommend, Felt Grade (IDEA-8) & Spoiler Beta / Height (IDEA-9)
+    'feedback.toggleOpen': 'Rate climb, felt grade, or add beta',
+    'feedback.toggleEdit': 'Edit your rating & beta',
+    'feedback.recommend': 'Recommend',
+    'feedback.recommended': 'Recommended',
+    'feedback.feltGrade': 'Felt Grade',
+    'feedback.feltKeep': 'Fair ({grade})',
+    'feedback.soft': 'Soft',
+    'feedback.fair': 'Fair',
+    'feedback.hard': 'Hard',
+    'feedback.consensus': 'Felt {grade}',
+    'feedback.recommendCount': '★ {n}',
+    'feedback.save': 'Save Feedback',
+    'feedback.savedToast': 'Saved rating & beta',
+    'beta.spoilerBtn': 'Show beta videos & tips (spoilers)',
+    'beta.spoilerHide': 'Hide beta videos & tips',
+    'beta.watchVideo': 'Watch video',
+    'beta.tipLabel': '1-line beta tip (optional)',
+    'beta.tipPlaceholder': 'e.g. Right heel hook, deadpoint to lip',
+    'beta.videoLabel': 'Send video link (optional)',
+    'beta.videoPlaceholder': 'Instagram / YouTube / X URL',
+    'beta.empty': 'No beta videos or tips added yet',
+    'beta.setterVideo': 'Setter beta video',
+    'profile.heightLabel': 'Height (optional, helps height beta)',
+    'profile.heightPlaceholder': 'e.g. 172',
+    'profile.heightUnit': 'cm',
+    'profile.heightDisplay': '{cm} cm',
+
+    // Bucket D: Gym Pulse (IDEA-15), Mastery Badges & Crew Pins (IDEA-16)
+    'pulse.btnAria': 'Recent gym activity',
+    'pulse.btnTitle': 'Gym Pulse',
+    'pulse.title': 'Gym Pulse',
+    'pulse.sub': 'Latest sends, First Ascents, and newly set climbs',
+    'pulse.empty': 'No recent gym activity yet',
+    'pulse.topped': 'topped',
+    'pulse.flashed': 'flashed',
+    'pulse.fa': 'claimed ★ FA on',
+    'pulse.newClimb': 'set a new climb',
+    'pulse.refresh': 'Refresh',
+    'badge.sectionTitle': 'Milestones',
+    'badge.wallMaster': '{wall} Master',
+    'badge.gradeMaster': '{grade} Sweep',
+    'badge.faHunter': 'FA Hunter ({n})',
+    'badge.popularSetter': 'Popular Setter ({n} sends)',
+    'crew.sectionTitle': 'Pinned Crew',
+    'crew.empty': 'Pin gym partners from any leaderboard or their profile QR.',
+    'crew.pinBtn': 'Pin to Crew',
+    'crew.pinnedBtn': 'In Your Crew',
+    'crew.shareProfileAria': 'Share Profile QR',
+    'crew.shareProfileTitle': 'Share Profile',
+    'crew.shareProfileSub': 'Friends can scan this on the mats to view your sends and climbs.',
+    'crew.pinnedToast': 'Pinned {name} to Crew',
+    'crew.unpinnedToast': 'Removed from Crew',
+    'crew.maxLimit': 'You can pin up to 15 crew members',
+
+    // Admin Studio & Broken Hold Reports (IDEA-13)
+    'report.menuBtn': 'Report hold / issue',
+    'report.title': 'Report Hold or Climb Issue',
+    'report.sub': 'Let gym staff know about spinning holds, damage, or tape issues.',
+    'report.reasonLabel': 'Issue type',
+    'report.reasonSpinning': 'Spinning hold',
+    'report.reasonBroken': 'Cracked / broken hold',
+    'report.reasonTape': 'Missing or peeling tape',
+    'report.reasonHolds': 'Wrong holds mapped',
+    'report.reasonOther': 'Other',
+    'report.notePlaceholder': 'Quick note on which hold (optional)',
+    'report.submit': 'Send Report to Staff',
+    'report.submittedToast': 'Report sent to staff — thank you!',
+    'admin.studioTitle': 'Admin Studio',
+    'admin.officialToggle': 'Publish as Official Gym Climb',
+    'admin.officialToggleSub': 'Adds Official badge and restricts edits to Admins',
+    'admin.saveAndNext': 'Publish & Set Next',
+    'admin.balanceBtn': 'Route Balance Matrix',
+    'admin.balanceTitle': 'Wall × Grade Distribution',
+    'admin.balanceSub': 'Review active climb coverage across walls and spot 0-send bottlenecks.',
+    'admin.balanceZeroSends': 'Climbs with 0 tops ({n})',
+    'admin.batchQrBtn': 'Batch QR & Tape Stickers',
+    'admin.batchQrTitle': 'Batch QR Posters & Stickers',
+    'admin.batchQrSub': 'Print Entrance + Walls A–F together, or a mini start-tape QR sticker sheet for current climbs.',
+    'admin.batchQrAllWalls': 'Print Entrance + All Walls (A–F)',
+    'admin.batchQrStickers': 'Print Mini QR Stickers (Filtered Climbs)',
+    'admin.reportsBtn': 'Hold Reports Queue',
+    'admin.reportsTitle': 'Hold & Climb Reports',
+    'admin.reportsEmpty': 'No open reports right now.',
+    'admin.reportResolve': 'Mark Resolved',
+    'admin.reportReopen': 'Reopen',
+    'admin.reportResolved': 'Resolved',
+    'admin.reportOpen': 'Open',
+    'admin.reportDelete': 'Delete',
+    'admin.openCount': '{n} open',
   },
 };
 
@@ -1076,10 +1408,13 @@ export function formatRelativeTimeLocalized(ms, toEpochMsFn) {
     const days = Math.floor(diff / 86400_000);
     if (days === 1) return '昨日';
     if (days < 14) return `${days}日前`;
+    const dt = new Date(epoch);
+    const sameYear = dt.getFullYear() === new Date().getFullYear();
+    const fmtOpts = sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' };
     try {
-      return new Intl.DateTimeFormat('ja-JP', { month: 'short', day: 'numeric' }).format(new Date(epoch));
+      return new Intl.DateTimeFormat('ja-JP', fmtOpts).format(dt);
     } catch (_) {
-      return new Date(epoch).toLocaleDateString('ja-JP', { month: 'short', day: 'numeric' });
+      return dt.toLocaleDateString('ja-JP', fmtOpts);
     }
   }
   if (diff < 60_000) return 'Just now';
@@ -1088,10 +1423,13 @@ export function formatRelativeTimeLocalized(ms, toEpochMsFn) {
   const days = Math.floor(diff / 86400_000);
   if (days === 1) return 'Yesterday';
   if (days < 14) return `${days}d ago`;
+  const dt = new Date(epoch);
+  const sameYear = dt.getFullYear() === new Date().getFullYear();
+  const fmtOpts = sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' };
   try {
-    return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(epoch));
+    return new Intl.DateTimeFormat('en-US', fmtOpts).format(dt);
   } catch (_) {
-    return new Date(epoch).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return dt.toLocaleDateString('en-US', fmtOpts);
   }
 }
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
-import { generateQrSvg } from './qr.js';
+import { generateQrSvg, generateQrMatrix } from './qr.js?v=19';
 import {
   LANG_KEY,
   hasStoredLang,
@@ -23,21 +23,30 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=17';
+} from './i18n.js?v=19';
 import {
+  sanitizeHexColor,
+  sanitizeBetaVideoUrl,
+  isValidBetaVideoUrl,
+  sanitizeHeightCm,
+  detectInAppBrowser,
   toEpochMs,
   initCloud,
+  ensureCloudAuth,
   isCloudConfigured,
   isCloudReady,
   getAuthSession,
   linkOrSignInWithGoogle,
   signOutGoogle,
+  signOutAnonymousForReset,
   saveUserProfileToCloud,
+  saveUserListsToCloud,
   clearCloudSessionCaches,
   fetchCloudRoutes,
   fetchCloudRouteById,
   fetchUserAscents,
   fetchRouteSends,
+  fetchGymPulse,
   fetchUserRouteRank,
   reconcileRouteFirstAscents,
   fetchPublicProfile,
@@ -49,9 +58,13 @@ import {
   claimOpenPodiumAfterNaming,
   syncAscentToCloud,
   upsertPublicSendDoc,
+  submitHoldReport,
+  fetchHoldReports,
+  resolveHoldReport,
+  deleteHoldReport,
   saveRuntimeFirebaseConfig,
   clearRuntimeFirebaseConfig,
-} from './cloud.js?v=17';
+} from './cloud.js?v=19';
 
 // Conditional Popover polyfill only when native support is missing
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
@@ -256,8 +269,15 @@ const state = {
   activeTab: 'custom', // 'custom' | 'gym'
   profileTab: 'logbook', // 'logbook' | 'settings'
   gradeFilters: { custom: 'all', gym: 'all' },
+  exactGradeFilter: { custom: null, gym: null },
+  tapeColorFilter: '',
+  faOpenOnly: { custom: false, gym: false },
+  projectsOnly: { custom: false, gym: false },
+  exactFilterOpen: { custom: false, gym: false },
+  catalogSearch: '',
+  catalogSearchOpen: false,
   unsentOnly: { custom: false, gym: false },
-  sortBy: 'grade',     // 'grade' | 'newest' | 'popular'
+  sortBy: 'grade',     // 'grade' | 'newest' | 'popular' | 'rated'
   wallFilter: 'overview',
   sheetDetent: 'browse', // 'browse' | 'full'
 
@@ -268,6 +288,7 @@ const state = {
   startVariant: 'start',
   moreVariant: 'zone',
   openMoreBar: false,
+  setterHeatmap: false,
 
   flatZoom: 1.0,
   spotlight: true,
@@ -283,6 +304,15 @@ const state = {
   visibleMask: null,
   savedSnapshot: null,
   undoStack: [],
+  redoStack: [],
+
+  lookupHoldId: null,
+  lookupPanelId: null,
+  holdUsageMap: new Map(),
+
+  warmupQueue: [],
+  warmupIdx: -1,
+  warmupTargetGrade: 5, // default 3級
 
   routes: [],
   activeRouteId: null,
@@ -290,6 +320,8 @@ const state = {
   ascentsSyncMeta: { uid: '', lastSyncAtMs: 0 },
   profileCache: new Map(), // uid -> public /profiles/{uid} doc
   routeMyRank: new Map(),  // routeId -> { rank, total, atMs }
+  projects: [],            // Bookmarked route IDs (`宿題`, max 50)
+  crewUids: [],            // Pinned gym partner UIDs (`仲間`, max 15)
 
   guestProfile: {
     uid: '',
@@ -297,6 +329,7 @@ const state = {
     avatarColor: '#C84D26',
     avatarIcon: 'initials',
     useGooglePhoto: true,
+    heightCm: null,
   },
   cloudUser: null,   // Linked permanent Google user (null for Guests & Anonymous Firebase users)
   authSession: null, // Active Firebase session (Google OR Anonymous)
@@ -307,13 +340,21 @@ const state = {
   draftCategory: 'custom',
   draftTapeColor: '#16A34A',
   qrPostPublish: false,
+  shareMode: 'qr',      // 'qr' | 'card'
+  cardRatio: 'story',   // 'story' | 'post'
+  shareRouteObj: null,
+  shareSessionMode: false,
+  shareProfileMode: false,
   gymQrWall: 'all',
   themePref: 'dark', // Dark-Mode-First default!
   isPublishing: false,
+  saveAndSetNext: false,
 
-  logbookFilter: 'auto', // 'auto' | 'top' | 'podium' | 'zone' | 'set' | 'all'
+  logbookFilter: 'auto', // 'auto' | 'top' | 'project' | 'podium' | 'zone' | 'set' | 'all'
   logbookSort: 'recent', // 'recent' | 'hardest' | 'wall' | 'podiums'
-  logbookProgressMode: 'grades', // 'grades' | 'walls'
+  logbookProgressMode: 'grades', // 'grades' | 'walls' | 'calendar'
+  calYear: new Date().getFullYear(),
+  calMonth: new Date().getMonth(),
   logbookGradeFilter: null,
   logbookWallFilter: null,
   logbookMedalFilter: null, // 'fa' | '2nd' | '3rd' | 'flash'
@@ -328,6 +369,11 @@ const state = {
   climberProfileUid: null,
   climberTab: 'sets',
   climberReturnToRouteId: null,
+
+  reportRouteId: null,
+  reportReason: 'spinning',
+  adminModalView: 'balance', // 'balance' | 'batch_qr' | 'reports'
+  holdReports: [],
 };
 
 let renderer, scene, camera, controls;
@@ -340,6 +386,8 @@ let toastActionCb = null;
 let nameSavedTimer = null;
 let badgeSyncDebounceTimer = null;
 let authSyncQueue = Promise.resolve();
+const ascentOpQueues = new Map(); // Per-route serialized queue to prevent Top + Flash race conditions (FIX-5)
+let isMergingGoogleAccount = false;
 let myRankObserver = null;
 let revealTimers = [];
 let activeRevealDelayTimer = null;
@@ -378,10 +426,18 @@ function announce(msg) {
 }
 
 /** Cross-browser smooth <dialog> exit (uses [data-closing] fallback so Safari/Firefox animate too!) */
-function closeModalAnimated(dlg, returnValue = undefined) {
-  if (!dlg || !dlg.open || dlg.hasAttribute('data-closing')) return;
+function closeModalAnimated(dlg, returnValue = undefined, onClosed = null) {
+  if (!dlg || !dlg.open) {
+    if (typeof onClosed === 'function') onClosed();
+    return;
+  }
+  if (dlg.hasAttribute('data-closing')) {
+    if (typeof onClosed === 'function') setTimeout(onClosed, 240);
+    return;
+  }
   if (prefersReducedMotion()) {
     dlg.close(returnValue);
+    if (typeof onClosed === 'function') onClosed();
     return;
   }
   dlg.setAttribute('data-closing', '');
@@ -391,11 +447,23 @@ function closeModalAnimated(dlg, returnValue = undefined) {
     finished = true;
     dlg.removeAttribute('data-closing');
     if (dlg.open) dlg.close(returnValue);
+    if (typeof onClosed === 'function') onClosed();
   };
   dlg.addEventListener('transitionend', (e) => {
     if (e.target === dlg) finish();
   }, { once: true });
   setTimeout(finish, 260);
+}
+
+/** Smooth modal-to-modal handoff AFTER outgoing dialog finishes closing so focus is never stolen (FIX-9) */
+function handoffModal(fromDlg, openNextFn) {
+  if (!fromDlg || !fromDlg.open) {
+    openNextFn?.();
+    return;
+  }
+  closeModalAnimated(fromDlg, undefined, () => {
+    requestAnimationFrame(() => openNextFn?.());
+  });
 }
 
 function closePopoverAnimated(pop) {
@@ -526,7 +594,7 @@ function renderAvatarBadge(el, {
     el.innerHTML = `<img src="${escapeHtml(photo)}" alt="" referrerpolicy="no-referrer">`;
     return;
   }
-  const bg = avatarColor || deterministicBadgeColor(cleanName);
+  const bg = sanitizeHexColor(avatarColor) || deterministicBadgeColor(cleanName);
   const iconDef = BADGE_ICON_BY_ID[avatarIcon];
   el.classList.add('has-badge');
   el.style.setProperty('--badge-bg', bg);
@@ -643,6 +711,8 @@ function applyThemePreference(pref, persist = true) {
   const dark = getResolvedDark();
   const tc = document.querySelector('meta[name="theme-color"]');
   if (tc) tc.content = dark ? '#181715' : '#F7F5F1';
+  const appleSb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (appleSb) appleSb.content = dark ? 'black-translucent' : 'default';
 
   let activeBtn = null;
   for (const b of document.querySelectorAll('#theme-seg-control button')) {
@@ -660,12 +730,15 @@ function applyThemePreference(pref, persist = true) {
 }
 
 function applyLocalizedSeedFields(route) {
-  if (!route || route.source !== 'seed') return route;
+  // Localize built-in starter climbs even after an Admin seeds them to Firestore (`seed_*` IDs)! (FIX-7)
+  if (!route || !route.id) return route;
   const meta = getLocalizedSeedMeta(route.id);
   if (!meta) return route;
-  route.name = meta.name;
-  route.notes = meta.notes;
-  if (meta.tapeLabel) route.tapeLabel = meta.tapeLabel;
+  if (route.source === 'seed' || (route.source === 'cloud' && String(route.id).startsWith('seed_'))) {
+    route.name = meta.name;
+    route.notes = meta.notes;
+    if (meta.tapeLabel) route.tapeLabel = meta.tapeLabel;
+  }
   return route;
 }
 
@@ -694,15 +767,22 @@ function applyLanguage(lang, { persist = true, announceSwitch = false } = {}) {
     opt.textContent = getWallLabel(opt.dataset.wallOpt);
   }
 
-  // Update built-in seed routes in-place so language switch is 100% live!
+  // Update built-in starter climbs (both local seed & cloud-seeded seed_* IDs) in-place!
   for (const r of state.routes) {
-    if (r.source === 'seed') applyLocalizedSeedFields(r);
+    applyLocalizedSeedFields(r);
   }
 
   syncLangSegmentedControl(!persist);
   buildWallCapsules();
   initBadgeCustomizer();
   populateSaveModalControls();
+
+  // Preserve active setter wall highlight when wall bar is rebuilt (FIX-19)
+  if (state.settingMode && state.focusedKey) {
+    for (const b of document.querySelectorAll('#setter-wall-bar button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.wall === state.focusedKey));
+    }
+  }
 
   // Refresh active wall filter banner text if open
   if (state.wallFilter && state.wallFilter !== 'overview') {
@@ -723,11 +803,22 @@ function applyLanguage(lang, { persist = true, announceSwitch = false } = {}) {
     updateSetterCounts();
   }
   if (state.viewMode === 'flat' && state.data) renderFlatStrip();
+  if (state.lookupHoldId) renderHoldLookupCallout();
+  if (state.warmupQueue.length) updateWarmupBanner();
   if (document.getElementById('gym-qr-modal')?.open) renderGymQrModal();
+  if (document.getElementById('qr-modal')?.open && state.shareRouteObj && !state.shareProfileMode) {
+    openRouteShareModal(state.shareRouteObj, { postPublish: state.qrPostPublish, skipOpen: true });
+  }
   if (document.getElementById('ascents-modal')?.open && state.ascentsModalRouteId) {
     const ar = state.routes.find((x) => x.id === state.ascentsModalRouteId);
     if (ar) openAscentsModal(ar, { force: false });
   }
+  if (document.getElementById('climber-modal')?.open && state.climberProfileUid) {
+    openClimberModal(state.climberProfileUid, {}, { fromRouteId: state.climberReturnToRouteId });
+  }
+  if (document.getElementById('pulse-modal')?.open) renderPulseModalBody(false);
+  if (document.getElementById('warmup-modal')?.open) renderWarmupModalBody();
+  if (document.getElementById('admin-modal')?.open) renderAdminModalBody();
 
   // Force off-screen wall pills to pick up new language
   const edgeLayer = document.getElementById('edge-indicators-layer');
@@ -759,6 +850,7 @@ function getCurrentIdentity() {
       avatarColor: state.cloudUser.avatarColor || state.guestProfile.avatarColor || '#C84D26',
       avatarIcon: state.cloudUser.avatarIcon || state.guestProfile.avatarIcon || 'initials',
       useGooglePhoto: usePhoto,
+      heightCm: state.cloudUser.heightCm ?? state.guestProfile.heightCm ?? null,
       isLinked: true,
       isCloud: true,
       isAnonymous: false,
@@ -778,6 +870,7 @@ function getCurrentIdentity() {
     avatarColor: state.guestProfile.avatarColor || '#C84D26',
     avatarIcon: state.guestProfile.avatarIcon || 'initials',
     useGooglePhoto: false,
+    heightCm: state.guestProfile.heightCm ?? null,
     isLinked: false,
     isCloud: Boolean(anonUid),
     isAnonymous: Boolean(anonUid),
@@ -819,9 +912,12 @@ function loadLocalStore() {
         state.guestProfile.name = String(g.name).slice(0, 32);
       }
       if (g.uid) state.guestProfile.uid = String(g.uid);
-      if (g.avatarColor) state.guestProfile.avatarColor = String(g.avatarColor).slice(0, 16);
+      if (g.avatarColor) state.guestProfile.avatarColor = sanitizeHexColor(g.avatarColor) || '#C84D26';
       if (g.avatarIcon) state.guestProfile.avatarIcon = String(g.avatarIcon).slice(0, 24);
       if (typeof g.useGooglePhoto === 'boolean') state.guestProfile.useGooglePhoto = g.useGooglePhoto;
+      if (g.heightCm != null) state.guestProfile.heightCm = sanitizeHeightCm(g.heightCm);
+      if (Array.isArray(g.projects)) state.projects = [...new Set(g.projects.filter((x) => typeof x === 'string'))].slice(0, 50);
+      if (Array.isArray(g.crewUids)) state.crewUids = [...new Set(g.crewUids.filter((x) => typeof x === 'string'))].slice(0, 15);
     }
   } catch (_) {}
   if (!state.guestProfile.uid) {
@@ -868,7 +964,13 @@ function saveLocalAscents() {
 }
 
 function saveGuestProfile() {
-  try { localStorage.setItem(GUEST_KEY, JSON.stringify(state.guestProfile)); } catch (_) {}
+  try {
+    localStorage.setItem(GUEST_KEY, JSON.stringify({
+      ...state.guestProfile,
+      projects: state.projects,
+      crewUids: state.crewUids,
+    }));
+  } catch (_) {}
 }
 
 function saveSetterDraftToSession() {
@@ -1199,9 +1301,97 @@ function loadImage(src) {
   });
 }
 
+function rebuildHoldUsageMap() {
+  const m = new Map();
+  for (const r of state.routes) {
+    if (!r.holds) continue;
+    for (const hid of Object.keys(r.holds)) {
+      m.set(hid, (m.get(hid) || 0) + 1);
+    }
+  }
+  state.holdUsageMap = m;
+}
+
+function dismissHoldLookup() {
+  if (!state.lookupHoldId) return;
+  const prevPid = state.lookupPanelId;
+  state.lookupHoldId = null;
+  state.lookupPanelId = null;
+  setVisible(document.getElementById('hold-lookup-pill'), false);
+  if (prevPid) redrawPanelCanvas(prevPid);
+}
+
+function renderHoldLookupCallout() {
+  const pill = document.getElementById('hold-lookup-pill');
+  const titleEl = document.getElementById('hold-lookup-title');
+  const chipsEl = document.getElementById('hold-lookup-chips');
+  if (!pill || !titleEl || !chipsEl || !state.lookupHoldId) return;
+
+  const hid = state.lookupHoldId;
+  const matches = state.routes.filter((r) => r.holds && Boolean(r.holds[hid]));
+  sortRoutes(matches);
+
+  titleEl.textContent = matches.length > 0
+    ? t('holdSearch.matches', { n: matches.length })
+    : t('holdSearch.empty');
+
+  chipsEl.innerHTML = '';
+  for (const r of matches.slice(0, 14)) {
+    const g = getGradeInfo(r.gradeIndex);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'hold-match-chip liquid-press';
+    btn.innerHTML = `<span class="grade-swatch is-sm ${g.cls}">${formatGradeHtml(g, true)}</span><span class="hold-match-chip-name">${escapeHtml(r.name)}</span>`;
+    btn.addEventListener('click', () => {
+      dismissHoldLookup();
+      enterClimbMode(r, { fly: true });
+    });
+    chipsEl.appendChild(btn);
+  }
+
+  const setBtn = document.createElement('button');
+  setBtn.type = 'button';
+  setBtn.className = 'hold-match-chip is-set-action liquid-press';
+  setBtn.textContent = `+ ${t('holdSearch.setWithHold')}`;
+  setBtn.addEventListener('click', () => {
+    const targetHid = state.lookupHoldId;
+    const targetPid = state.lookupPanelId;
+    dismissHoldLookup();
+    enterSetterMode(null);
+    if (targetHid) {
+      state.selected = { [targetHid]: 'start' };
+      const focusKey = (targetPid === 'wall_D_lower' || targetPid === 'wall_D_upper') ? 'wall_D' : (targetPid || 'wall_D');
+      flyCameraTo(focusKey);
+      if (targetPid) redrawPanelCanvas(targetPid);
+      rebuildSpatialPinElements();
+      updateSetterCounts();
+      saveSetterDraftToSession();
+    }
+  });
+  chipsEl.appendChild(setBtn);
+  setVisible(pill, true);
+}
+
+function openHoldLookup(hold) {
+  if (!hold || !hold.id) return;
+  const prevPid = state.lookupPanelId;
+  const pid = hold.panel || hold.id.replace(/_\d+$/, '');
+  if (state.lookupHoldId === hold.id) {
+    dismissHoldLookup();
+    return;
+  }
+  state.lookupHoldId = hold.id;
+  state.lookupPanelId = pid;
+  if (prevPid && prevPid !== pid) redrawPanelCanvas(prevPid);
+  redrawPanelCanvas(pid);
+  fireHoldShockwave(hold.id, '#E56C44', false);
+  haptic(8);
+  renderHoldLookupCallout();
+}
+
 function redrawPanelCanvas(pid) {
   const rt = panelRuntime[pid];
-  if (!rt || !rt.img) return;
+  if (!rt || (!rt.brightCanvas && !rt.img)) return;
   const { canvas, ctx, img, brightCanvas, dimCanvas, holds, tex } = rt;
   const W = canvas.width;
   const H = canvas.height;
@@ -1212,12 +1402,13 @@ function redrawPanelCanvas(pid) {
   const selectedIds = Object.keys(state.selected);
   const useSpot = state.spotlight && !state.settingMode && selectedIds.length > 0;
 
-  // Blit pre-baked bright/dim canvases with ZERO runtime ctx.filter (eliminates frame-0 GPU freeze!)
-  const baseSrc = useSpot ? (dimCanvas || img) : (brightCanvas || img);
+  // Blit pre-baked bright/dim canvases with ZERO runtime ctx.filter
+  const baseSrc = useSpot ? (dimCanvas || brightCanvas || img) : (brightCanvas || img);
   ctx.drawImage(baseSrc, 0, 0, W, H);
 
+  const showHeatmap = state.settingMode && state.setterHeatmap && holds.length > 0;
   const showOutlines = (state.settingMode || (state.prefs.browseOutlines && !useSpot)) && holds.length > 0;
-  if (showOutlines) {
+  if (showOutlines || showHeatmap) {
     ctx.save();
     for (const h of holds) {
       if (state.selected[h.id]) continue;
@@ -1227,14 +1418,55 @@ function redrawPanelCanvas(pid) {
       ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
       ctx.closePath();
-      const alphaScale = state.settingMode ? 1 : 0.52;
-      ctx.strokeStyle = h.kind === 'volume'
-        ? `rgba(255, 224, 150, ${(0.55 * alphaScale).toFixed(2)})`
-        : `rgba(255, 255, 255, ${(0.34 * alphaScale).toFixed(2)})`;
-      ctx.lineWidth = h.kind === 'volume' ? Math.max(2.6, W * 0.0022) : Math.max(1.6, W * 0.0012);
-      ctx.stroke();
+
+      if (showHeatmap) {
+        const cnt = state.holdUsageMap.get(h.id) || 0;
+        if (cnt === 0) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        } else if (cnt <= 2) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+        } else {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.30)';
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+        }
+        ctx.fill();
+        ctx.lineWidth = Math.max(2.0, W * 0.0018);
+        ctx.stroke();
+      } else {
+        const alphaScale = state.settingMode ? 1 : 0.52;
+        ctx.strokeStyle = h.kind === 'volume'
+          ? `rgba(255, 224, 150, ${(0.55 * alphaScale).toFixed(2)})`
+          : `rgba(255, 255, 255, ${(0.34 * alphaScale).toFixed(2)})`;
+        ctx.lineWidth = h.kind === 'volume' ? Math.max(2.6, W * 0.0022) : Math.max(1.6, W * 0.0012);
+        ctx.stroke();
+      }
     }
     ctx.restore();
+  }
+
+  // Highlight Reverse Hold Lookup selection (IDEA-1)
+  if (state.lookupHoldId && state.lookupPanelId === pid && !state.settingMode && state.appMode !== 'climb') {
+    const lh = holds.find((x) => x.id === state.lookupHoldId);
+    if (lh && lh.polygon_norm?.length >= 3) {
+      const pts = lh.polygon_norm;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(229, 108, 68, 0.24)';
+      ctx.fill();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(17, 17, 16, 0.92)';
+      ctx.lineWidth = Math.max(8, W * 0.009);
+      ctx.stroke();
+      ctx.strokeStyle = '#E56C44';
+      ctx.lineWidth = Math.max(4.2, W * 0.0046);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   for (const h of holds) {
@@ -1410,7 +1642,9 @@ function updateSpatialPins() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'edge-pill is-left';
-    b.textContent = `← ${getWallLabel(offLeftWall)}`;
+    const wallLbl = getWallLabel(offLeftWall);
+    b.textContent = `← ${wallLbl}`;
+    b.setAttribute('aria-label', wallLbl);
     b.addEventListener('click', () => flyCameraTo(offLeftWall));
     edgeLayer.appendChild(b);
   }
@@ -1418,7 +1652,9 @@ function updateSpatialPins() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'edge-pill is-right';
-    b.textContent = `${getWallLabel(offRightWall)} →`;
+    const wallLbl = getWallLabel(offRightWall);
+    b.textContent = `${wallLbl} →`;
+    b.setAttribute('aria-label', wallLbl);
     b.addEventListener('click', () => flyCameraTo(offRightWall));
     edgeLayer.appendChild(b);
   }
@@ -1463,7 +1699,8 @@ function startRouteReveal(holdsMap) {
   cancelRouteReveal();
 
   const entries = Object.entries(holdsMap || {});
-  if (entries.length <= 2 || prefersReducedMotion()) {
+  // In 2D Flat Mode, re-render the unfolded SVG strip immediately so stepping climbs ALWAYS updates holds! (FIX-6)
+  if (state.viewMode === 'flat' || entries.length <= 2 || prefersReducedMotion()) {
     state.visibleMask = null;
     redrawAllPanels();
     return;
@@ -1539,12 +1776,14 @@ function getUnobstructedWindow() {
       const visSheetH = getBrowseSheetTargetHeightPx();
       bottomPad = Math.max(120, Math.min(H - topPad - 130, visSheetH + 6));
     } else if (state.appMode === 'climb') {
+      const dock = document.getElementById('mobile-climb-dock');
+      const measuredH = dock ? dock.offsetHeight : 0;
       const lbBar = document.getElementById('mobile-leaderboard-bar');
       const lbExtra = (lbBar && !lbBar.hidden) ? 38 : 0;
       const betaDrawer = document.getElementById('mobile-beta-drawer');
       const betaInner = document.getElementById('mobile-beta-inner');
       const extraBeta = (betaDrawer?.dataset.open === 'true' && betaInner) ? betaInner.scrollHeight : 0;
-      bottomPad = Math.max(136, 136 + lbExtra + extraBeta);
+      bottomPad = Math.max(measuredH + 6, 136 + lbExtra + extraBeta);
     } else if (state.appMode === 'create') {
       const dock = document.getElementById('setter-dock-wrap');
       const dockH = dock ? dock.offsetHeight : 156;
@@ -1801,7 +2040,9 @@ function flyCameraToRoute(route) {
     return;
   }
 
-  const focusKey = VALID_FOCUS_KEYS.has(route.focus) ? route.focus : detectPrimaryWallFromHolds(route.holds);
+  const focusKey = (route.focus && route.focus !== 'overview' && VALID_FOCUS_KEYS.has(route.focus))
+    ? route.focus
+    : detectPrimaryWallFromHolds(route.holds);
   const v = WALL_VANTAGES[focusKey] || WALL_VANTAGES.wall_D;
 
   // Pad the hold cluster gently by ~0.55m so surrounding volumes & landmarks stay legible
@@ -1880,6 +2121,21 @@ function initThree() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   host.appendChild(renderer.domElement);
 
+  // Graceful WebGL context loss & restoration (FIX-3 — prevents permanent blank screen on iOS/Android!)
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    camTween = null;
+  }, false);
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    for (const pid of Object.keys(panelRuntime)) {
+      const rt = panelRuntime[pid];
+      if (rt?.tex) rt.tex.needsUpdate = true;
+    }
+    syncThreeTheme();
+    redrawAllPanels();
+    showToast(t('toast.webglRestored'), 2000);
+  }, false);
+
   const aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight);
   camera = new THREE.PerspectiveCamera(getTargetFovForAspect(aspect), aspect, 0.1, 95);
   camera.position.set(7.15, 3.2, 14.5);
@@ -1954,21 +2210,43 @@ function initThree() {
         state.userOrbited = true;
         syncFitButton();
       }
+      if (state.lookupHoldId) dismissHoldLookup();
       spatialDock?.classList.add('is-orbiting');
     }
   });
 
-  renderer.domElement.addEventListener('pointerup', (e) => {
-    activePointers.delete(e.pointerId);
-    if (activePointers.size === 0) spatialDock?.classList.remove('is-orbiting');
-    if (gestureWasMulti) {
-      if (activePointers.size === 0) gestureWasMulti = false;
-      return;
+  // Track pointer release globally so lifting finger #2 outside the canvas NEVER leaks activePointers! (FIX-3)
+  const releasePointer = (pointerId) => {
+    activePointers.delete(pointerId);
+    if (activePointers.size === 0) {
+      gestureWasMulti = false;
+      spatialDock?.classList.remove('is-orbiting');
     }
+  };
+  window.addEventListener('pointerup', (e) => {
+    if (e.target !== renderer.domElement) {
+      releasePointer(e.pointerId);
+      if (downInfo && downInfo.id === e.pointerId) downInfo = null;
+    }
+  });
+  window.addEventListener('pointercancel', (e) => {
+    releasePointer(e.pointerId);
+    if (downInfo && downInfo.id === e.pointerId) downInfo = null;
+  });
+  renderer.domElement.addEventListener('lostpointercapture', (e) => {
+    releasePointer(e.pointerId);
+    if (downInfo && downInfo.id === e.pointerId) downInfo = null;
+  });
+
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    const wasMulti = gestureWasMulti;
+    releasePointer(e.pointerId);
+    if (wasMulti) return;
     if (!downInfo || downInfo.id !== e.pointerId) return;
     const dt = performance.now() - downInfo.t;
     const dist = Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y);
-    const maxMove = downInfo.type === 'touch' ? 12 : 6;
+    // Align touch tap & orbit thresholds (<=8px touch, <=6px mouse) to prevent wobble-painting holds (FIX-10)
+    const maxMove = downInfo.type === 'touch' ? 8 : 6;
     const pType = downInfo.type;
     downInfo = null;
     if (dist > maxMove || dt > 380) return;
@@ -1980,30 +2258,34 @@ function initThree() {
     }
 
     const hits = raycastAt(e.clientX, e.clientY);
-    if (!hits.length || !hits[0].uv) return;
+    if (!hits.length || !hits[0].uv) {
+      if (state.lookupHoldId) dismissHoldLookup();
+      return;
+    }
 
     const now = performance.now();
     if (!state.settingMode && now - lastTap.time < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 32) {
       lastTap = { time: 0, x: 0, y: 0 };
+      if (state.lookupHoldId) dismissHoldLookup();
       flyToPoint(hits[0]);
       haptic(10);
       return;
     }
     lastTap = { time: now, x: e.clientX, y: e.clientY };
 
+    const pid = hits[0].object.userData.panelId;
+    const hold = findHoldAtNorm(pid, hits[0].uv.x, 1.0 - hits[0].uv.y, pType);
     if (state.settingMode) {
-      const pid = hits[0].object.userData.panelId;
-      const hold = findHoldAtNorm(pid, hits[0].uv.x, 1.0 - hits[0].uv.y, pType);
       if (hold) applyHoldTap(hold);
+    } else if (state.appMode === 'spatial' || state.appMode === 'browse') {
+      // Signature IDEA-1: Tap any hold in 3D to find climbs using it!
+      if (hold) openHoldLookup({ ...hold, panel: pid });
+      else if (state.lookupHoldId) dismissHoldLookup();
     }
   });
 
   renderer.domElement.addEventListener('pointercancel', (e) => {
-    activePointers.delete(e.pointerId);
-    if (activePointers.size === 0) {
-      gestureWasMulti = false;
-      spatialDock?.classList.remove('is-orbiting');
-    }
+    releasePointer(e.pointerId);
     downInfo = null;
   });
 
@@ -2025,6 +2307,11 @@ function initThree() {
 
   function tick(now) {
     requestAnimationFrame(tick);
+    // Pause WebGL rendering while 2D unfolded strip is active or tab is hidden (saves phone battery! FIX-6)
+    if (state.viewMode === 'flat' || document.hidden) {
+      lastTickNow = now;
+      return;
+    }
 
     const dtSec = lastTickNow ? Math.min(0.05, Math.max(0.004, (now - lastTickNow) / 1000)) : 0.016;
     lastTickNow = now;
@@ -2054,10 +2341,15 @@ function initThree() {
   requestAnimationFrame(tick);
 }
 
-/** Pre-bake bright & dim wall canvases ONCE per panel so mode switches are 0ms GPU blits! */
+/**
+ * Pre-bake bright & dim wall canvases ONCE per panel with mobile-safe max dimension (1360px)
+ * cutting iOS Safari canvas + WebGL texture RAM by >55% while staying razor-sharp! (FIX-3)
+ */
 function bakeWallVariants(img) {
-  const W = img.naturalWidth;
-  const H = img.naturalHeight;
+  const maxDim = isCoarsePointer() ? 1280 : 1536;
+  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const W = Math.max(64, Math.round((img.naturalWidth || 1024) * scale));
+  const H = Math.max(64, Math.round((img.naturalHeight || 1024) * scale));
 
   const brightCanvas = document.createElement('canvas');
   brightCanvas.width = W;
@@ -2078,7 +2370,7 @@ function bakeWallVariants(img) {
     dCtx.fillStyle = 'rgba(17, 17, 16, 0.38)';
     dCtx.fillRect(0, 0, W, H);
   }
-  return { brightCanvas, dimCanvas };
+  return { brightCanvas, dimCanvas, width: W, height: H };
 }
 
 /** Progressive non-blocking wall loader with FrontSide hold textures + BackSide solid matte wall backs! */
@@ -2122,10 +2414,10 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
     entries.map(async ([pid, pmeta]) => {
       try {
         const img = await loadImage('./' + pmeta.texture + '?' + ASSET_VER);
-        const { brightCanvas, dimCanvas } = bakeWallVariants(img);
+        const { brightCanvas, dimCanvas, width, height } = bakeWallVariants(img);
         const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
+        canvas.width = width;
+        canvas.height = height;
         const ctx = canvas.getContext('2d');
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -2134,7 +2426,8 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
         tex.generateMipmaps = true;
 
         const rt = panelRuntime[pid];
-        rt.img = img;
+        // Release raw decoded Image reference so GC reclaims ~100MB bitmap RAM on mobile (FIX-3)
+        rt.img = null;
         rt.brightCanvas = brightCanvas;
         rt.dimCanvas = dimCanvas;
         rt.canvas = canvas;
@@ -2157,11 +2450,20 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
 // ============================================================================
 // UNFOLDED 2D WALL STRIP (Unified Pin Labels + Safe Top Scroll!)
 // ============================================================================
-function scrollToFlatWall(presetKey) {
-  const targetId = presetKey === 'wall_D' ? 'col_wall_D' : `col_${presetKey}`;
+function scrollToFlatWall(presetKey, { instant = false } = {}) {
+  const host = document.getElementById('flat-host');
+  const normKey = (presetKey === 'wall_D_lower' || presetKey === 'wall_D_upper') ? 'wall_D' : presetKey;
+  const targetId = normKey === 'wall_D' ? 'col_wall_D' : `col_${normKey}`;
   const el = document.getElementById(targetId);
-  if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  if (!host || !el) return;
+  const doScroll = () => {
+    const left = Math.max(0, el.offsetLeft - Math.max(0, (host.clientWidth - el.offsetWidth) / 2));
+    host.scrollTo({ left, top: 0, behavior: instant ? 'auto' : 'smooth' });
+  };
+  requestAnimationFrame(() => requestAnimationFrame(doScroll));
 }
+
+const CHEEK_PANEL_IDS = new Set(['wall_C_left', 'wall_D_left', 'wall_D_right']);
 
 function createFlatSvgCard(pid, targetHeightPx) {
   const rt = panelRuntime[pid];
@@ -2170,9 +2472,10 @@ function createFlatSvgCard(pid, targetHeightPx) {
   const H = pmeta.height;
   const displayW = Math.round((W / H) * targetHeightPx);
   const ns = 'http://www.w3.org/2000/svg';
+  const isCheek = CHEEK_PANEL_IDS.has(pid) && Array.isArray(pmeta.valid_poly_norm) && pmeta.valid_poly_norm.length >= 3;
 
   const card = document.createElement('div');
-  card.className = 'flat-panel-card';
+  card.className = isCheek ? 'flat-panel-card is-cheek-card' : 'flat-panel-card';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('class', 'flat-svg');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -2183,9 +2486,15 @@ function createFlatSvgCard(pid, targetHeightPx) {
   const useSpot = state.spotlight && !state.settingMode && selectedIds.length > 0;
   const maskId = `spot_${pid}`;
   const filtId = `dim_${pid}`;
+  const clipId = `clip_${pid}`;
+
+  const clipMarkup = isCheek
+    ? `<clipPath id="${clipId}"><polygon points="${pmeta.valid_poly_norm.map(([x, y]) => `${(x * W).toFixed(1)},${(y * H).toFixed(1)}`).join(' ')}"/></clipPath>`
+    : '';
 
   const defs = document.createElementNS(ns, 'defs');
   defs.innerHTML = `
+    ${clipMarkup}
     <filter id="${filtId}">
       <feColorMatrix type="saturate" values="0.34"/>
       <feComponentTransfer>
@@ -2201,20 +2510,25 @@ function createFlatSvgCard(pid, targetHeightPx) {
   svg.appendChild(defs);
   const maskEl = defs.querySelector(`#${maskId}`);
 
+  const imgGroup = document.createElementNS(ns, 'g');
+  if (isCheek) imgGroup.setAttribute('clip-path', `url(#${clipId})`);
+
   const imDim = document.createElementNS(ns, 'image');
   imDim.setAttribute('href', './' + pmeta.texture + '?' + ASSET_VER);
   imDim.setAttribute('width', W); imDim.setAttribute('height', H);
   imDim.setAttribute('filter', `url(#${filtId})`);
-  svg.appendChild(imDim);
+  imgGroup.appendChild(imDim);
 
   const imBright = document.createElementNS(ns, 'image');
   imBright.setAttribute('href', './' + pmeta.texture + '?' + ASSET_VER);
   imBright.setAttribute('width', W); imBright.setAttribute('height', H);
   imBright.setAttribute('mask', `url(#${maskId})`);
-  svg.appendChild(imBright);
+  imgGroup.appendChild(imBright);
+  svg.appendChild(imgGroup);
 
   const holdsG = document.createElementNS(ns, 'g');
   const tagsG = document.createElementNS(ns, 'g');
+  const showHeat = state.settingMode && state.setterHeatmap;
 
   for (const h of rt.holds) {
     const roleKey = state.selected[h.id];
@@ -2246,6 +2560,13 @@ function createFlatSvgCard(pid, targetHeightPx) {
       poly.setAttribute('fill-opacity', '0.16');
       poly.setAttribute('stroke', roleInfo.color);
       poly.setAttribute('stroke-width', '4.2');
+    } else if (showHeat) {
+      const cnt = state.holdUsageMap.get(h.id) || 0;
+      const col = cnt === 0 ? '#38BDF8' : (cnt <= 2 ? '#FACC15' : '#EF4444');
+      poly.setAttribute('fill', col);
+      poly.setAttribute('fill-opacity', '0.24');
+      poly.setAttribute('stroke', col);
+      poly.setAttribute('stroke-width', '2.2');
     } else if (state.settingMode) {
       const isV = h.kind === 'volume';
       poly.setAttribute('fill', isV ? '#f59e0b' : '#ffffff');
@@ -2259,18 +2580,40 @@ function createFlatSvgCard(pid, targetHeightPx) {
     }
     poly.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (state.settingMode) applyHoldTap(h);
+      if (state.settingMode) applyHoldTap({ ...h, panel: pid });
+      else if (state.appMode === 'spatial' || state.appMode === 'browse') openHoldLookup({ ...h, panel: pid });
     });
     holdsG.appendChild(poly);
 
-    // Unified pin labels across 3D AND 2D (START / L / R / MATCH / TOP / ZONE / FOOT / HAND)
+    // Crisp colored pill badges in 2D matching 3D pins! (FIX-6)
     if (roleInfo && roleInfo.pin) {
+      const cx = h.centroid[0] * W;
+      const cy = h.centroid[1] * H;
+      const fs = Math.max(18, Math.round(W * 0.020));
+      const padX = Math.round(fs * 0.65);
+      const pw = Math.round(roleInfo.pin.length * fs * 0.68 + padX * 2);
+      const ph = Math.round(fs * 1.65);
+      const pillRect = document.createElementNS(ns, 'rect');
+      pillRect.setAttribute('x', (cx - pw / 2).toFixed(1));
+      pillRect.setAttribute('y', (cy - ph / 2).toFixed(1));
+      pillRect.setAttribute('width', String(pw));
+      pillRect.setAttribute('height', String(ph));
+      pillRect.setAttribute('rx', String(Math.round(ph / 2)));
+      pillRect.setAttribute('fill', roleInfo.color);
+      pillRect.setAttribute('stroke', 'rgba(255,255,255,0.92)');
+      pillRect.setAttribute('stroke-width', '3');
+      pillRect.setAttribute('pointer-events', 'none');
+      tagsG.appendChild(pillRect);
+
       const txt = document.createElementNS(ns, 'text');
-      txt.setAttribute('x', (h.centroid[0] * W).toFixed(1));
-      txt.setAttribute('y', (h.centroid[1] * H).toFixed(1));
+      txt.setAttribute('x', cx.toFixed(1));
+      txt.setAttribute('y', (cy + 1).toFixed(1));
       txt.setAttribute('fill', '#FFFFFF');
-      txt.setAttribute('font-size', Math.max(18, Math.round(W * 0.022)));
-      txt.setAttribute('class', 'flat-tag');
+      txt.setAttribute('font-size', fs);
+      txt.setAttribute('font-weight', '700');
+      txt.setAttribute('text-anchor', 'middle');
+      txt.setAttribute('dominant-baseline', 'central');
+      txt.setAttribute('pointer-events', 'none');
       txt.textContent = roleInfo.pin;
       tagsG.appendChild(txt);
     }
@@ -2331,6 +2674,7 @@ function initFlatPinchZoom() {
   }, { passive: true });
   host.addEventListener('touchmove', (e) => {
     if (e.touches.length === 2 && startDist > 10) {
+      e.preventDefault();
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       const next = Math.max(0.65, Math.min(2.6, startZoom * (d / startDist)));
       if (Math.abs(next - state.flatZoom) > 0.08) {
@@ -2338,7 +2682,7 @@ function initFlatPinchZoom() {
         renderFlatStrip();
       }
     }
-  }, { passive: true });
+  }, { passive: false });
 }
 
 // ============================================================================
@@ -2355,8 +2699,11 @@ function setAppMode(mode) {
   document.body.dataset.mode = resolved;
 
   closeClimbMorePopover();
+  closePopoverAnimated(document.getElementById('catalog-explore-popover'));
 
   const isNavMode = resolved === 'spatial' || resolved === 'browse';
+  if (!isNavMode && state.lookupHoldId) dismissHoldLookup();
+  updateWarmupBanner();
   const desk = isDesktopLayout();
 
   // Persistent animated chrome: toggle .inert cleanly (ZERO display:none snapping or pointer leaks!)
@@ -2399,8 +2746,20 @@ function setAppMode(mode) {
   });
 }
 
+function clearClimbUrlQuery() {
+  try {
+    const u = new URL(window.location.href);
+    let changed = false;
+    if (u.searchParams.has('c')) { u.searchParams.delete('c'); changed = true; }
+    if (u.searchParams.has('route')) { u.searchParams.delete('route'); changed = true; }
+    if (u.hash && u.hash.startsWith('#r=')) { u.hash = ''; changed = true; }
+    if (changed) window.history.replaceState(null, '', u.pathname + (u.searchParams.toString() ? `?${u.searchParams.toString()}` : '') + u.hash);
+  } catch (_) {}
+}
+
 function enterSpatialMode({ flyToCurrentWall = false, refreshList = false } = {}) {
   cancelRouteReveal();
+  clearClimbUrlQuery();
   const hadHolds = Object.keys(state.selected).length > 0;
   const wasSetting = state.settingMode;
   liveDragSheetOffsetPx = null;
@@ -2418,6 +2777,7 @@ function enterSpatialMode({ flyToCurrentWall = false, refreshList = false } = {}
 
 function enterBrowseMode({ flyToCurrentWall = true, refreshList = false } = {}) {
   cancelRouteReveal();
+  clearClimbUrlQuery();
   const hadHolds = Object.keys(state.selected).length > 0;
   const wasSetting = state.settingMode;
   liveDragSheetOffsetPx = null;
@@ -2437,6 +2797,9 @@ function enterBrowseMode({ flyToCurrentWall = true, refreshList = false } = {}) 
 function enterClimbMode(route, { fly = true, slideDir = 0 } = {}) {
   if (!route) return;
   cancelRouteReveal();
+  if (state.warmupQueue.length > 0 && !state.warmupQueue.includes(route.id)) {
+    exitWarmupLadder();
+  }
   liveDragSheetOffsetPx = null;
   state.activeRouteId = route.id;
   state.selected = { ...(route.holds || {}) };
@@ -2535,8 +2898,11 @@ function setViewMode(mode) {
   if (isFlat) {
     setVisible(document.getElementById('setter-hint-pill'), false);
     renderFlatStrip();
-    const targetWall = getActiveRoute()?.focus || state.focusedKey;
-    if (targetWall && targetWall !== 'overview') scrollToFlatWall(targetWall);
+    const activeR = getActiveRoute();
+    const targetWall = (activeR && activeR.focus && activeR.focus !== 'overview')
+      ? activeR.focus
+      : (activeR ? detectPrimaryWallFromHolds(activeR.holds) : state.focusedKey);
+    if (targetWall && targetWall !== 'overview') scrollToFlatWall(targetWall, { instant: true });
   } else {
     rebuildSpatialPinElements();
   }
@@ -2938,9 +3304,13 @@ function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
   if (fly) flyCameraTo(state.wallFilter);
 }
 
-/** Enable live thumb-scrubbing across any segmented wall track WITHOUT swallowing stationary taps/clicks! */
+/** Enable live thumb-scrubbing across any segmented wall track WITHOUT duplicating listeners on language switch! (FIX-7) */
 function attachThumbScrub(trackEl, btnMap, onSelect) {
   if (!trackEl) return;
+  trackEl._scrubState = { btnMap, onSelect };
+  if (trackEl.dataset.scrubBound === '1') return;
+  trackEl.dataset.scrubBound = '1';
+
   let pointerDown = false;
   let didScrub = false;
   let downX = 0;
@@ -2961,11 +3331,13 @@ function attachThumbScrub(trackEl, btnMap, onSelect) {
 
   trackEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const st = trackEl._scrubState;
+    if (!st) return;
     pointerDown = true;
     didScrub = false;
     downX = e.clientX;
     downPointerId = e.pointerId;
-    cachedRects = Object.entries(btnMap).map(([key, btn]) => {
+    cachedRects = Object.entries(st.btnMap).map(([key, btn]) => {
       const r = btn.getBoundingClientRect();
       return { key, left: r.left, right: r.right };
     });
@@ -2983,7 +3355,7 @@ function attachThumbScrub(trackEl, btnMap, onSelect) {
     if (k && k !== activeKey) {
       activeKey = k;
       haptic(6);
-      onSelect(k);
+      trackEl._scrubState?.onSelect?.(k);
     }
   });
 
@@ -3079,6 +3451,7 @@ function buildWallCapsules() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'wall-seg';
+    b.dataset.wall = k;
     b.textContent = lbl;
     b.setAttribute('aria-pressed', 'false');
     b.addEventListener('click', () => {
@@ -3092,18 +3465,35 @@ function buildWallCapsules() {
 }
 
 // ============================================================================
-// FOCUSED ROUTE BUILDER (0% Dimming, 1-Row Sub-Bars, Mercury Tool Thumb)
+// FOCUSED ROUTE BUILDER (0% Dimming, Undo+Redo, 45-Hold Cap, Single-Panel GPU)
 // ============================================================================
+function canonicalHoldsJson(holdsObj) {
+  const keys = Object.keys(holdsObj || {}).sort();
+  return JSON.stringify(keys.map((k) => [k, holdsObj[k]]));
+}
+
 function pushUndo() {
   state.undoStack.push({ ...state.selected });
   if (state.undoStack.length > 40) state.undoStack.shift();
+  state.redoStack = [];
   updateSetterCounts();
 }
 
 function undoLastEdit() {
   if (!state.undoStack.length) return;
+  state.redoStack.push({ ...state.selected });
   state.selected = state.undoStack.pop();
   haptic(10);
+  saveSetterDraftToSession();
+  redrawAllPanels();
+}
+
+function redoLastEdit() {
+  if (!state.redoStack.length) return;
+  state.undoStack.push({ ...state.selected });
+  state.selected = state.redoStack.pop();
+  haptic(10);
+  saveSetterDraftToSession();
   redrawAllPanels();
 }
 
@@ -3113,17 +3503,33 @@ function updateSetterCounts() {
   if (countEl) countEl.textContent = formatHoldCount(n);
   const undoBtn = document.getElementById('undo-btn');
   if (undoBtn) undoBtn.disabled = state.undoStack.length === 0;
+  const redoBtn = document.getElementById('redo-btn');
+  if (redoBtn) redoBtn.disabled = state.redoStack.length === 0;
   const clearBtn = document.getElementById('clear-holds-btn');
   if (clearBtn) clearBtn.disabled = n === 0;
+  const heatBtn = document.getElementById('setter-heatmap-btn');
+  if (heatBtn) heatBtn.setAttribute('aria-pressed', String(Boolean(state.setterHeatmap)));
 }
 
 function applyHoldTap(hold) {
   if (!hold || !state.settingMode) return;
+  const isErase = state.activeTool === 'erase';
+  const alreadySame = state.selected[hold.id] === state.activeTool;
+
+  // Skip no-op erase taps on unselected holds (FIX-10)
+  if (isErase && !state.selected[hold.id]) return;
+
+  // Enforce Firestore 45-hold cap cleanly before adding a new hold (FIX-9)
+  if (!isErase && !alreadySame && !state.selected[hold.id] && Object.keys(state.selected).length >= 45) {
+    showToast(t('setter.holdLimitWarn'), 2200);
+    return;
+  }
+
   haptic(14);
   setVisible(document.getElementById('setter-hint-pill'), false);
   pushUndo();
 
-  if (state.activeTool === 'erase' || state.selected[hold.id] === state.activeTool) {
+  if (isErase || alreadySame) {
     delete state.selected[hold.id];
   } else {
     state.selected[hold.id] = state.activeTool;
@@ -3131,7 +3537,14 @@ function applyHoldTap(hold) {
     if (roleInfo) fireHoldShockwave(hold.id, roleInfo.color, false);
   }
   saveSetterDraftToSession();
-  redrawAllPanels();
+
+  // Single-panel GPU texture update instead of re-uploading all 11 walls! (FIX-3)
+  const pid = hold.panel || hold.id.replace(/_\d+$/, '');
+  if (pid && panelRuntime[pid]) redrawPanelCanvas(pid);
+  else redrawAllPanels();
+  if (state.viewMode === 'flat') renderFlatStrip();
+  rebuildSpatialPinElements();
+  updateSetterCounts();
 }
 
 function renderSetterTools(instantThumb = false) {
@@ -3182,7 +3595,8 @@ function renderSetterTools(instantThumb = false) {
   });
 }
 
-function enterSetterMode(routeToEdit = null) {
+function enterSetterMode(routeToEdit = null, { keepDraftPrefs = false } = {}) {
+  dismissHoldLookup();
   state.savedSnapshot = {
     prevMode: state.appMode,
     activeRouteId: state.activeRouteId,
@@ -3193,38 +3607,46 @@ function enterSetterMode(routeToEdit = null) {
   state.startVariant = 'start';
   state.openMoreBar = false;
   state.undoStack = [];
+  state.redoStack = [];
   state.visibleMask = null;
 
   document.getElementById('setter-top-title').textContent = routeToEdit ? t('hud.editClimb') : t('hud.newClimb');
+  const betaUrlIn = document.getElementById('route-beta-url');
 
   if (routeToEdit) {
     state.selected = { ...(routeToEdit.holds || {}) };
-    state.editingInitialJson = JSON.stringify(state.selected);
+    state.editingInitialJson = canonicalHoldsJson(state.selected);
     state.draftCategory = routeToEdit.category || 'custom';
     state.draftGradeIdx = routeToEdit.gradeIndex ?? 3;
-    state.draftTapeColor = routeToEdit.tapeColor || '#16A34A';
+    state.draftTapeColor = sanitizeHexColor(routeToEdit.tapeColor) || '#16A34A';
     document.getElementById('route-name').value = routeToEdit.name || '';
     document.getElementById('route-notes').value = routeToEdit.notes || '';
     document.getElementById('route-tape-label').value = routeToEdit.tapeLabel || '';
+    if (betaUrlIn) betaUrlIn.value = routeToEdit.betaUrl || '';
   } else {
-    state.editingInitialJson = '{}';
+    state.editingInitialJson = '[]';
     let restored = null;
-    try { restored = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch (_) {}
+    if (!keepDraftPrefs) {
+      try { restored = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch (_) {}
+    }
     if (restored && restored.selected && Object.keys(restored.selected).length > 0) {
       state.selected = { ...restored.selected };
       state.draftGradeIdx = Number.isFinite(restored.gradeIdx) ? restored.gradeIdx : 3;
       state.draftCategory = restored.category === 'gym' ? 'gym' : 'custom';
-      state.draftTapeColor = restored.tapeColor || '#16A34A';
+      state.draftTapeColor = sanitizeHexColor(restored.tapeColor) || '#16A34A';
       showToast(t('toast.restoredDraft'), 2000);
     } else {
       state.selected = {};
-      state.draftCategory = 'custom';
-      state.draftGradeIdx = 3;
-      state.draftTapeColor = '#16A34A';
+      if (!keepDraftPrefs) {
+        state.draftCategory = 'custom';
+        state.draftGradeIdx = 3;
+        state.draftTapeColor = '#16A34A';
+      }
     }
     document.getElementById('route-name').value = '';
     document.getElementById('route-notes').value = '';
-    document.getElementById('route-tape-label').value = '';
+    if (!keepDraftPrefs) document.getElementById('route-tape-label').value = '';
+    if (betaUrlIn) betaUrlIn.value = '';
   }
 
   setAppMode('create');
@@ -3254,7 +3676,7 @@ function enterSetterMode(routeToEdit = null) {
 async function requestExitSetterMode() {
   const n = Object.keys(state.selected).length;
   const isDirty = state.editingRouteId
-    ? JSON.stringify(state.selected) !== state.editingInitialJson
+    ? canonicalHoldsJson(state.selected) !== state.editingInitialJson
     : n > 0;
   if (isDirty) {
     const ok = await confirmAction({
@@ -3273,6 +3695,7 @@ async function requestExitSetterMode() {
 
 function exitSetterMode(restorePrevious = true) {
   state.openMoreBar = false;
+  state.setterHeatmap = false;
   setVisible(document.getElementById('setter-hint-pill'), false);
   setOpenAttr(document.getElementById('setter-start-bar'), false);
   setOpenAttr(document.getElementById('setter-more-bar'), false);
@@ -3297,9 +3720,39 @@ function exitSetterMode(restorePrevious = true) {
 }
 
 // ============================================================================
-// SERVERLESS URL HASH ROUTE SHARING & PRINTABLE QR PLACARD MODALS
+// CLEAN QR SHARING, STORY SEND CARD PNG GENERATOR (IDEA-2) & PLACARDS
 // ============================================================================
+function safeFileSlug(str, fallback = 'open-climb') {
+  const cleaned = String(str || '')
+    .trim()
+    .replace(/[/\\?%*:|"<>#\s]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 42);
+  return cleaned || fallback;
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // Delay revoke so iOS Safari / WKWebView completes the download cleanly (FIX-8)
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 function encodeRouteToUrl(routeObj) {
+  const url = new URL(window.location.href);
+  url.hash = '';
+  // Cloud climbs use clean short ?c=<id> links — eliminates duplicate local imports AND Japanese QR overflow! (FIX-1)
+  if (routeObj.source === 'cloud' && routeObj.id) {
+    url.search = `?c=${encodeURIComponent(routeObj.id)}`;
+    return url.toString();
+  }
+
   const holdsArr = [];
   for (const [hid, role] of Object.entries(routeObj.holds || {})) {
     const m = hid.match(/^(.*)_(\d+)$/);
@@ -3309,26 +3762,30 @@ function encodeRouteToUrl(routeObj) {
     if (pc && rc) holdsArr.push(`${pc}.${parseInt(m[2], 10)}.${rc}`);
   }
   holdsArr.sort();
-  const payload = {
-    n: (routeObj.name || 'Climb').slice(0, 36),
-    gi: Number(routeObj.gradeIndex ?? 2),
-    f: routeObj.focus || 'wall_D',
-    h: holdsArr,
+  const buildUrl = (includeNotes) => {
+    const payload = {
+      n: (routeObj.name || 'Climb').slice(0, 32),
+      gi: Number(routeObj.gradeIndex ?? 2),
+      f: routeObj.focus || 'wall_D',
+      h: holdsArr,
+    };
+    if (routeObj.category === 'gym') payload.c = 'g';
+    if (routeObj.tapeColor) payload.tc = sanitizeHexColor(routeObj.tapeColor);
+    if (routeObj.tapeLabel) payload.tl = routeObj.tapeLabel.slice(0, 16);
+    if (includeNotes && routeObj.notes) payload.d = routeObj.notes.slice(0, 48);
+    if (routeObj.setterName && routeObj.setterName !== 'Climber') payload.s = routeObj.setterName.slice(0, 18);
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const u = new URL(window.location.href);
+    u.search = '';
+    u.hash = 'r=' + b64;
+    return u.toString();
   };
-  if (routeObj.source === 'cloud' && routeObj.id) payload.cid = routeObj.id;
-  if (routeObj.category === 'gym') payload.c = 'g';
-  if (routeObj.tapeColor) payload.tc = routeObj.tapeColor;
-  if (routeObj.tapeLabel) payload.tl = routeObj.tapeLabel;
-  if (routeObj.notes) payload.d = routeObj.notes.slice(0, 64);
-  if (routeObj.setterName && routeObj.setterName !== 'Climber') payload.s = routeObj.setterName.slice(0, 20);
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const url = new URL(window.location.href);
-  url.search = routeObj.source === 'cloud' && routeObj.id ? `?c=${encodeURIComponent(routeObj.id)}` : '';
-  url.hash = 'r=' + b64;
-  return url.toString();
+  let out = buildUrl(true);
+  if (new TextEncoder().encode(out).length > 440) out = buildUrl(false);
+  return out;
 }
 
 function decodeRouteFromHash() {
@@ -3363,7 +3820,7 @@ function decodeRouteFromHash() {
       gradeIndex: gInfo.idx,
       grade: gInfo.short,
       category: p.c === 'g' ? 'gym' : 'custom',
-      tapeColor: String(p.tc || ''),
+      tapeColor: sanitizeHexColor(p.tc),
       tapeLabel: String(p.tl || ''),
       notes: String(p.d || ''),
       focus: VALID_FOCUS_KEYS.has(p.f) ? p.f : 'wall_D',
@@ -3380,13 +3837,365 @@ function decodeRouteFromHash() {
   }
 }
 
-function openRouteShareModal(route, { postPublish = false } = {}) {
+function activateShareMode(mode, instant = false) {
+  state.shareMode = mode === 'card' ? 'card' : 'qr';
+  const isCard = state.shareMode === 'card';
+  const qrBtn = document.getElementById('stab-qr');
+  const cardBtn = document.getElementById('stab-card');
+  qrBtn?.setAttribute('aria-selected', String(!isCard));
+  cardBtn?.setAttribute('aria-selected', String(isCard));
+  const qrPane = document.getElementById('spane-qr');
+  const cardPane = document.getElementById('spane-card');
+  if (qrPane) qrPane.hidden = isCard;
+  if (cardPane) cardPane.hidden = !isCard;
+  moveLiquidThumb(
+    document.getElementById('share-mode-bar'),
+    document.getElementById('share-mode-thumb'),
+    isCard ? cardBtn : qrBtn,
+    { instant }
+  );
+  if (isCard) renderStoryCardCanvas();
+}
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function drawQrOnCanvas(ctx, url, x, y, size, fg = '#1C1917', bg = '#FFFFFF') {
+  const mat = generateQrMatrix(url);
+  drawRoundedRectPath(ctx, x, y, size, size, Math.round(size * 0.12));
+  ctx.fillStyle = bg;
+  ctx.fill();
+  if (!mat) return;
+  const N = mat.length;
+  const pad = Math.round(size * 0.10);
+  const cell = (size - pad * 2) / N;
+  ctx.fillStyle = fg;
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      if (mat[r][c] === 1) {
+        ctx.fillRect(x + pad + c * cell, y + pad + r * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+  }
+}
+
+/** Client-side 1080×1920 (Story) / 1080×1350 (Post) Obsidian Send Card PNG Generator (IDEA-2) */
+function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
+  const canvas = targetCanvas || document.getElementById('story-card-canvas');
+  if (!canvas) return null;
+  const isPost = state.cardRatio === 'post';
+  const W = fullRes ? 1080 : 540;
+  const H = fullRes ? (isPost ? 1350 : 1920) : (isPost ? 675 : 960);
+  const S = W / 1080;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // Obsidian background gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#22201D');
+  bgGrad.addColorStop(1, '#121110');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  const fontStack = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif';
+  const me = getCurrentIdentity();
+
+  if (state.shareSessionMode) {
+    // Today's Session Card (IDEA-6 + IDEA-2)
+    const sess = computeTodaySessionStats();
+    const pad = Math.round(72 * S);
+
+    ctx.fillStyle = '#E56C44';
+    ctx.font = `700 ${Math.round(32 * S)}px ${fontStack}`;
+    ctx.fillText('OPEN CLIMB 3D', pad, Math.round(130 * S));
+
+    ctx.fillStyle = '#F5F2EC';
+    ctx.font = `800 ${Math.round(72 * S)}px ${fontStack}`;
+    ctx.fillText(t('session.todayTitle'), pad, Math.round(230 * S));
+
+    const dateStr = new Intl.DateTimeFormat(getLang() === 'ja' ? 'ja-JP' : 'en-US', {
+      year: 'numeric', month: 'short', day: 'numeric',
+    }).format(new Date());
+    ctx.fillStyle = '#A9A298';
+    ctx.font = `600 ${Math.round(32 * S)}px ${fontStack}`;
+    ctx.fillText(`${me.name} · ${dateStr}`, pad, Math.round(290 * S));
+
+    // Big metric bento
+    const cardY = Math.round(360 * S);
+    const cardW = W - pad * 2;
+    const cardH = Math.round((isPost ? 420 : 540) * S);
+    drawRoundedRectPath(ctx, pad, cardY, cardW, cardH, Math.round(36 * S));
+    ctx.fillStyle = '#2A2723';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(245,242,236,0.12)';
+    ctx.lineWidth = Math.max(1, 2 * S);
+    ctx.stroke();
+
+    const cols = [
+      { val: String(sess.tops), lbl: t('profile.statTopped'), col: '#34B574' },
+      { val: String(sess.flashes), lbl: t('ascent.flashTitle').split('（')[0], col: '#F5BA47' },
+      { val: sess.bestGradeIdx >= 0 ? getGradeInfo(sess.bestGradeIdx).short : '—', lbl: t('profile.statBest'), col: '#E56C44' },
+    ];
+    cols.forEach((c, idx) => {
+      const cx = pad + (cardW / 3) * (idx + 0.5);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = c.col;
+      ctx.font = `800 ${Math.round(92 * S)}px ${fontStack}`;
+      ctx.fillText(c.val, cx, cardY + Math.round(cardH * 0.48));
+      ctx.fillStyle = '#A9A298';
+      ctx.font = `600 ${Math.round(30 * S)}px ${fontStack}`;
+      ctx.fillText(c.lbl, cx, cardY + Math.round(cardH * 0.72));
+    });
+    ctx.textAlign = 'left';
+
+    // Topped climb list preview
+    let ly = cardY + cardH + Math.round(78 * S);
+    for (const item of sess.items.slice(0, isPost ? 4 : 7)) {
+      const g = getGradeInfo(item.gradeIndex);
+      drawRoundedRectPath(ctx, pad, ly - Math.round(38 * S), Math.round(126 * S), Math.round(52 * S), Math.round(14 * S));
+      ctx.fillStyle = '#35312C';
+      ctx.fill();
+      ctx.fillStyle = '#F5F2EC';
+      ctx.font = `700 ${Math.round(26 * S)}px ${fontStack}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(g.short, pad + Math.round(63 * S), ly - Math.round(3 * S));
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#F5F2EC';
+      ctx.font = `600 ${Math.round(32 * S)}px ${fontStack}`;
+      ctx.fillText(String(item.name || '').slice(0, 22), pad + Math.round(148 * S), ly - Math.round(2 * S));
+      ly += Math.round(76 * S);
+    }
+
+    // Bottom QR footer
+    const qrSz = Math.round(170 * S);
+    const gymUrl = new URL(window.location.href);
+    gymUrl.search = '';
+    gymUrl.hash = '';
+    drawQrOnCanvas(ctx, gymUrl.toString(), W - pad - qrSz, H - pad - qrSz, qrSz);
+    ctx.fillStyle = '#A9A298';
+    ctx.font = `600 ${Math.round(28 * S)}px ${fontStack}`;
+    ctx.fillText(t('card.scanFooter'), pad, H - pad - Math.round(42 * S));
+    return canvas;
+  }
+
+  const route = state.shareRouteObj || getActiveRoute();
+  if (!route) return canvas;
+  const gInfo = getGradeInfo(route.gradeIndex);
+  const pad = Math.round(64 * S);
+  const photoTop = Math.round(168 * S);
+  const photoH = Math.round((isPost ? 740 : 1140) * S);
+  const photoW = W - pad * 2;
+
+  // Brand header
+  ctx.fillStyle = '#E56C44';
+  ctx.font = `700 ${Math.round(30 * S)}px ${fontStack}`;
+  ctx.fillText('OPEN CLIMB 3D', pad, Math.round(108 * S));
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#A9A298';
+  ctx.font = `600 ${Math.round(28 * S)}px ${fontStack}`;
+  ctx.fillText(getWallLabel(route.focus), W - pad, Math.round(108 * S));
+  ctx.textAlign = 'left';
+
+  // Cropped Spotlighted Wall Photo with Glowing Hold Outlines
+  const primaryPid = Object.keys(route.holds || {}).map((hid) => hid.replace(/_\d+$/, ''))
+    .find((pid) => panelRuntime[pid]?.brightCanvas) || 'wall_D_lower';
+  const rt = panelRuntime[primaryPid];
+
+  ctx.save();
+  drawRoundedRectPath(ctx, pad, photoTop, photoW, photoH, Math.round(36 * S));
+  ctx.clip();
+  ctx.fillStyle = '#181715';
+  ctx.fillRect(pad, photoTop, photoW, photoH);
+
+  if (rt && rt.brightCanvas) {
+    const srcW = rt.brightCanvas.width;
+    const srcH = rt.brightCanvas.height;
+    // Compute hold cluster bounding box on primary panel
+    let minX = 1, minY = 1, maxX = 0, maxY = 0, found = 0;
+    for (const h of rt.holds) {
+      if (!route.holds[h.id]) continue;
+      found++;
+      for (const [px, py] of h.polygon_norm) {
+        if (px < minX) minX = px;
+        if (py < minY) minY = py;
+        if (px > maxX) maxX = px;
+        if (py > maxY) maxY = py;
+      }
+    }
+    if (!found) { minX = 0.05; minY = 0.05; maxX = 0.95; maxY = 0.95; }
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const spanX = Math.max(0.42, (maxX - minX) * 1.48);
+    const spanY = Math.max(0.42, (maxY - minY) * 1.48);
+    const targetAspect = photoW / photoH;
+    let cw = spanX * srcW;
+    let ch = spanY * srcH;
+    if (cw / ch > targetAspect) ch = cw / targetAspect;
+    else cw = ch * targetAspect;
+    cw = Math.min(srcW, cw);
+    ch = Math.min(srcH, ch);
+    const sx = Math.max(0, Math.min(srcW - cw, cx * srcW - cw / 2));
+    const sy = Math.max(0, Math.min(srcH - ch, cy * srcH - ch / 2));
+
+    // Draw dimmed backdrop then bright clipped holds
+    ctx.drawImage(rt.dimCanvas || rt.brightCanvas, sx, sy, cw, ch, pad, photoTop, photoW, photoH);
+    const mapX = (nx) => pad + ((nx * srcW - sx) / cw) * photoW;
+    const mapY = (ny) => photoTop + ((ny * srcH - sy) / ch) * photoH;
+
+    for (const h of rt.holds) {
+      const roleKey = route.holds[h.id];
+      if (!roleKey || !h.polygon_norm?.length) continue;
+      const roleInfo = HOLD_ROLES[roleKey] || HOLD_ROLES.hold;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(mapX(h.polygon_norm[0][0]), mapY(h.polygon_norm[0][1]));
+      for (let i = 1; i < h.polygon_norm.length; i++) {
+        ctx.lineTo(mapX(h.polygon_norm[i][0]), mapY(h.polygon_norm[i][1]));
+      }
+      ctx.closePath();
+      ctx.save();
+      ctx.clip();
+      ctx.drawImage(rt.brightCanvas, sx, sy, cw, ch, pad, photoTop, photoW, photoH);
+      ctx.restore();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(17,17,16,0.92)';
+      ctx.lineWidth = Math.max(3, 10 * S);
+      ctx.stroke();
+      ctx.strokeStyle = roleInfo.color;
+      ctx.lineWidth = Math.max(2, 5.5 * S);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Bottom vignette inside photo frame
+  const vig = ctx.createLinearGradient(0, photoTop + photoH * 0.62, 0, photoTop + photoH);
+  vig.addColorStop(0, 'rgba(18,17,16,0)');
+  vig.addColorStop(1, 'rgba(18,17,16,0.88)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(pad, photoTop, photoW, photoH);
+
+  // Dynamic Achievement Stamp (FA / Flash / Topped / Zoned / Problem)
+  const st = getAscentStatus(route.id);
+  const flashed = isRouteFlashed(route.id);
+  const myRank = st === 'top' ? getUserPodiumRank(route, me.uid) : 0;
+  let stampText = t('card.stampOpen');
+  let stampBg = 'rgba(32,30,27,0.86)';
+  let stampFg = '#F5F2EC';
+  if (myRank === 1) { stampText = t('card.stampFa'); stampBg = 'rgba(226,184,78,0.24)'; stampFg = '#F4D57A'; }
+  else if (flashed) { stampText = t('card.stampFlash'); stampBg = 'rgba(245,186,71,0.24)'; stampFg = '#F5BA47'; }
+  else if (st === 'top') { stampText = t('card.stampTop'); stampBg = 'rgba(27,125,73,0.90)'; stampFg = '#FFFFFF'; }
+  else if (st === 'zone') { stampText = t('card.stampZone'); stampBg = 'rgba(109,40,217,0.86)'; stampFg = '#FFFFFF'; }
+
+  ctx.font = `700 ${Math.round(28 * S)}px ${fontStack}`;
+  const stW = ctx.measureText(stampText).width + Math.round(52 * S);
+  const stH = Math.round(58 * S);
+  const stX = pad + Math.round(32 * S);
+  const stY = photoTop + photoH - stH - Math.round(32 * S);
+  drawRoundedRectPath(ctx, stX, stY, stW, stH, stH / 2);
+  ctx.fillStyle = stampBg;
+  ctx.fill();
+  ctx.fillStyle = stampFg;
+  ctx.fillText(stampText, stX + Math.round(26 * S), stY + Math.round(39 * S));
+  ctx.restore();
+
+  // Bottom Metadata + Scannable QR Block
+  const footY = photoTop + photoH + Math.round(52 * S);
+  const qrSz = Math.round((isPost ? 200 : 230) * S);
+  const shareUrl = encodeRouteToUrl(route);
+  drawQrOnCanvas(ctx, shareUrl, W - pad - qrSz, footY, qrSz);
+
+  // Grade pill
+  const gText = formatGradeText(gInfo);
+  ctx.font = `800 ${Math.round(36 * S)}px ${fontStack}`;
+  const gW = ctx.measureText(gText).width + Math.round(44 * S);
+  const gH = Math.round(64 * S);
+  drawRoundedRectPath(ctx, pad, footY, gW, gH, Math.round(18 * S));
+  ctx.fillStyle = '#C84D26';
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(gText, pad + Math.round(22 * S), footY + Math.round(45 * S));
+
+  // Route Name
+  const maxTextW = W - pad * 2 - qrSz - Math.round(36 * S);
+  ctx.fillStyle = '#F5F2EC';
+  ctx.font = `800 ${Math.round(52 * S)}px ${fontStack}`;
+  let titleStr = String(route.name || '');
+  while (titleStr.length > 4 && ctx.measureText(titleStr).width > maxTextW) {
+    titleStr = titleStr.slice(0, -1);
+  }
+  if (titleStr !== route.name) titleStr += '…';
+  ctx.fillText(titleStr, pad, footY + Math.round(134 * S));
+
+  // Climber / Setter footer
+  ctx.fillStyle = '#A9A298';
+  ctx.font = `600 ${Math.round(28 * S)}px ${fontStack}`;
+  const subLine = (st === 'top' || st === 'zone') && (me.isLinked || me.hasCustomName)
+    ? `${me.name} · ${t('card.scanFooter')}`
+    : `${isOfficialSetterRoute(route) ? t('climb.gymCircuit') : (route.setterName || t('profile.climberFallback'))} · ${t('card.scanFooter')}`;
+  ctx.fillText(subLine.slice(0, 34), pad, footY + Math.round(192 * S));
+
+  return canvas;
+}
+
+async function exportStoryCardBlob() {
+  const off = document.createElement('canvas');
+  renderStoryCardCanvas(off, true);
+  return new Promise((resolve) => off.toBlob((b) => resolve(b), 'image/png'));
+}
+
+async function downloadStoryCardPng() {
+  const blob = await exportStoryCardBlob();
+  if (!blob) return;
+  const slug = state.shareSessionMode
+    ? 'today-session'
+    : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
+  triggerBlobDownload(blob, `open-climb-${slug}.png`);
+  showToast(t('card.savedToast'), 1800, { allowOverModal: true });
+}
+
+async function shareStoryCardImage() {
+  const blob = await exportStoryCardBlob();
+  if (!blob) return;
+  const slug = state.shareSessionMode ? 'session' : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
+  const file = new File([blob], `open-climb-${slug}.png`, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: state.shareSessionMode ? t('session.todayTitle') : (state.shareRouteObj?.name || 'Open Climb 3D'),
+      });
+      return;
+    } catch (_) {
+      return;
+    }
+  }
+  downloadStoryCardPng();
+}
+
+function openRouteShareModal(route, { postPublish = false, skipOpen = false, initialMode = 'qr' } = {}) {
   if (!route) return;
   state.qrPostPublish = postPublish;
+  state.shareRouteObj = route;
+  state.shareSessionMode = false;
+  state.shareProfileMode = false;
+
   const gInfo = getGradeInfo(route.gradeIndex);
   const url = encodeRouteToUrl(route);
 
   document.getElementById('qr-modal-title').textContent = postPublish ? t('qr.titlePublished') : t('qr.titleShare');
+  document.getElementById('qr-climb-head').hidden = false;
+  document.getElementById('share-mode-bar').hidden = false;
+
   const swatch = document.getElementById('qr-climb-grade');
   if (swatch) {
     swatch.className = `grade-swatch ${gInfo.cls}`;
@@ -3399,18 +4208,87 @@ function openRouteShareModal(route, { postPublish = false } = {}) {
     ? t('qr.captionPublished')
     : t('qr.captionShare');
   document.getElementById('share-url-input').value = url;
-  document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, { size: 204 });
+  document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, {
+    size: 204,
+    ariaLabel: t('qr.ariaLabel'),
+    fallbackLabel: t('qr.tooLongFallback'),
+  });
 
   const nativeBtn = document.getElementById('native-share-btn');
   nativeBtn.hidden = typeof navigator.share !== 'function';
+  document.getElementById('story-card-share-btn').hidden = typeof navigator.share !== 'function';
   document.getElementById('qr-done-btn').hidden = !postPublish;
 
-  document.getElementById('qr-modal').showModal();
+  activateShareMode(initialMode, true);
+  const dlg = document.getElementById('qr-modal');
+  if (!skipOpen && !dlg.open) dlg.showModal();
+  requestAnimationFrame(() => activateShareMode(state.shareMode, true));
+}
+
+/** Shareable Profile QR (?climber=<uid>) for scanning gym partners on the mats (IDEA-16) */
+async function openProfileShareQrModal() {
+  let me = getCurrentIdentity();
+  if (!me.uid && isCloudReady()) {
+    await ensureCloudAuth().catch(() => null);
+    me = getCurrentIdentity();
+  }
+  if (!me.uid) {
+    showToast(t('toast.cloudNotReady'), 2000, { allowOverModal: true });
+    return;
+  }
+  state.qrPostPublish = false;
+  state.shareRouteObj = null;
+  state.shareSessionMode = false;
+  state.shareProfileMode = true;
+
+  const u = new URL(window.location.href);
+  u.hash = '';
+  u.search = `?climber=${encodeURIComponent(me.uid)}`;
+  const url = u.toString();
+
+  document.getElementById('qr-modal-title').textContent = t('crew.shareProfileTitle');
+  document.getElementById('qr-climb-head').hidden = true;
+  document.getElementById('share-mode-bar').hidden = true;
+  document.getElementById('qr-caption').textContent = t('crew.shareProfileSub');
+  document.getElementById('share-url-input').value = url;
+  document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, {
+    size: 204,
+    ariaLabel: t('qr.ariaLabel'),
+    fallbackLabel: t('qr.tooLongFallback'),
+  });
+  document.getElementById('native-share-btn').hidden = typeof navigator.share !== 'function';
+  document.getElementById('qr-done-btn').hidden = true;
+
+  activateShareMode('qr', true);
+  handoffModal(document.getElementById('account-modal'), () => {
+    document.getElementById('qr-modal').showModal();
+  });
+}
+
+/** Open Today's Session Share Card PNG directly from Logbook (IDEA-6 + IDEA-2) */
+function openTodaySessionShareCard() {
+  state.qrPostPublish = false;
+  state.shareRouteObj = null;
+  state.shareSessionMode = true;
+  state.shareProfileMode = false;
+  document.getElementById('qr-modal-title').textContent = t('session.todayTitle');
+  document.getElementById('qr-climb-head').hidden = true;
+  document.getElementById('share-mode-bar').hidden = true;
+  document.getElementById('story-card-share-btn').hidden = typeof navigator.share !== 'function';
+  activateShareMode('card', true);
+  handoffModal(document.getElementById('account-modal'), () => {
+    document.getElementById('qr-modal').showModal();
+    requestAnimationFrame(() => renderStoryCardCanvas());
+  });
 }
 
 /** Build a crisp labeled printable vector placard SVG wrapping the raw QR code */
 function buildGymPlacardSvg(url, wallTitle) {
-  const rawQr = generateQrSvg(url, { size: 380 });
+  const rawQr = generateQrSvg(url, {
+    size: 380,
+    ariaLabel: t('qr.ariaLabel'),
+    fallbackLabel: t('qr.tooLongFallback'),
+  });
   const innerMatch = rawQr.match(/<svg[^>]*viewBox="([^"]+)"[^>]*>([\s\S]*?)<\/svg>/i);
   const vb = innerMatch ? innerMatch[1] : '0 0 380 380';
   const qrInner = innerMatch ? innerMatch[2] : '';
@@ -3420,12 +4298,12 @@ function buildGymPlacardSvg(url, wallTitle) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 760" width="600" height="760">
   <rect width="600" height="760" rx="36" fill="#FFFFFF"/>
   <rect x="14" y="14" width="572" height="732" rx="28" fill="none" stroke="#E5E0D8" stroke-width="3"/>
-  <text x="300" y="78" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="700" letter-spacing="3" fill="#CC522B">OPEN CLIMB 3D</text>
+  <text x="300" y="78" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="700" letter-spacing="3" fill="#BC4620">OPEN CLIMB 3D</text>
   <text x="300" y="138" text-anchor="middle" font-family='${placardFont}' font-size="46" font-weight="800" fill="#1C1917">${escapeHtml(placardTitle)}</text>
   <rect x="92" y="176" width="416" height="416" rx="22" fill="#FFFFFF" stroke="#ECE8E1" stroke-width="2"/>
   <svg x="110" y="194" width="380" height="380" viewBox="${vb}">${qrInner}</svg>
   <text x="300" y="654" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="600" fill="#1C1917">${escapeHtml(t('gymQr.placardLine1'))}</text>
-  <text x="300" y="694" text-anchor="middle" font-family='${placardFont}' font-size="17" font-weight="500" fill="#6C665E">${escapeHtml(t('gymQr.placardLine2'))}</text>
+  <text x="300" y="694" text-anchor="middle" font-family='${placardFont}' font-size="17" font-weight="500" fill="#5E5851">${escapeHtml(t('gymQr.placardLine2'))}</text>
 </svg>`;
 }
 
@@ -3608,21 +4486,44 @@ function loadInitialRoutes() {
   for (const r of seeds) byId.set(r.id, r);
   for (const r of savedLocal) byId.set(r.id, r);
   state.routes = sortRoutes([...byId.values()]);
+  rebuildHoldUsageMap();
 }
 
 function mergeCloudRoutes(cloudList) {
   const byId = new Map();
+  const cloudIds = new Set(cloudList.map((cr) => cr.id));
   for (const r of state.routes) {
+    // Strip legacy shared_* local duplicates if the live cloud climb is present (FIX-1)
+    if (r.source === 'local' && r.cloudId && cloudIds.has(r.cloudId)) continue;
     if (r.source !== 'cloud') byId.set(r.id, r);
   }
-  for (const cr of cloudList) byId.set(cr.id, cr);
+  for (const cr of cloudList) byId.set(cr.id, applyLocalizedSeedFields(cr));
   state.routes = sortRoutes([...byId.values()]);
+  rebuildHoldUsageMap();
   renderRouteLists();
   updateSpatialDockMorphLabel();
-  if (state.appMode === 'climb') renderClimbView();
+  if (state.appMode === 'climb') {
+    if (!getActiveRoute()) enterBrowseMode({ flyToCurrentWall: false });
+    else renderClimbView();
+  }
+}
+
+/** Upsert a single deep-linked cloud route WITHOUT wiping the rest of the cloud catalog! (FIX-1) */
+function upsertCloudRoute(liveRoute) {
+  if (!liveRoute || !liveRoute.id) return;
+  applyLocalizedSeedFields(liveRoute);
+  const idx = state.routes.findIndex((r) => r.id === liveRoute.id);
+  if (idx >= 0) state.routes[idx] = liveRoute;
+  else state.routes.push(liveRoute);
+  state.routes = sortRoutes(state.routes);
+  rebuildHoldUsageMap();
+  renderRouteLists();
+  updateSpatialDockMorphLabel();
+  if (state.appMode === 'climb' && state.activeRouteId === liveRoute.id) renderClimbView();
 }
 
 function sortRoutes(list) {
+  const loc = getLang() === 'ja' ? 'ja' : 'en';
   return [...list].sort((a, b) => {
     if (state.sortBy === 'newest') {
       const diff = (toEpochMs(b.createdAtMs) || 0) - (toEpochMs(a.createdAtMs) || 0);
@@ -3630,8 +4531,13 @@ function sortRoutes(list) {
     } else if (state.sortBy === 'popular') {
       const diff = (Number(b.topCount) || 0) - (Number(a.topCount) || 0);
       if (diff !== 0) return diff;
+    } else if (state.sortBy === 'rated') {
+      const diff = (Number(b.recommendCount) || 0) - (Number(a.recommendCount) || 0);
+      if (diff !== 0) return diff;
+      const topDiff = (Number(b.topCount) || 0) - (Number(a.topCount) || 0);
+      if (topDiff !== 0) return topDiff;
     }
-    return (a.gradeIndex - b.gradeIndex) || String(a.name).localeCompare(String(b.name));
+    return (a.gradeIndex - b.gradeIndex) || String(a.name).localeCompare(String(b.name), loc);
   });
 }
 
@@ -3660,7 +4566,7 @@ function isRouteOwnedByMe(route) {
 
 function canEditRoute(route) {
   if (!route || route.source === 'seed') return false;
-  if (route.source === 'local') return true;
+  if (route.source === 'local') return !String(route.id).startsWith('shared_');
   const me = getCurrentIdentity();
   if (me.isAdmin) return true;
   return Boolean(me.isCloud && !route.isOfficial && route.setterUid && route.setterUid === me.uid);
@@ -3720,15 +4626,56 @@ function getEffectiveProfileFor(uid, fallback = {}) {
   };
 }
 
+function isRouteBookmarked(routeId) {
+  return Boolean(routeId && state.projects.includes(routeId));
+}
+
+async function toggleProjectBookmark(route) {
+  if (!route?.id) return;
+  const exists = state.projects.includes(route.id);
+  if (exists) {
+    state.projects = state.projects.filter((id) => id !== route.id);
+    showToast(t('toast.projectRemoved'), 1400);
+  } else {
+    state.projects = [route.id, ...state.projects.filter((id) => id !== route.id)].slice(0, 50);
+    showToast(t('toast.projectAdded', { name: route.name }), 1700);
+  }
+  haptic(8);
+  saveGuestProfile();
+  renderClimbView();
+  renderRouteLists();
+  renderAccountModalStats();
+  if (isCloudReady()) {
+    saveUserListsToCloud({ projects: state.projects, fallbackName: getCurrentIdentity().name }).catch(() => {});
+  }
+}
+
 function getFilteredRoutesForTab(category) {
   const gf = state.gradeFilters[category] || 'all';
+  const exactG = state.exactGradeFilter[category];
   const unsent = Boolean(state.unsentOnly[category]);
+  const faOpen = Boolean(state.faOpenOnly[category]);
+  const projOnly = Boolean(state.projectsOnly[category]);
+  const q = (state.catalogSearch || '').trim().toLowerCase();
+  const tapeCol = category === 'gym' ? state.tapeColorFilter : '';
+
   const filtered = state.routes.filter((r) => {
     if (r.category !== category) return false;
     if (!routeMatchesWall(r, state.wallFilter)) return false;
     if (unsent && getAscentStatus(r.id) === 'top') return false;
+    if (faOpen && !(r.source === 'cloud' && Number(r.topCount || 0) === 0)) return false;
+    if (projOnly && !isRouteBookmarked(r.id)) return false;
+    if (tapeCol && (r.tapeColor || '').toLowerCase() !== tapeCol.toLowerCase()) return false;
     const g = getGradeInfo(r.gradeIndex);
-    if (gf !== 'all' && g.band !== gf) return false;
+    if (exactG !== null && exactG !== undefined) {
+      if (r.gradeIndex !== exactG) return false;
+    } else if (gf !== 'all' && g.band !== gf) {
+      return false;
+    }
+    if (q) {
+      const hay = `${r.name || ''} ${r.setterName || ''} ${r.tapeLabel || ''} ${r.notes || ''} ${g.short} ${g.vScale} ${getWallLabel(r.focus)}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
   return sortRoutes(filtered);
@@ -3773,6 +4720,132 @@ function setButtonFloodOrigin(btn, evt) {
   const y = evt.clientY ? evt.clientY - r.top : r.height / 2;
   btn.style.setProperty('--tx', `${Math.round(x)}px`);
   btn.style.setProperty('--ty', `${Math.round(y)}px`);
+}
+
+/** Serialize ascent/flash/feedback Firestore writes per route so rapid Top + ⚡ Flash never race! (FIX-5) */
+function enqueueAscentOp(routeId, fn) {
+  const prev = ascentOpQueues.get(routeId) || Promise.resolve();
+  const next = prev.then(fn, fn).finally(() => {
+    if (ascentOpQueues.get(routeId) === next) ascentOpQueues.delete(routeId);
+  });
+  ascentOpQueues.set(routeId, next);
+  return next;
+}
+
+/** Retry any offline-queued `_dirty` ascents when browser regains connectivity (FIX-5) */
+async function retryDirtyAscents() {
+  if (!isCloudReady() || !navigator.onLine) return;
+  const dirtyIds = Object.keys(state.ascents).filter((rid) => state.ascents[rid]?._dirty);
+  if (!dirtyIds.length) return;
+  const session = await ensureCloudAuth();
+  if (!session) return;
+  state.authSession = session;
+  const me = getCurrentIdentity();
+  for (const rid of dirtyIds) {
+    const asc = state.ascents[rid];
+    const r = state.routes.find((x) => x.id === rid);
+    if (!asc || !r) continue;
+    await enqueueAscentOp(rid, async () => {
+      const res = await syncAscentToCloud(r, 'none', asc.status, {
+        climberName: me.hasCustomName ? me.name : '',
+        avatarColor: me.avatarColor,
+        avatarIcon: me.avatarIcon,
+        photo: me.photo,
+        heightCm: me.heightCm,
+        flash: Boolean(asc.flash),
+        recommend: Boolean(asc.recommend),
+        feltGrade: typeof asc.feltGrade === 'number' ? asc.feltGrade : null,
+        videoUrl: asc.videoUrl || '',
+        betaTip: asc.betaTip || '',
+        allowFaClaim: r.source === 'cloud' && (me.isLinked || me.hasCustomName),
+      });
+      if (res && state.ascents[rid]) {
+        state.ascents[rid]._dirty = false;
+        state.ascents[rid]._syncedUid = session.uid;
+        if ('sendPublished' in res) state.ascents[rid]._sendPublished = Boolean(res.sendPublished);
+        saveLocalAscents();
+        if (typeof res.topCount === 'number') {
+          r.topCount = res.topCount;
+          r.zoneCount = res.zoneCount;
+          if (res.firstAscents) r.firstAscents = res.firstAscents;
+          if (typeof res.recommendCount === 'number') r.recommendCount = res.recommendCount;
+          if (typeof res.feltGradeSum === 'number') r.feltGradeSum = res.feltGradeSum;
+          if (typeof res.feltGradeCount === 'number') r.feltGradeCount = res.feltGradeCount;
+        }
+      }
+    });
+  }
+  renderRouteLists();
+  if (state.appMode === 'climb') renderClimbView();
+  renderAccountModalStats();
+}
+
+async function savePostTopFeedback(route, { recommend, feltGrade, videoUrl, betaTip }) {
+  if (!route || getAscentStatus(route.id) !== 'top') return false;
+  const cleanVid = String(videoUrl || '').trim();
+  if (cleanVid && !isValidBetaVideoUrl(cleanVid)) {
+    showToast(t('save.betaUrlInvalid'), 2400);
+    return false;
+  }
+  const cleanTip = String(betaTip || '').trim().slice(0, 140);
+  const nextRec = Boolean(recommend);
+  const nextFelt = typeof feltGrade === 'number' ? feltGrade : null;
+
+  const asc = state.ascents[route.id];
+  const prevRec = Boolean(asc.recommend);
+  const prevFelt = typeof asc.feltGrade === 'number' ? asc.feltGrade : null;
+
+  asc.recommend = nextRec;
+  asc.feltGrade = nextFelt;
+  asc.videoUrl = sanitizeBetaVideoUrl(cleanVid);
+  asc.betaTip = cleanTip;
+  asc.updatedAt = Date.now();
+  asc._dirty = true;
+  saveLocalAscents();
+
+  // Optimistic local aggregate update
+  route.recommendCount = Math.max(0, Number(route.recommendCount || 0) + ((nextRec ? 1 : 0) - (prevRec ? 1 : 0)));
+  route.feltGradeCount = Math.max(0, Number(route.feltGradeCount || 0) + ((nextFelt !== null ? 1 : 0) - (prevFelt !== null ? 1 : 0)));
+  route.feltGradeSum = Math.max(0, Number(route.feltGradeSum || 0) + ((nextFelt ?? 0) - (prevFelt ?? 0)));
+
+  renderClimbView();
+  renderRouteLists();
+  showToast(t('feedback.savedToast'), 1800);
+
+  if (isCloudReady()) {
+    await enqueueAscentOp(route.id, async () => {
+      const session = await ensureCloudAuth();
+      if (!session) return;
+      state.authSession = session;
+      const me = getCurrentIdentity();
+      const res = await syncAscentToCloud(route, 'top', 'top', {
+        climberName: me.hasCustomName ? me.name : '',
+        avatarColor: me.avatarColor,
+        avatarIcon: me.avatarIcon,
+        photo: me.photo,
+        heightCm: me.heightCm,
+        flash: Boolean(asc.flash),
+        recommend: nextRec,
+        feltGrade: nextFelt,
+        videoUrl: asc.videoUrl,
+        betaTip: cleanTip,
+        allowFaClaim: false,
+      });
+      if (res && state.ascents[route.id]) {
+        state.ascents[route.id]._dirty = false;
+        state.ascents[route.id]._syncedUid = session.uid;
+        if ('sendPublished' in res) state.ascents[route.id]._sendPublished = Boolean(res.sendPublished);
+        saveLocalAscents();
+        if (typeof res.recommendCount === 'number') route.recommendCount = res.recommendCount;
+        if (typeof res.feltGradeSum === 'number') route.feltGradeSum = res.feltGradeSum;
+        if (typeof res.feltGradeCount === 'number') route.feltGradeCount = res.feltGradeCount;
+        renderClimbView();
+      } else {
+        showToast(t('toast.syncOfflinePending'), 2200);
+      }
+    });
+  }
+  return true;
 }
 
 async function toggleAscent(kind, evt = null) {
@@ -3830,6 +4903,10 @@ async function toggleAscent(kind, evt = null) {
     routeId: route.id,
     status: next,
     flash: nextFlash,
+    recommend: next === 'top' ? Boolean(existingAsc.recommend) : false,
+    feltGrade: next === 'top' && typeof existingAsc.feltGrade === 'number' ? existingAsc.feltGrade : null,
+    videoUrl: next === 'top' ? (existingAsc.videoUrl || '') : '',
+    betaTip: next === 'top' ? (existingAsc.betaTip || '') : '',
     gradeIndex: route.gradeIndex,
     grade: route.grade,
     category: route.category === 'gym' ? 'gym' : 'custom',
@@ -3839,7 +4916,7 @@ async function toggleAscent(kind, evt = null) {
     routeName: route.name || '',
     routeFocus: route.focus || 'wall_D',
     routeSetterName: route.setterName || '',
-    tapeColor: route.tapeColor || '',
+    tapeColor: sanitizeHexColor(route.tapeColor),
     tapeLabel: route.tapeLabel || '',
     _dirty: true,
     _syncedUid: existingAsc._syncedUid || '',
@@ -3850,13 +4927,12 @@ async function toggleAscent(kind, evt = null) {
   // Staggered Double Concentric 3D Wall Hold Echo!
   if (next === 'top') {
     const topHoldId = Object.entries(route.holds || {}).find(([, r]) => r === 'top')?.[0];
-    if (topHoldId) fireHoldShockwave(topHoldId, '#1F8A52', true);
+    if (topHoldId) fireHoldShockwave(topHoldId, '#1B7D49', true);
   } else if (next === 'zone') {
     const zoneHoldId = Object.entries(route.holds || {}).find(([, r]) => r === 'zone')?.[0];
     if (zoneHoldId) fireHoldShockwave(zoneHoldId, '#6D28D9', true);
   }
 
-  // Strict FA integrity: Cloud routes ONLY (zero phantom local FA on un-seeded starter climbs!)
   const eligibleForFa = route.source === 'cloud' && (me.isLinked || me.hasCustomName);
   let fas = Array.isArray(route.firstAscents) ? [...route.firstAscents] : [];
   let claimedRank = 0;
@@ -3879,6 +4955,11 @@ async function toggleAscent(kind, evt = null) {
     route.topCount = Math.max(0, (route.topCount || 0) - 1);
     route.firstAscents = fas.filter((e) => e.uid !== me.uid);
     state.routeMyRank.delete(route.id);
+    if (existingAsc.recommend) route.recommendCount = Math.max(0, Number(route.recommendCount || 0) - 1);
+    if (typeof existingAsc.feltGrade === 'number') {
+      route.feltGradeCount = Math.max(0, Number(route.feltGradeCount || 0) - 1);
+      route.feltGradeSum = Math.max(0, Number(route.feltGradeSum || 0) - existingAsc.feltGrade);
+    }
   }
 
   if (prev === 'none' && (next === 'zone' || next === 'top')) {
@@ -3915,33 +4996,50 @@ async function toggleAscent(kind, evt = null) {
     showToast(t('toast.clearedAscent'), 1200);
   }
 
-  if (state.authSession && isCloudReady()) {
-    const res = await syncAscentToCloud(route, prev, next, {
-      climberName: me.hasCustomName ? me.name : '',
-      avatarColor: me.avatarColor,
-      avatarIcon: me.avatarIcon,
-      photo: me.photo,
-      flash: nextFlash,
-      allowFaClaim: eligibleForFa,
-    });
-    if (state.ascents[route.id]) {
-      state.ascents[route.id]._dirty = false;
-      state.ascents[route.id]._syncedUid = state.authSession.uid;
-      state.ascents[route.id]._sendPublished = Boolean(res?.sendPublished);
-      saveLocalAscents();
-    }
-    if (res) {
-      route.topCount = res.topCount;
-      route.zoneCount = res.zoneCount;
-      route.firstAscents = res.firstAscents;
-      if (res.claimedRank > 0) {
-        state.routeMyRank.set(route.id, { rank: res.claimedRank, total: res.topCount, atMs: nowMs });
+  if (isCloudReady()) {
+    await enqueueAscentOp(route.id, async () => {
+      const session = await ensureCloudAuth();
+      if (!session) return;
+      state.authSession = session;
+      const curMe = getCurrentIdentity();
+      const res = await syncAscentToCloud(route, prev, next, {
+        climberName: curMe.hasCustomName ? curMe.name : '',
+        avatarColor: curMe.avatarColor,
+        avatarIcon: curMe.avatarIcon,
+        photo: curMe.photo,
+        heightCm: curMe.heightCm,
+        flash: nextFlash,
+        recommend: state.ascents[route.id]?.recommend,
+        feltGrade: state.ascents[route.id]?.feltGrade,
+        videoUrl: state.ascents[route.id]?.videoUrl,
+        betaTip: state.ascents[route.id]?.betaTip,
+        allowFaClaim: eligibleForFa,
+      });
+      // FIX-5: Only clear `_dirty` when cloud write ACTUALLY succeeded (`res !== null`)!
+      if (res && state.ascents[route.id]) {
+        state.ascents[route.id]._dirty = false;
+        state.ascents[route.id]._syncedUid = session.uid;
+        if ('sendPublished' in res) state.ascents[route.id]._sendPublished = Boolean(res.sendPublished);
+        saveLocalAscents();
+        if (typeof res.topCount === 'number') {
+          route.topCount = res.topCount;
+          route.zoneCount = res.zoneCount;
+          if (res.firstAscents) route.firstAscents = res.firstAscents;
+          if (typeof res.recommendCount === 'number') route.recommendCount = res.recommendCount;
+          if (typeof res.feltGradeSum === 'number') route.feltGradeSum = res.feltGradeSum;
+          if (typeof res.feltGradeCount === 'number') route.feltGradeCount = res.feltGradeCount;
+          if (res.claimedRank > 0) {
+            state.routeMyRank.set(route.id, { rank: res.claimedRank, total: res.topCount, atMs: nowMs });
+          }
+          renderClimbView();
+          renderRouteLists();
+          renderAccountModalStats();
+        }
+        syncMyPublicProfileQuietly();
+      } else if (!res) {
+        showToast(t('toast.syncOfflinePending'), 2400);
       }
-      renderClimbView();
-      renderRouteLists();
-      renderAccountModalStats();
-    }
-    syncMyPublicProfileQuietly();
+    });
   }
 }
 
@@ -3959,22 +5057,35 @@ async function toggleFlash() {
   renderAccountModalStats();
   showToast(nextFlash ? t('toast.flashOn') : t('toast.flashOff'), 1500);
 
-  if (state.authSession && isCloudReady()) {
-    const me = getCurrentIdentity();
-    const res = await syncAscentToCloud(route, 'top', 'top', {
-      climberName: me.hasCustomName ? me.name : '',
-      avatarColor: me.avatarColor,
-      avatarIcon: me.avatarIcon,
-      photo: me.photo,
-      flash: nextFlash,
-      allowFaClaim: false,
+  if (isCloudReady()) {
+    await enqueueAscentOp(route.id, async () => {
+      const session = await ensureCloudAuth();
+      if (!session) return;
+      state.authSession = session;
+      const me = getCurrentIdentity();
+      const asc = state.ascents[route.id];
+      const res = await syncAscentToCloud(route, 'top', 'top', {
+        climberName: me.hasCustomName ? me.name : '',
+        avatarColor: me.avatarColor,
+        avatarIcon: me.avatarIcon,
+        photo: me.photo,
+        heightCm: me.heightCm,
+        flash: nextFlash,
+        recommend: asc?.recommend,
+        feltGrade: asc?.feltGrade,
+        videoUrl: asc?.videoUrl,
+        betaTip: asc?.betaTip,
+        allowFaClaim: false,
+      });
+      if (res && state.ascents[route.id]) {
+        state.ascents[route.id]._dirty = false;
+        state.ascents[route.id]._syncedUid = session.uid;
+        if ('sendPublished' in res) state.ascents[route.id]._sendPublished = Boolean(res.sendPublished);
+        saveLocalAscents();
+      } else if (!res) {
+        showToast(t('toast.syncOfflinePending'), 2200);
+      }
     });
-    if (state.ascents[route.id]) {
-      state.ascents[route.id]._dirty = false;
-      state.ascents[route.id]._syncedUid = state.authSession.uid;
-      if (res) state.ascents[route.id]._sendPublished = Boolean(res.sendPublished);
-      saveLocalAscents();
-    }
   }
 }
 
@@ -3984,27 +5095,55 @@ async function toggleFlash() {
 function renderFilterChipsForTab(category, containerId) {
   const el = document.getElementById(containerId);
   const activeFilter = state.gradeFilters[category] || 'all';
+  const exactG = state.exactGradeFilter[category];
   const unsentOn = Boolean(state.unsentOnly[category]);
+  const faOn = Boolean(state.faOpenOnly[category]);
+  const projOn = Boolean(state.projectsOnly[category]);
+  const isV = state.prefs.gradeScale === 'jp_v';
   const filters = [
     { id: 'all', label: t('browse.filterAny') },
-    { id: 'beg', label: '8–6級' },
-    { id: 'mid', label: '5–3級' },
-    { id: 'adv', label: '2–1級' },
-    { id: 'dan', label: '初段+' },
+    { id: 'beg', label: isV ? '8–6級 (VB–V1)' : '8–6級' },
+    { id: 'mid', label: isV ? '5–3級 (V2–V4)' : '5–3級' },
+    { id: 'adv', label: isV ? '2–1級 (V5–V6)' : '2–1級' },
+    { id: 'dan', label: isV ? '初段+ (V7+)' : '初段+' },
   ];
   el.innerHTML = '';
+  const allClear = exactG === null && activeFilter === 'all' && !unsentOn && !faOn && !projOn && !(category === 'gym' && state.tapeColorFilter);
   for (const f of filters) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'filter-chip';
     b.textContent = f.label;
-    b.setAttribute('aria-pressed', String(activeFilter === f.id));
+    b.setAttribute('aria-pressed', String(f.id === 'all' ? allClear : (exactG === null && activeFilter === f.id)));
     b.addEventListener('click', () => {
+      state.exactGradeFilter[category] = null;
       state.gradeFilters[category] = f.id;
+      if (f.id === 'all') {
+        state.exactFilterOpen[category] = false;
+        state.unsentOnly[category] = false;
+        state.faOpenOnly[category] = false;
+        state.projectsOnly[category] = false;
+        if (category === 'gym') state.tapeColorFilter = null;
+      }
       renderRouteLists();
     });
     el.appendChild(b);
   }
+
+  // Progressive Exact-Grade / Tape Color toggle chip (0px extra row until tapped! IDEA-4)
+  const exBtn = document.createElement('button');
+  exBtn.type = 'button';
+  exBtn.className = 'filter-chip';
+  exBtn.textContent = exactG !== null && exactG !== undefined
+    ? formatGradeText(getGradeInfo(exactG))
+    : t('browse.filterExactBtn');
+  exBtn.setAttribute('aria-pressed', String(Boolean(state.exactFilterOpen[category] || exactG !== null || (category === 'gym' && state.tapeColorFilter))));
+  exBtn.addEventListener('click', () => {
+    state.exactFilterOpen[category] = !state.exactFilterOpen[category];
+    renderRouteLists();
+  });
+  el.appendChild(exBtn);
+
   const sep = document.createElement('span');
   sep.className = 'filter-sep';
   sep.setAttribute('aria-hidden', 'true');
@@ -4020,6 +5159,71 @@ function renderFilterChipsForTab(category, containerId) {
     renderRouteLists();
   });
   el.appendChild(uBtn);
+
+  // ★ FA Open quick filter (IDEA-4)
+  const faBtn = document.createElement('button');
+  faBtn.type = 'button';
+  faBtn.className = 'filter-chip is-fa-chip';
+  faBtn.textContent = t('browse.filterFaOpen');
+  faBtn.setAttribute('aria-pressed', String(faOn));
+  faBtn.addEventListener('click', () => {
+    state.faOpenOnly[category] = !state.faOpenOnly[category];
+    renderRouteLists();
+  });
+  el.appendChild(faBtn);
+
+  // 宿題 (Projects) quick filter — shown whenever user has >=1 project or active! (IDEA-5)
+  if (state.projects.length > 0 || projOn) {
+    const pBtn = document.createElement('button');
+    pBtn.type = 'button';
+    pBtn.className = 'filter-chip is-proj-chip';
+    pBtn.textContent = t('browse.filterProjects');
+    pBtn.setAttribute('aria-pressed', String(projOn));
+    pBtn.addEventListener('click', () => {
+      state.projectsOnly[category] = !state.projectsOnly[category];
+      renderRouteLists();
+    });
+    el.appendChild(pBtn);
+  }
+
+  // Render progressive Exact-Grade / Tape Color sub-strip ONLY when open!
+  const subWrap = document.getElementById(category === 'custom' ? 'exact-filter-custom-wrap' : 'exact-filter-gym-wrap');
+  const subEl = document.getElementById(category === 'custom' ? 'exact-filter-custom' : 'exact-filter-gym');
+  const subOpen = Boolean(state.exactFilterOpen[category]);
+  setOpenAttr(subWrap, subOpen);
+  if (subEl && subOpen) {
+    subEl.innerHTML = '';
+    for (const g of GRADES) {
+      const gb = document.createElement('button');
+      gb.type = 'button';
+      gb.className = 'filter-chip';
+      gb.textContent = isV ? `${g.short} ${g.vScale}` : g.short;
+      gb.setAttribute('aria-pressed', String(exactG === g.idx));
+      gb.addEventListener('click', () => {
+        state.exactGradeFilter[category] = (state.exactGradeFilter[category] === g.idx) ? null : g.idx;
+        renderRouteLists();
+      });
+      subEl.appendChild(gb);
+    }
+    if (category === 'gym') {
+      const tSep = document.createElement('span');
+      tSep.className = 'filter-sep';
+      tSep.setAttribute('aria-hidden', 'true');
+      subEl.appendChild(tSep);
+      for (const tc of TAPE_COLORS) {
+        const tb = document.createElement('button');
+        tb.type = 'button';
+        tb.className = 'filter-chip is-tape-chip';
+        tb.setAttribute('aria-pressed', String(state.tapeColorFilter.toLowerCase() === tc.hex.toLowerCase()));
+        tb.innerHTML = `<span class="tape-dot" style="background:${tc.hex}" aria-hidden="true"></span><span>${escapeHtml(getTapeColorName(tc.id))}</span>`;
+        tb.addEventListener('click', () => {
+          state.tapeColorFilter = (state.tapeColorFilter.toLowerCase() === tc.hex.toLowerCase()) ? '' : tc.hex;
+          renderRouteLists();
+        });
+        subEl.appendChild(tb);
+      }
+    }
+  }
 }
 
 function renderSingleRouteList(category, listElId, filterElId) {
@@ -4036,24 +5240,52 @@ function renderSingleRouteList(category, listElId, filterElId) {
     const li = document.createElement('li');
     li.className = 'empty-list-box';
     const hasWall = state.wallFilter !== 'overview';
-    const hasGrade = (state.gradeFilters[category] || 'all') !== 'all' || state.unsentOnly[category];
+    const hasSubFilter = (state.gradeFilters[category] || 'all') !== 'all'
+      || state.exactGradeFilter[category] !== null
+      || state.unsentOnly[category]
+      || state.faOpenOnly[category]
+      || state.projectsOnly[category]
+      || Boolean(state.catalogSearch.trim())
+      || (category === 'gym' && Boolean(state.tapeColorFilter));
     const catLabel = category === 'gym' ? t('browse.catGym') : t('browse.catCustom');
     const msg = hasWall
       ? t('browse.emptyWall', { cat: catLabel, wall: getWallLabel(state.wallFilter) })
       : t('browse.emptyFilter', { cat: catLabel });
     li.innerHTML = `<span>${escapeHtml(msg)}</span>`;
-    if (hasWall || hasGrade) {
-      const reset = document.createElement('button');
-      reset.type = 'button';
-      reset.className = 'btn-tonal';
-      reset.textContent = hasWall ? t('browse.showAllWalls') : t('browse.resetFilters');
-      reset.addEventListener('click', () => {
-        state.gradeFilters[category] = 'all';
-        state.unsentOnly[category] = false;
-        if (hasWall) setWallFilter('overview', { fly: true });
-        else renderRouteLists();
-      });
-      li.appendChild(reset);
+    if (hasWall || hasSubFilter) {
+      const ctaRow = document.createElement('div');
+      ctaRow.className = 'empty-cta-row';
+      // FIX-9: Always offer Reset Filters when grade/search/unsent filter is active, alongside Show All Walls!
+      if (hasSubFilter) {
+        const resetF = document.createElement('button');
+        resetF.type = 'button';
+        resetF.className = 'btn-tonal';
+        resetF.textContent = t('browse.resetFilters');
+        resetF.addEventListener('click', () => {
+          state.gradeFilters[category] = 'all';
+          state.exactGradeFilter[category] = null;
+          state.unsentOnly[category] = false;
+          state.faOpenOnly[category] = false;
+          state.projectsOnly[category] = false;
+          state.tapeColorFilter = '';
+          state.catalogSearch = '';
+          const si = document.getElementById('catalog-search-input');
+          if (si) si.value = '';
+          renderRouteLists();
+        });
+        ctaRow.appendChild(resetF);
+      }
+      if (hasWall) {
+        const allW = document.createElement('button');
+        allW.type = 'button';
+        allW.className = 'btn-tonal';
+        allW.textContent = t('browse.showAllWalls');
+        allW.addEventListener('click', () => {
+          setWallFilter('overview', { fly: true });
+        });
+        ctaRow.appendChild(allW);
+      }
+      li.appendChild(ctaRow);
     }
     ul.appendChild(li);
     return;
@@ -4067,8 +5299,11 @@ function renderSingleRouteList(category, listElId, filterElId) {
     const wallTxt = getWallLabel(r.focus);
     const holdN = Object.keys(r.holds || {}).length;
     const isFaOpen = r.source === 'cloud' && Number(r.topCount || 0) === 0;
+    const recPart = Number(r.recommendCount || 0) > 0
+      ? ` · ★${Number(r.recommendCount)}`
+      : '';
     const sendsHtml = r.topCount > 0
-      ? escapeHtml(formatTopCount(r.topCount, { lower: true }))
+      ? `${escapeHtml(formatTopCount(r.topCount, { lower: true }))}${escapeHtml(recPart)}`
       : isFaOpen
         ? `<span class="fa-open-cue">${escapeHtml(t('browse.faOpen'))}</span>`
         : escapeHtml(formatHoldCount(holdN));
@@ -4078,8 +5313,9 @@ function renderSingleRouteList(category, listElId, filterElId) {
     btn.type = 'button';
     btn.className = 'route-row-btn';
 
-    const tapeDot = r.category === 'gym' && r.tapeColor
-      ? `<span class="tape-dot" style="background:${escapeHtml(r.tapeColor)}" aria-hidden="true"></span>`
+    const cleanTapeHex = sanitizeHexColor(r.tapeColor);
+    const tapeDot = r.category === 'gym' && cleanTapeHex
+      ? `<span class="tape-dot" style="background:${cleanTapeHex}" aria-hidden="true"></span>`
       : '';
 
     const myPodium = st === 'top' ? getUserPodiumRank(r, me.uid) : 0;
@@ -4095,6 +5331,8 @@ function renderSingleRouteList(category, listElId, filterElId) {
       }
     } else if (st === 'zone') {
       statusHtml = `<span class="row-status-tag is-zone">${escapeHtml(t('ascent.zoned'))}</span>`;
+    } else if (isRouteBookmarked(r.id)) {
+      statusHtml = `<span class="row-status-tag">${escapeHtml(t('browse.filterProjects'))}</span>`;
     }
 
     const setterPart = (!isOfficialSetterRoute(r) && r.setterName)
@@ -4129,6 +5367,7 @@ function renderRouteLists() {
     grade: t('browse.sort.grade'),
     newest: t('browse.sort.newest'),
     popular: t('browse.sort.popular'),
+    rated: t('browse.sort.rated'),
   };
   const sortLbl = document.getElementById('catalog-sort-label');
   if (sortLbl) sortLbl.textContent = sortNames[state.sortBy] || t('browse.sort.grade');
@@ -4315,14 +5554,26 @@ function renderClimbView() {
   mGrade.innerHTML = formatGradeHtml(g);
   document.getElementById('mobile-climb-name').textContent = r.name;
 
+  const cleanTapeHex = sanitizeHexColor(r.tapeColor) || '#16A34A';
   const tapeInline = r.category === 'gym' && r.tapeLabel
-    ? `<span class="tape-dot" style="background:${escapeHtml(r.tapeColor || '#16A34A')}"></span>${escapeHtml(r.tapeLabel)} · `
+    ? `<span class="tape-dot" style="background:${cleanTapeHex}"></span>${escapeHtml(r.tapeLabel)} · `
     : '';
   document.getElementById('mobile-climb-meta').innerHTML =
     `${tapeInline}${escapeHtml(wallTxt)} · ${escapeHtml(setterLabelTxt)}`;
   document.getElementById('mobile-beta-notes').textContent = notesText;
   document.getElementById('mobile-beta-edit-btn').hidden = !editable;
   document.getElementById('mobile-drawer-foot').hidden = !editable;
+
+  // Bookmark / Project state (IDEA-5)
+  const bookmarked = isRouteBookmarked(r.id);
+  for (const bId of ['climb-bookmark-btn', 'desk-bookmark-btn']) {
+    const bEl = document.getElementById(bId);
+    if (!bEl) continue;
+    bEl.setAttribute('aria-pressed', String(bookmarked));
+    const lbl = bookmarked ? t('climb.bookmarkSaved') : t('climb.bookmarkAdd');
+    bEl.setAttribute('aria-label', lbl);
+    bEl.setAttribute('title', lbl);
+  }
 
   // ---- Verified Podium & Counts ----
   const fas = (Array.isArray(r.firstAscents) ? r.firstAscents : [])
@@ -4358,7 +5609,7 @@ function renderClimbView() {
       const names = [];
       fas.forEach((f, i) => {
         const p = getEffectiveProfileFor(f.uid, f);
-        names.push(p.name.split(' ')[0]);
+        names.push(p.name.split(/[\s\u3000]+/)[0]);
         const av = document.createElement('span');
         av.className = `avatar-dot is-xs is-ring-${i + 1}`;
         av.style.zIndex = String(3 - i);
@@ -4369,11 +5620,12 @@ function renderClimbView() {
 
       const sum = document.createElement('span');
       sum.className = 'mlb-summary';
+      const joinSpace = getLang() === 'ja' ? '' : ' ';
       if (fas.length === 1) {
-        sum.innerHTML = `${escapeHtml(t('climb.faOneSummary', { name: names[0] }))} <span class="mlb-dim">${escapeHtml(t('climb.secondOpenSuffix'))}</span>`;
+        sum.innerHTML = `${escapeHtml(t('climb.faOneSummary', { name: names[0] }))}${joinSpace}<span class="mlb-dim">${escapeHtml(t('climb.secondOpenSuffix'))}</span>`;
       } else if (fas.length === 2) {
         const sep = getLang() === 'ja' ? '・' : ', ';
-        sum.innerHTML = `${escapeHtml(names[0])}${sep}${escapeHtml(names[1])} <span class="mlb-dim">${escapeHtml(t('climb.thirdOpenSuffix'))}</span>`;
+        sum.innerHTML = `${escapeHtml(names[0])}${sep}${escapeHtml(names[1])}${joinSpace}<span class="mlb-dim">${escapeHtml(t('climb.thirdOpenSuffix'))}</span>`;
       } else {
         sum.textContent = names.join(getLang() === 'ja' ? '・' : ', ');
       }
@@ -4399,9 +5651,22 @@ function renderClimbView() {
   const dTape = document.getElementById('desk-tape-pill');
   if (r.category === 'gym' && r.tapeLabel) {
     dTape.hidden = false;
-    dTape.innerHTML = `<span class="tape-dot" style="background:${escapeHtml(r.tapeColor || '#16A34A')}"></span><span>${escapeHtml(r.tapeLabel)}</span>`;
+    dTape.innerHTML = `<span class="tape-dot" style="background:${cleanTapeHex}"></span><span>${escapeHtml(r.tapeLabel)}</span>`;
   } else {
     dTape.hidden = true;
+  }
+  const dOff = document.getElementById('desk-official-tag');
+  if (dOff) dOff.hidden = !r.isOfficial;
+  const dCons = document.getElementById('desk-consensus-tag');
+  if (dCons) {
+    const parts = [];
+    if (Number(r.recommendCount || 0) > 0) parts.push(t('feedback.recommendCount', { n: Number(r.recommendCount) }));
+    if (Number(r.feltGradeCount || 0) >= 2) {
+      const avgIdx = Math.max(0, Math.min(11, Math.round(Number(r.feltGradeSum || 0) / Number(r.feltGradeCount))));
+      parts.push(t('feedback.consensus', { grade: getGradeInfo(avgIdx).short }));
+    }
+    dCons.hidden = parts.length === 0;
+    dCons.textContent = parts.join(' · ');
   }
   document.getElementById('desk-climb-name').textContent = r.name;
   document.getElementById('desk-climb-meta').textContent = `${setterLabelTxt} · ${formatHoldCount(holdN)}`;
@@ -4495,11 +5760,287 @@ function renderClimbView() {
   document.getElementById('desk-edit-btn').hidden = !editable;
   document.getElementById('desk-delete-btn').hidden = !editable;
   document.getElementById('pop-spotlight-label').textContent = state.spotlight ? t('hud.brightenWall') : t('hud.dimWall');
+
+  // Render quiet Post-Top Feedback (IDEA-8) & Spoiler-Gated Community Beta Videos (IDEA-9)
+  renderClimbFeedbackAndBeta(r);
+}
+
+function renderClimbFeedbackAndBeta(route) {
+  const isTopped = getAscentStatus(route.id) === 'top';
+  const asc = state.ascents[route.id] || {};
+  const gInfo = getGradeInfo(route.gradeIndex);
+  const softIdx = Math.max(0, route.gradeIndex - 1);
+  const hardIdx = Math.min(11, route.gradeIndex + 1);
+
+  for (const prefix of ['mobile', 'desk']) {
+    const fbFold = document.getElementById(`${prefix}-feedback-fold`);
+    const fbSum = document.getElementById(`${prefix}-feedback-summary`);
+    const fbPanel = document.getElementById(`${prefix}-feedback-panel`);
+    if (fbFold && fbSum && fbPanel) {
+      fbFold.hidden = !isTopped;
+      if (isTopped) {
+        const hasAny = Boolean(asc.recommend || typeof asc.feltGrade === 'number' || asc.betaTip || asc.videoUrl);
+        fbSum.textContent = hasAny ? t('feedback.toggleEdit') : t('feedback.toggleOpen');
+
+        let curRec = Boolean(asc.recommend);
+        let curFelt = typeof asc.feltGrade === 'number' ? asc.feltGrade : null;
+
+        fbPanel.innerHTML = '';
+        const row1 = document.createElement('div');
+        row1.className = 'feedback-row';
+
+        const recBtn = document.createElement('button');
+        recBtn.type = 'button';
+        recBtn.className = 'feedback-chip is-rec-chip';
+        recBtn.setAttribute('aria-pressed', String(curRec));
+        recBtn.textContent = `★ ${curRec ? t('feedback.recommended') : t('feedback.recommend')}`;
+        recBtn.addEventListener('click', () => {
+          curRec = !curRec;
+          recBtn.setAttribute('aria-pressed', String(curRec));
+          recBtn.textContent = `★ ${curRec ? t('feedback.recommended') : t('feedback.recommend')}`;
+        });
+        row1.appendChild(recBtn);
+
+        const feltChoices = [
+          ...(softIdx !== route.gradeIndex ? [{ idx: softIdx, label: `${t('feedback.soft')} (${getGradeInfo(softIdx).short})` }] : []),
+          { idx: route.gradeIndex, label: t('feedback.feltKeep', { grade: gInfo.short }) },
+          ...(hardIdx !== route.gradeIndex ? [{ idx: hardIdx, label: `${t('feedback.hard')} (${getGradeInfo(hardIdx).short})` }] : []),
+        ];
+        const feltBtns = [];
+        for (const fc of feltChoices) {
+          const fb = document.createElement('button');
+          fb.type = 'button';
+          fb.className = 'feedback-chip';
+          fb.textContent = fc.label;
+          fb.setAttribute('aria-pressed', String(curFelt === fc.idx));
+          fb.addEventListener('click', () => {
+            curFelt = (curFelt === fc.idx) ? null : fc.idx;
+            feltBtns.forEach(({ btn, idx }) => btn.setAttribute('aria-pressed', String(curFelt === idx)));
+          });
+          feltBtns.push({ btn: fb, idx: fc.idx });
+          row1.appendChild(fb);
+        }
+        fbPanel.appendChild(row1);
+
+        const tipIn = document.createElement('input');
+        tipIn.type = 'text';
+        tipIn.className = 'text-input';
+        tipIn.maxLength = 140;
+        tipIn.placeholder = t('beta.tipPlaceholder');
+        tipIn.value = asc.betaTip || '';
+        fbPanel.appendChild(tipIn);
+
+        const vidIn = document.createElement('input');
+        vidIn.type = 'url';
+        vidIn.className = 'text-input';
+        vidIn.maxLength = 300;
+        vidIn.placeholder = t('beta.videoPlaceholder');
+        vidIn.value = asc.videoUrl || '';
+        fbPanel.appendChild(vidIn);
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'btn-primary btn-full liquid-press';
+        saveBtn.textContent = t('feedback.save');
+        saveBtn.addEventListener('click', async () => {
+          const ok = await savePostTopFeedback(route, {
+            recommend: curRec,
+            feltGrade: curFelt,
+            videoUrl: vidIn.value,
+            betaTip: tipIn.value,
+          });
+          if (ok) fbFold.open = false;
+        });
+        fbPanel.appendChild(saveBtn);
+      }
+    }
+
+    // Spoiler-Gated Community Beta Videos & Tips (IDEA-9)
+    const bvFold = document.getElementById(`${prefix}-beta-videos-fold`);
+    const bvSum = document.getElementById(`${prefix}-beta-videos-summary`);
+    const bvList = document.getElementById(`${prefix}-beta-videos-list`);
+    if (bvFold && bvSum && bvList) {
+      const hasSetterVid = Boolean(route.betaUrl);
+      const isCloud = route.source === 'cloud' && isCloudReady();
+      bvFold.hidden = !hasSetterVid && !isCloud;
+      bvFold.open = false;
+      bvSum.textContent = t('beta.spoilerBtn');
+      bvList.innerHTML = '';
+
+      bvFold.ontoggle = async () => {
+        bvSum.textContent = bvFold.open ? t('beta.spoilerHide') : t('beta.spoilerBtn');
+        if (!bvFold.open) return;
+        bvList.innerHTML = `<div class="sub-meta">${escapeHtml(t('ascents.loading'))}</div>`;
+        const items = [];
+        if (route.betaUrl) {
+          items.push({
+            who: t('beta.setterVideo'),
+            heightCm: null,
+            tip: '',
+            url: route.betaUrl,
+          });
+        }
+        if (isCloud) {
+          try {
+            const sends = await fetchRouteSends(route.id, { status: 'top' });
+            for (const s of sends) {
+              if (s.videoUrl || s.betaTip) {
+                const prof = getEffectiveProfileFor(s.uid, s);
+                items.push({
+                  who: prof.name,
+                  heightCm: s.heightCm || state.profileCache.get(s.uid)?.heightCm || null,
+                  tip: s.betaTip || '',
+                  url: s.videoUrl || '',
+                });
+              }
+            }
+          } catch (_) {}
+        }
+        if (!items.length) {
+          bvList.innerHTML = `<div class="sub-meta">${escapeHtml(t('beta.empty'))}</div>`;
+          return;
+        }
+        bvList.innerHTML = '';
+        for (const it of items) {
+          const row = document.createElement('div');
+          row.className = 'beta-video-item';
+          const hTag = it.heightCm ? `<span class="sub-meta">${escapeHtml(t('profile.heightDisplay', { cm: it.heightCm }))}</span>` : '';
+          const tipHtml = it.tip ? `<p class="beta-video-tip">${escapeHtml(it.tip)}</p>` : '';
+          const linkHtml = it.url
+            ? `<a class="beta-video-link" href="${escapeHtml(it.url)}" target="_blank" rel="noopener noreferrer">↗ ${escapeHtml(t('beta.watchVideo'))}</a>`
+            : '';
+          row.innerHTML = `<div class="beta-video-head"><span>${escapeHtml(it.who)}</span>${hTag}</div>${tipHtml}${linkHtml}`;
+          bvList.appendChild(row);
+        }
+      };
+    }
+  }
+}
+
+// ============================================================================
+// SMART WARM-UP LADDER & RANDOM UNSENT PICKER (IDEA-7)
+// ============================================================================
+function updateWarmupBanner() {
+  const pill = document.getElementById('warmup-banner-pill');
+  const txt = document.getElementById('warmup-banner-text');
+  const active = state.warmupQueue.length > 0 && state.warmupIdx >= 0 && state.appMode === 'climb';
+  if (txt && active) {
+    txt.textContent = t('explore.warmupBanner', { idx: state.warmupIdx + 1, total: state.warmupQueue.length });
+  }
+  setVisible(pill, active);
+}
+
+function exitWarmupLadder() {
+  state.warmupQueue = [];
+  state.warmupIdx = -1;
+  updateWarmupBanner();
+}
+
+function buildWarmupQueue(targetGradeIdx) {
+  const wallEasiness = { wall_A: 0, wall_F: 1, wall_B: 2, wall_E: 3, wall_C: 4, wall_C_left: 4, wall_D_left: 5, wall_D_right: 5, wall_D: 6 };
+  const pool = state.routes.filter((r) => r.gradeIndex <= targetGradeIdx);
+  if (!pool.length) return [];
+  // Build up to 5 progressive steps ending at targetGradeIdx (preferring unsent & gentler walls first!)
+  const startG = Math.max(0, targetGradeIdx - 4);
+  const chosen = [];
+  const usedIds = new Set();
+  for (let step = 0; step < 5; step++) {
+    const wantG = Math.round(startG + (targetGradeIdx - startG) * (step / 4));
+    const cands = pool
+      .filter((r) => !usedIds.has(r.id))
+      .sort((a, b) => {
+        const da = Math.abs(a.gradeIndex - wantG);
+        const db = Math.abs(b.gradeIndex - wantG);
+        if (da !== db) return da - db;
+        const ua = getAscentStatus(a.id) === 'top' ? 1 : 0;
+        const ub = getAscentStatus(b.id) === 'top' ? 1 : 0;
+        if (ua !== ub) return ua - ub;
+        return (wallEasiness[a.focus] ?? 3) - (wallEasiness[b.focus] ?? 3);
+      });
+    if (cands[0]) {
+      chosen.push(cands[0]);
+      usedIds.add(cands[0].id);
+    }
+  }
+  return chosen.sort((a, b) => (a.gradeIndex - b.gradeIndex) || ((wallEasiness[a.focus] ?? 3) - (wallEasiness[b.focus] ?? 3)));
+}
+
+function renderWarmupModalBody() {
+  const grid = document.getElementById('warmup-grade-grid');
+  const listEl = document.getElementById('warmup-preview-list');
+  const startBtn = document.getElementById('warmup-start-btn');
+  if (!grid || !listEl) return;
+
+  grid.innerHTML = '';
+  for (const g of GRADES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `grade-pick-btn ${g.cls}`;
+    b.innerHTML = formatGradeHtml(g);
+    b.setAttribute('aria-pressed', String(state.warmupTargetGrade === g.idx));
+    b.addEventListener('click', () => {
+      state.warmupTargetGrade = g.idx;
+      renderWarmupModalBody();
+    });
+    grid.appendChild(b);
+  }
+
+  const queue = buildWarmupQueue(state.warmupTargetGrade);
+  listEl.innerHTML = '';
+  if (startBtn) startBtn.disabled = queue.length === 0;
+  for (const r of queue) {
+    const g = getGradeInfo(r.gradeIndex);
+    const li = document.createElement('li');
+    li.innerHTML = `
+      <div class="route-row-btn" style="cursor:default">
+        <span class="route-row-main">
+          <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
+          <span class="route-row-text">
+            <span class="route-row-name">${escapeHtml(r.name)}</span>
+            <span class="route-row-sub">${escapeHtml(getWallLabel(r.focus))}</span>
+          </span>
+        </span>
+      </div>`;
+    listEl.appendChild(li);
+  }
+}
+
+function openWarmupModal() {
+  closePopoverAnimated(document.getElementById('catalog-explore-popover'));
+  renderWarmupModalBody();
+  document.getElementById('warmup-modal').showModal();
+}
+
+function pickRandomUnsentClimb() {
+  closePopoverAnimated(document.getElementById('catalog-explore-popover'));
+  const list = getFilteredRoutesForTab(state.activeTab).filter((r) => getAscentStatus(r.id) !== 'top');
+  if (!list.length) {
+    showToast(t('explore.randomEmpty'), 2000);
+    return;
+  }
+  const pick = list[Math.floor(Math.random() * list.length)];
+  exitWarmupLadder();
+  haptic(10);
+  enterClimbMode(pick, { fly: true });
+  showToast(t('explore.randomToast', { name: pick.name }), 2000);
 }
 
 function stepClimb(delta) {
   const cur = getActiveRoute();
   if (!cur) return;
+  if (state.warmupQueue.length > 0 && state.warmupIdx >= 0) {
+    const nextIdx = state.warmupIdx + delta;
+    if (nextIdx >= 0 && nextIdx < state.warmupQueue.length) {
+      const nextR = state.routes.find((x) => x.id === state.warmupQueue[nextIdx]);
+      if (nextR) {
+        state.warmupIdx = nextIdx;
+        haptic(8);
+        enterClimbMode(nextR, { fly: true, slideDir: delta });
+        updateWarmupBanner();
+        return;
+      }
+    }
+  }
   const list = getFilteredRoutesForTab(cur.category);
   const idx = list.findIndex((x) => x.id === cur.id);
   const next = list[idx + delta];
@@ -4623,8 +6164,7 @@ function renderAscentsZonesPane(route) {
     `;
     btn.append(main, trail);
     btn.addEventListener('click', () => {
-      closeModalAnimated(document.getElementById('ascents-modal'));
-      setTimeout(() => openClimberModal(item.uid, prof, { fromRouteId: route.id }), 170);
+      handoffModal(document.getElementById('ascents-modal'), () => openClimberModal(item.uid, prof, { fromRouteId: route.id }));
     });
     li.appendChild(btn);
     listEl.appendChild(li);
@@ -4715,8 +6255,7 @@ function renderAscentsTopsPane(route) {
   renderPodiumGrid(podiumEl, route, tops.slice(0, 3), {
     compact: false,
     onOpenClimber: (uid, prof) => {
-      closeModalAnimated(document.getElementById('ascents-modal'));
-      setTimeout(() => openClimberModal(uid, prof, { fromRouteId: route.id }), 170);
+      handoffModal(document.getElementById('ascents-modal'), () => openClimberModal(uid, prof, { fromRouteId: route.id }));
     },
   });
 
@@ -4787,8 +6326,7 @@ function renderAscentsTopsPane(route) {
 
       btn.append(main, trail);
       btn.addEventListener('click', () => {
-        closeModalAnimated(document.getElementById('ascents-modal'));
-        setTimeout(() => openClimberModal(item.uid, prof, { fromRouteId: route.id }), 170);
+        handoffModal(document.getElementById('ascents-modal'), () => openClimberModal(item.uid, prof, { fromRouteId: route.id }));
       });
       li.appendChild(btn);
       listEl.appendChild(li);
@@ -4801,7 +6339,10 @@ function renderAscentsTopsPane(route) {
   const anonDiff = Math.max(0, totalCloudTops - tops.length);
   if (anonDiff > 0) {
     emptyEl.hidden = false;
-    emptyEl.textContent = t('ascents.anonMore', { count: anonDiff, s: anonDiff === 1 ? '' : 's' });
+    // FIX-11: Don't falsely label #51+ finishers as "anonymous guests" when the top-50 list is full!
+    emptyEl.textContent = tops.length >= 50
+      ? t('climb.anonOthersCount', { n: anonDiff })
+      : t('ascents.anonMore', { count: anonDiff, s: anonDiff === 1 ? '' : 's' });
   } else {
     emptyEl.hidden = true;
   }
@@ -4835,28 +6376,33 @@ async function handleAscentsInlineClaim(e) {
 
   submitBtn.disabled = true;
   submitBtn.textContent = t('ascents.claimingBtn');
+  const prevGuestName = state.guestProfile.name;
   try {
-    if (!state.cloudUser) {
-      state.guestProfile.name = cleanName;
-      saveGuestProfile();
+    if (isCloudReady()) {
+      const session = await ensureCloudAuth();
+      if (session) state.authSession = session;
     }
     const me = getCurrentIdentity();
+    let claimedOk = !isCloudReady();
     if (state.authSession && isCloudReady()) {
       await saveUserProfileToCloud({
-        displayName: me.name,
+        displayName: cleanName,
         avatarColor: me.avatarColor,
         avatarIcon: me.avatarIcon,
         useGooglePhoto: me.useGooglePhoto,
+        heightCm: me.heightCm,
         stats: computeMyProfileStats(),
       });
       const res = await claimOpenPodiumAfterNaming(route, {
-        name: me.name,
+        name: cleanName,
         photo: me.photo,
         avatarColor: me.avatarColor,
         avatarIcon: me.avatarIcon,
+        heightCm: me.heightCm,
         flash: isRouteFlashed(route.id),
       });
       if (res) {
+        claimedOk = true;
         route.firstAscents = res.firstAscents;
         if (state.ascents[route.id]) {
           state.ascents[route.id]._sendPublished = true;
@@ -4865,8 +6411,15 @@ async function handleAscentsInlineClaim(e) {
         const badge = res.claimedRank >= 1 && res.claimedRank <= 3
           ? formatPodiumLabel(res.claimedRank, { short: false })
           : t('ascents.claimedSpotLabel');
-        showToast(t('ascents.claimedToast', { badge, name: me.name }), 2600, { allowOverModal: true });
+        showToast(t('ascents.claimedToast', { badge, name: cleanName }), 2600, { allowOverModal: true });
       }
+    }
+    if (claimedOk && !state.cloudUser) {
+      state.guestProfile.name = cleanName;
+      saveGuestProfile();
+    } else if (!claimedOk) {
+      state.guestProfile.name = prevGuestName;
+      showToast(t('toast.syncOfflinePending'), 2400, { allowOverModal: true });
     }
     renderAccountUI();
     renderRouteLists();
@@ -5034,6 +6587,39 @@ function jumpToClimbFromModal(dlg, route) {
   enterClimbMode(route, { fly: true });
 }
 
+function syncClimberPinButton(uid, displayName) {
+  const pinBtn = document.getElementById('climber-pin-btn');
+  if (!pinBtn) return;
+  const me = getCurrentIdentity();
+  const canPin = Boolean(uid && uid !== me.uid);
+  pinBtn.hidden = !canPin;
+  if (!canPin) return;
+  const pinned = state.crewUids.includes(uid);
+  pinBtn.setAttribute('aria-pressed', String(pinned));
+  pinBtn.textContent = pinned ? t('crew.pinnedBtn') : t('crew.pinBtn');
+  pinBtn.onclick = () => {
+    const currentlyPinned = state.crewUids.includes(uid);
+    if (currentlyPinned) {
+      state.crewUids = state.crewUids.filter((id) => id !== uid);
+      showToast(t('crew.unpinnedToast'), 1600, { allowOverModal: true });
+    } else {
+      if (state.crewUids.length >= 15) {
+        showToast(t('crew.maxLimit'), 2200, { allowOverModal: true });
+        return;
+      }
+      state.crewUids = [uid, ...state.crewUids];
+      showToast(t('crew.pinnedToast', { name: displayName }), 1800, { allowOverModal: true });
+    }
+    haptic(8);
+    saveGuestProfile();
+    syncClimberPinButton(uid, displayName);
+    renderCrewCard();
+    if (isCloudReady()) {
+      saveUserListsToCloud({ crewUids: state.crewUids, fallbackName: me.name }).catch(() => {});
+    }
+  };
+}
+
 async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } = {}) {
   const me = getCurrentIdentity();
   const isMe = Boolean(uid && uid === me.uid);
@@ -5047,6 +6633,7 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
   document.getElementById('climber-modal-title').textContent = isMe ? t('climber.titleMe') : t('climber.title');
   document.getElementById('climber-name').textContent = displayName;
   document.getElementById('climber-role-sub').textContent = isMe ? t('climber.subMe') : t('climber.subOther');
+  syncClimberPinButton(uid, displayName);
   renderAvatarBadge(document.getElementById('climber-avatar'), {
     name: displayName,
     photo: isMe ? me.photo : (fallbackInfo.photo || ''),
@@ -5139,9 +6726,11 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
   if (state.climberProfileUid !== uid) return;
 
   if (pubProfile) {
-    document.getElementById('climber-name').textContent = pubProfile.displayName || displayName;
+    const resolvedName = pubProfile.displayName || displayName;
+    document.getElementById('climber-name').textContent = resolvedName;
+    syncClimberPinButton(uid, resolvedName);
     renderAvatarBadge(document.getElementById('climber-avatar'), {
-      name: pubProfile.displayName || displayName,
+      name: resolvedName,
       photo: pubProfile.photoURL || '',
       avatarColor: pubProfile.avatarColor || '',
       avatarIcon: pubProfile.avatarIcon || 'initials',
@@ -5149,9 +6738,15 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
     });
     document.getElementById('climber-tops').textContent = String(pubProfile.topCount || recentSends.filter((s) => s.status === 'top').length);
     document.getElementById('climber-fas').textContent = String(Math.max(faCountLocal, pubProfile.faCount || 0));
+    const subBits = [];
     if (pubProfile.bestGradeIdx >= 0) {
-      const bg = getGradeInfo(pubProfile.bestGradeIdx);
-      document.getElementById('climber-role-sub').textContent = t('climber.subBest', { grade: formatGradeText(bg) });
+      subBits.push(t('climber.subBest', { grade: formatGradeText(getGradeInfo(pubProfile.bestGradeIdx)) }));
+    }
+    if (pubProfile.heightCm) {
+      subBits.push(t('profile.heightDisplay', { cm: pubProfile.heightCm }));
+    }
+    if (subBits.length) {
+      document.getElementById('climber-role-sub').textContent = subBits.join(' · ');
     }
   } else {
     const topsInSends = recentSends.filter((s) => s.status === 'top').length;
@@ -5223,13 +6818,24 @@ async function handleDeleteActiveRoute() {
   });
   if (!ok) return;
 
+  // FIX-9 & FIX-11: Await cloud delete BEFORE mutating local catalog so failed deletes roll back cleanly!
+  if (r.source === 'cloud') {
+    if (!state.authSession || !isCloudReady()) {
+      showToast(t('toast.deleteFailed'), 2800);
+      return;
+    }
+    try {
+      await deleteCloudRoute(r.id);
+    } catch (err) {
+      console.warn('Cloud route delete failed:', err);
+      showToast(t('toast.deleteFailed'), 2800);
+      return;
+    }
+  }
+
   const idx = state.routes.findIndex((x) => x.id === r.id);
   if (idx !== -1) state.routes.splice(idx, 1);
-  if (r.source === 'cloud' && state.authSession) {
-    try {
-      await deleteCloudRoute(r.id, { hasSends: (Number(r.topCount || 0) + Number(r.zoneCount || 0)) > 0 });
-    } catch (_) {}
-  }
+  rebuildHoldUsageMap();
   saveLocalRoutes();
   showToast(t('toast.deletedClimb', { name: r.name }));
   enterBrowseMode({ flyToCurrentWall: true, refreshList: true });
@@ -5335,20 +6941,27 @@ function syncSettingsSegmentedThumbs(instant = true) {
 }
 
 function activateProgressMode(mode, instant = false) {
-  state.logbookProgressMode = mode === 'walls' ? 'walls' : 'grades';
-  const isWalls = state.logbookProgressMode === 'walls';
-  const gBtn = document.getElementById('pmode-grades');
-  const wBtn = document.getElementById('pmode-walls');
-  if (gBtn) gBtn.setAttribute('aria-selected', String(!isWalls));
-  if (wBtn) wBtn.setAttribute('aria-selected', String(isWalls));
-  const gPane = document.getElementById('pview-grades');
-  const wPane = document.getElementById('pview-walls');
-  if (gPane) gPane.hidden = isWalls;
-  if (wPane) wPane.hidden = !isWalls;
+  const valid = ['grades', 'walls', 'calendar'].includes(mode) ? mode : 'grades';
+  state.logbookProgressMode = valid;
+  const btns = {
+    grades: document.getElementById('pmode-grades'),
+    walls: document.getElementById('pmode-walls'),
+    calendar: document.getElementById('pmode-calendar'),
+  };
+  const panes = {
+    grades: document.getElementById('pview-grades'),
+    walls: document.getElementById('pview-walls'),
+    calendar: document.getElementById('pview-calendar'),
+  };
+  for (const k of ['grades', 'walls', 'calendar']) {
+    btns[k]?.setAttribute('aria-selected', String(k === valid));
+    if (panes[k]) panes[k].hidden = k !== valid;
+  }
+  if (valid === 'calendar') renderMonthlyCalendar();
   moveLiquidThumb(
     document.getElementById('progress-mode-bar'),
     document.getElementById('progress-mode-thumb'),
-    isWalls ? wBtn : gBtn,
+    btns[valid],
     { instant }
   );
 }
@@ -5492,25 +7105,33 @@ function syncPreferencesUI() {
 async function handleDisplayNameSubmit(e) {
   e.preventDefault();
   const input = document.getElementById('user-name-input');
+  const hInput = document.getElementById('user-height-input');
   const raw = (input?.value || '').trim().slice(0, 32);
+  const nextHeight = sanitizeHeightCm(hInput?.value);
 
+  state.guestProfile.heightCm = nextHeight;
   if (state.cloudUser) {
     const clean = raw || state.cloudUser.googleName || 'Climber';
-    state.cloudUser = { ...state.cloudUser, displayName: clean };
+    state.cloudUser = { ...state.cloudUser, displayName: clean, heightCm: nextHeight };
   } else {
     state.guestProfile.name = raw;
-    saveGuestProfile();
   }
+  saveGuestProfile();
 
   const me = getCurrentIdentity();
-  if (state.authSession && isCloudReady() && (me.isLinked || me.hasCustomName)) {
-    await saveUserProfileToCloud({
-      displayName: me.name,
-      avatarColor: me.avatarColor,
-      avatarIcon: me.avatarIcon,
-      useGooglePhoto: me.useGooglePhoto,
-      stats: computeMyProfileStats(),
-    });
+  if (isCloudReady() && (me.isLinked || me.hasCustomName)) {
+    const session = await ensureCloudAuth();
+    if (session) state.authSession = session;
+    if (state.authSession) {
+      await saveUserProfileToCloud({
+        displayName: me.name,
+        avatarColor: me.avatarColor,
+        avatarIcon: me.avatarIcon,
+        useGooglePhoto: me.useGooglePhoto,
+        heightCm: me.heightCm,
+        stats: computeMyProfileStats(),
+      });
+    }
   }
 
   // Propagate updated display name to owned routes in ONE atomic writeBatch (0 retroactive send fanout!)
@@ -5569,6 +7190,12 @@ async function handleDisplayNameSubmit(e) {
 }
 
 async function triggerGoogleLinkFlow() {
+  const iab = detectInAppBrowser();
+  if (iab) {
+    showToast(t('toast.inAppBrowserGoogle', { app: iab }), 4600, { allowOverModal: true });
+    return;
+  }
+
   const preferredNickname = (state.guestProfile.name || '').trim();
   const prevUidSnapshot = state.authSession?.isAnonymous ? state.authSession.uid : null;
   const anonOwnedRoutes = prevUidSnapshot
@@ -5580,26 +7207,39 @@ async function triggerGoogleLinkFlow() {
         .map(([rid, a]) => ({ rid, status: a.status, flash: Boolean(a.flash) }))
     : [];
 
+  // Track which anon-owned routes were ACTUALLY deleted before switch so we NEVER create duplicate routes! (FIX-5)
+  const deletedAnonRouteIds = new Set();
+  isMergingGoogleAccount = true;
   try {
     const res = await linkOrSignInWithGoogle({
       preferredNickname,
       avatarColor: state.guestProfile.avatarColor,
       avatarIcon: state.guestProfile.avatarIcon,
       useGooglePhoto: state.guestProfile.useGooglePhoto,
-      // Pre-switch cleanup WHILE still authenticated as prevAnonUid so zero double-counts occur on returning Google login!
+      heightCm: state.guestProfile.heightCm,
       beforeMergedSwitch: async (anonUid) => {
         for (const item of anonAscentsSnapshot) {
           const r = state.routes.find((x) => x.id === item.rid && x.source === 'cloud');
           if (r) {
-            try { await syncAscentToCloud(r, item.status, 'none'); } catch (_) {}
+            try {
+              const unRes = await syncAscentToCloud(r, item.status, 'none');
+              if (unRes && typeof unRes.topCount === 'number') {
+                r.topCount = unRes.topCount;
+                r.zoneCount = unRes.zoneCount;
+              }
+            } catch (_) {}
           }
         }
+        // Re-check LIVE post-cleanup counts so self-FA'd climbs now have 0 sends and delete cleanly! (FIX-5)
         for (const ar of anonOwnedRoutes) {
-          if ((Number(ar.topCount || 0) + Number(ar.zoneCount || 0)) === 0) {
-            try { await deleteCloudRoute(ar.id, { hasSends: false }); } catch (_) {}
+          const liveR = state.routes.find((x) => x.id === ar.id) || ar;
+          if ((Number(liveR.topCount || 0) + Number(liveR.zoneCount || 0)) === 0) {
+            try {
+              await deleteCloudRoute(ar.id);
+              deletedAnonRouteIds.add(ar.id);
+            } catch (_) {}
           }
         }
-        // Mark local ascents dirty so the upcoming Google session monotonically merges them cleanly!
         for (const item of anonAscentsSnapshot) {
           if (state.ascents[item.rid]) {
             state.ascents[item.rid]._dirty = true;
@@ -5611,11 +7251,14 @@ async function triggerGoogleLinkFlow() {
           state.ascentsSyncMeta = { uid: '', lastSyncAtMs: 0 };
         }
         saveLocalAscents();
+        return deletedAnonRouteIds.size > 0;
       },
     });
     if (res?.user) {
-      if (res.mode === 'merged' && anonOwnedRoutes.length > 0) {
+      // Only clone routes that were actually cleaned up from prevAnonUid — zero duplicates!
+      if (res.mode === 'merged' && deletedAnonRouteIds.size > 0) {
         for (const ar of anonOwnedRoutes) {
+          if (!deletedAnonRouteIds.has(ar.id)) continue;
           try {
             const cloneDraft = {
               ...ar,
@@ -5628,10 +7271,13 @@ async function triggerGoogleLinkFlow() {
             const newId = await saveCloudRoute(cloneDraft, cloneDraft.setterName);
             if (newId && state.ascents[ar.id]) {
               state.ascents[newId] = { ...state.ascents[ar.id], routeId: newId, _dirty: true };
+              delete state.ascents[ar.id];
+              saveLocalAscents();
             }
           } catch (_) {}
         }
       }
+      isMergingGoogleAccount = false;
       await handleAuthSessionChange(res.user);
       syncMyPublicProfileQuietly();
       const msg = res.mode === 'linked'
@@ -5643,11 +7289,17 @@ async function triggerGoogleLinkFlow() {
     }
   } catch (err) {
     if (err.code === 'auth/popup-closed-by-user') return;
+    if (err.code === 'auth/in-app-browser') {
+      showToast(t('toast.inAppBrowserGoogle', { app: err.inAppBrowser || 'In-App' }), 4600, { allowOverModal: true });
+      return;
+    }
     if (err.code === 'auth/unauthorized-domain') {
       showToast(t('toast.googleDomainErr'), 3800, { allowOverModal: true });
       return;
     }
-    showToast(err.message || t('toast.googleErr'), 2800, { allowOverModal: true });
+    showToast(t('toast.googleErr'), 2800, { allowOverModal: true });
+  } finally {
+    isMergingGoogleAccount = false;
   }
 }
 
@@ -5669,6 +7321,14 @@ function renderAccountUI() {
   const guestRefresh = document.getElementById('guest-refresh-btn');
 
   document.getElementById('firebase-connect-fold').hidden = !(me.isAdmin || isAdminMode());
+  const adminStudioGroup = document.getElementById('admin-studio-group');
+  if (adminStudioGroup) adminStudioGroup.hidden = !me.isAdmin;
+  const shareProfBtn = document.getElementById('profile-share-qr-btn');
+  if (shareProfBtn) shareProfBtn.hidden = !(isCloudReady() && (me.isLinked || me.hasCustomName));
+  const hIn = document.getElementById('user-height-input');
+  if (hIn && document.activeElement !== hIn) {
+    hIn.value = me.heightCm ? String(me.heightCm) : '';
+  }
   syncSection.hidden = !configured;
 
   const badgeSpec = {
@@ -5683,7 +7343,7 @@ function renderAccountUI() {
   renderAvatarBadge(modalAvatar, badgeSpec);
 
   if (user) {
-    const firstWord = (me.name || t('profile.climberFallback')).split(' ')[0];
+    const firstWord = (me.name || t('profile.climberFallback')).split(/[\s\u3000]+/)[0];
     topLabel.textContent = firstWord;
     modalName.textContent = me.name;
     statusText.textContent = me.isAdmin ? t('profile.statusAdmin') : t('profile.statusSynced');
@@ -5741,7 +7401,7 @@ function renderGradePyramid(perGrade) {
     btn.className = 'pyramid-row';
     btn.setAttribute('aria-pressed', String(state.logbookGradeFilter === gi));
     btn.innerHTML = `
-      <span class="pyramid-grade">${escapeHtml(g.short)}</span>
+      <span class="pyramid-grade">${escapeHtml(formatGradeText(g))}</span>
       <span class="pyramid-track">
         <span class="pyramid-fill-top" style="width:${topPct.toFixed(1)}%"></span>
         <span class="pyramid-fill-zone" style="width:${zonePct.toFixed(1)}%"></span>
@@ -5829,6 +7489,177 @@ function renderTrophyRibbon({ faCount, secondCount, thirdCount, flashCount }) {
   }
 }
 
+/** Compute Today's Session summary directly from existing `state.ascents` timestamps (0 reads! IDEA-6) */
+function computeTodaySessionStats() {
+  const now = new Date();
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  let tops = 0, flashes = 0, bestGradeIdx = -1;
+  const walls = new Set();
+  const items = [];
+  for (const [rid, v] of Object.entries(state.ascents)) {
+    if (!v || v.status !== 'top') continue;
+    const ts = toEpochMs(v.toppedAt || v.updatedAt);
+    if (!ts) continue;
+    const dt = new Date(ts);
+    if (dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d) {
+      tops++;
+      if (v.flash) flashes++;
+      const r = state.routes.find((x) => x.id === rid);
+      const gi = r ? r.gradeIndex : (typeof v.gradeIndex === 'number' ? v.gradeIndex : -1);
+      if (gi > bestGradeIdx) bestGradeIdx = gi;
+      const wall = r?.focus || v.routeFocus || '';
+      if (wall) walls.add(wall);
+      items.push({
+        rid,
+        name: r?.name || v.routeName || t('ascent.archivedClimb'),
+        gradeIndex: gi >= 0 ? gi : 2,
+        at: ts,
+      });
+    }
+  }
+  items.sort((a, b) => b.at - a.at);
+  return { tops, flashes, bestGradeIdx, walls: [...walls], items };
+}
+
+function renderTodaySessionCard() {
+  const card = document.getElementById('today-session-card');
+  const sumEl = document.getElementById('today-session-summary');
+  const wallsEl = document.getElementById('today-session-walls');
+  if (!card || !sumEl || !wallsEl) return;
+  const sess = computeTodaySessionStats();
+  card.hidden = sess.tops === 0;
+  if (sess.tops === 0) return;
+
+  const bestTxt = sess.bestGradeIdx >= 0 ? formatGradeText(getGradeInfo(sess.bestGradeIdx)) : '—';
+  sumEl.textContent = sess.flashes > 0
+    ? t('session.summary', { tops: sess.tops, flashes: sess.flashes, best: bestTxt })
+    : t('session.summaryNoFlash', { tops: sess.tops, best: bestTxt });
+  wallsEl.innerHTML = sess.walls.slice(0, 6).map((w) => `<span class="soft-tag">${escapeHtml(getWallLabel(w))}</span>`).join('');
+}
+
+/** Compute muted-metallic Wall Mastery, Grade Sweep, FA Hunter & Popular Setter badges (IDEA-16) */
+function renderMasteryBadgesShelf({ faCount, mySetRoutes }) {
+  const shelf = document.getElementById('mastery-badges-shelf');
+  if (!shelf) return;
+  const pills = [];
+  for (const wk of ['wall_A', 'wall_B', 'wall_C', 'wall_D', 'wall_E', 'wall_F']) {
+    const wallGym = state.routes.filter((r) => routeMatchesWall(r, wk));
+    if (wallGym.length >= 2 && wallGym.every((r) => getAscentStatus(r.id) === 'top')) {
+      pills.push(`<span class="mastery-pill is-wall-master">✓ ${escapeHtml(t('badge.wallMaster', { wall: getWallLabel(wk) }))}</span>`);
+    }
+  }
+  for (const g of GRADES) {
+    const gRoutes = state.routes.filter((r) => r.gradeIndex === g.idx);
+    if (gRoutes.length >= 2 && gRoutes.every((r) => getAscentStatus(r.id) === 'top')) {
+      pills.push(`<span class="mastery-pill">★ ${escapeHtml(t('badge.gradeMaster', { grade: g.short }))}</span>`);
+    }
+  }
+  if (faCount >= 3) {
+    pills.push(`<span class="mastery-pill">★ ${escapeHtml(t('badge.faHunter', { n: faCount }))}</span>`);
+  }
+  const setSends = (mySetRoutes || []).reduce((acc, r) => acc + Number(r.topCount || 0), 0);
+  if (setSends >= 5) {
+    pills.push(`<span class="mastery-pill is-setter-master">◆ ${escapeHtml(t('badge.popularSetter', { n: setSends }))}</span>`);
+  }
+  shelf.innerHTML = pills.join('');
+  shelf.hidden = pills.length === 0;
+}
+
+/** Interactive Monthly Climbing Calendar derived purely from `state.ascents` timestamps (IDEA-6) */
+function renderMonthlyCalendar() {
+  const grid = document.getElementById('cal-grid');
+  const titleEl = document.getElementById('cal-month-title');
+  const daysEl = document.getElementById('cal-days-count');
+  if (!grid || !titleEl) return;
+
+  const y = state.calYear;
+  const m = state.calMonth;
+  const locale = getLang() === 'ja' ? 'ja-JP' : 'en-US';
+  titleEl.textContent = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long' }).format(new Date(y, m, 1));
+
+  const dayCounts = new Map();
+  for (const v of Object.values(state.ascents)) {
+    if (!v || v.status !== 'top') continue;
+    const ts = toEpochMs(v.toppedAt || v.updatedAt);
+    if (!ts) continue;
+    const dt = new Date(ts);
+    if (dt.getFullYear() === y && dt.getMonth() === m) {
+      dayCounts.set(dt.getDate(), (dayCounts.get(dt.getDate()) || 0) + 1);
+    }
+  }
+  if (daysEl) daysEl.textContent = t('calendar.daysThisMonth', { n: dayCounts.size });
+
+  grid.innerHTML = '';
+  for (const wd of t('calendar.weekdays').split(',')) {
+    const h = document.createElement('span');
+    h.className = 'cal-wday';
+    h.textContent = wd;
+    grid.appendChild(h);
+  }
+  const firstDow = new Date(y, m, 1).getDay();
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const today = new Date();
+  const isThisMonth = today.getFullYear() === y && today.getMonth() === m;
+
+  for (let i = 0; i < firstDow; i++) {
+    const e = document.createElement('span');
+    e.className = 'cal-cell is-empty';
+    grid.appendChild(e);
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const c = dayCounts.get(day) || 0;
+    const cell = document.createElement('span');
+    const lvl = c >= 3 ? ' is-lvl-2' : (c >= 1 ? ' is-lvl-1' : '');
+    const td = isThisMonth && today.getDate() === day ? ' is-today' : '';
+    cell.className = `cal-cell${lvl}${td}`;
+    cell.textContent = String(day);
+    if (c > 0) cell.title = formatTopCount(c);
+    grid.appendChild(cell);
+  }
+}
+
+/** Pinned Gym Crew Shelf inside Profile Logbook (IDEA-16) */
+function renderCrewCard() {
+  const card = document.getElementById('crew-card');
+  const host = document.getElementById('crew-chips');
+  if (!card || !host) return;
+  card.hidden = state.crewUids.length === 0;
+  if (!state.crewUids.length) return;
+
+  const paint = () => {
+    host.innerHTML = '';
+    const dlg = document.getElementById('account-modal');
+    for (const uid of state.crewUids) {
+      const prof = getEffectiveProfileFor(uid, {});
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'crew-chip-btn liquid-press';
+      const av = document.createElement('span');
+      av.className = 'avatar-dot is-xs';
+      av.setAttribute('aria-hidden', 'true');
+      renderAvatarBadge(av, prof);
+      const lbl = document.createElement('span');
+      lbl.textContent = prof.name;
+      btn.append(av, lbl);
+      btn.addEventListener('click', () => {
+        handoffModal(dlg, () => openClimberModal(uid, prof));
+      });
+      host.appendChild(btn);
+    }
+  };
+  paint();
+  if (isCloudReady()) {
+    const uncached = state.crewUids.filter((u) => !state.profileCache.has(u));
+    if (uncached.length) {
+      hydratePublicProfiles(uncached).then((pMap) => {
+        if (!pMap?.size) return;
+        for (const [u, prof] of pMap.entries()) state.profileCache.set(u, prof);
+        paint();
+      }).catch(() => {});
+    }
+  }
+}
+
 function renderAccountModalStats() {
   let tops = 0, zones = 0, flashCount = 0, bestGradeIdx = -1;
   let faCount = 0, secondCount = 0, thirdCount = 0;
@@ -5895,7 +7726,7 @@ function renderAccountModalStats() {
 
   document.getElementById('prof-tops').textContent = String(tops);
   document.getElementById('prof-zones').textContent = String(zones);
-  document.getElementById('prof-best').textContent = bestGradeIdx >= 0 ? getGradeInfo(bestGradeIdx).short : '—';
+  document.getElementById('prof-best').textContent = bestGradeIdx >= 0 ? formatGradeText(getGradeInfo(bestGradeIdx)) : '—';
   document.getElementById('prof-set').textContent = String(mySetRoutes.length);
 
   const faPill = document.getElementById('modal-fa-pill');
@@ -5904,10 +7735,13 @@ function renderAccountModalStats() {
     faPill.textContent = t('profile.trophyFa', { n: faCount });
   }
 
-  // Progressive Earned Trophy Ribbon
+  // Progressive Earned Trophy Ribbon, Today's Session, Mastery Badges & Crew
   renderTrophyRibbon({ faCount, secondCount, thirdCount, flashCount });
+  renderTodaySessionCard();
+  renderMasteryBadgesShelf({ faCount, mySetRoutes });
+  renderCrewCard();
 
-  // Unified Progress Card (Grades | Walls A–F)
+  // Unified Progress Card (Grades | Walls A–F | Calendar)
   const progressCard = document.getElementById('progress-card');
   const hasAnyProgress = (tops + zones) > 0;
   if (progressCard) {
@@ -5915,6 +7749,7 @@ function renderAccountModalStats() {
     if (hasAnyProgress) {
       renderGradePyramid(perGrade);
       renderWallCoverageGrid();
+      if (state.logbookProgressMode === 'calendar') renderMonthlyCalendar();
     }
   }
 
@@ -5985,7 +7820,23 @@ function renderAccountModalStats() {
   const dlg = document.getElementById('account-modal');
 
   let rows = [];
-  if (state.logbookFilter === 'set') {
+  if (state.logbookFilter === 'project') {
+    rows = state.projects
+      .map((pid) => state.routes.find((r) => r.id === pid))
+      .filter(Boolean)
+      .map((route) => ({
+        route,
+        archived: false,
+        name: route.name,
+        gradeIndex: route.gradeIndex,
+        focus: route.focus || 'wall_D',
+        setterName: route.setterName || '',
+        kind: getAscentStatus(route.id) === 'top' ? 'top' : (getAscentStatus(route.id) === 'zone' ? 'zone' : 'project'),
+        flash: isRouteFlashed(route.id),
+        podiumRank: getAscentStatus(route.id) === 'top' ? getUserPodiumRank(route, me.uid) : 0,
+        at: toEpochMs(route.createdAtMs || route.updatedAtMs),
+      }));
+  } else if (state.logbookFilter === 'set') {
     rows = mySetRoutes.map((route) => ({
       route,
       archived: false,
@@ -6053,20 +7904,25 @@ function renderAccountModalStats() {
   if (q) {
     rows = rows.filter((x) => {
       const wName = getWallLabel(x.focus).toLowerCase();
-      const gTxt = getGradeInfo(x.gradeIndex).short.toLowerCase();
+      const gInfo = getGradeInfo(x.gradeIndex);
+      const gTxt = `${gInfo.short} ${gInfo.vScale}`.toLowerCase();
       return x.name.toLowerCase().includes(q) || wName.includes(q) || gTxt.includes(q) || (x.setterName || '').toLowerCase().includes(q);
     });
   }
 
-  // Sort Collection (Recent | Hardest | Wall | Podiums)
+  // Sort Collection (Recent | Hardest | Wall in canonical A->F order | Podiums) (FIX-7)
+  const WALL_SORT_ORDER = {
+    wall_A: 1, wall_B: 2, wall_C_left: 3, wall_C: 4,
+    wall_D_left: 5, wall_D: 6, wall_D_right: 7, wall_E: 8, wall_F: 9,
+  };
   rows.sort((a, b) => {
     if (state.logbookSort === 'hardest') {
       return (b.gradeIndex - a.gradeIndex) || ((b.at || 0) - (a.at || 0));
     }
     if (state.logbookSort === 'wall') {
-      const wa = WALL_LABELS[a.focus] || 'Z';
-      const wb = WALL_LABELS[b.focus] || 'Z';
-      return wa.localeCompare(wb) || (b.gradeIndex - a.gradeIndex);
+      const wa = WALL_SORT_ORDER[a.focus] || 99;
+      const wb = WALL_SORT_ORDER[b.focus] || 99;
+      return (wa - wb) || (b.gradeIndex - a.gradeIndex);
     }
     if (state.logbookSort === 'podiums') {
       const pa = a.podiumRank || 99;
@@ -6104,6 +7960,9 @@ function renderAccountModalStats() {
     if (item.archived) {
       tagCls = 'is-muted';
       tagLbl = item.kind === 'top' ? t('ascent.toppedArchived') : t('ascent.archived');
+    } else if (item.kind === 'project') {
+      tagCls = 'is-muted';
+      tagLbl = t('browse.filterProjects');
     } else if (item.kind === 'set') {
       tagCls = 'is-set';
       tagLbl = t('profile.filterSet');
@@ -6145,8 +8004,7 @@ function renderAccountModalStats() {
       sh.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h6"/></svg>`;
       sh.addEventListener('click', (e) => {
         e.stopPropagation();
-        closeModalAnimated(dlg);
-        setTimeout(() => openRouteShareModal(item.route), 170);
+        handoffModal(dlg, () => openRouteShareModal(item.route));
       });
       wrap.appendChild(sh);
     }
@@ -6179,11 +8037,7 @@ function exportLogbookJson() {
     localRoutes: state.routes.filter((r) => r.source === 'local'),
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `open-climb-logbook-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  triggerBlobDownload(blob, `open-climb-logbook-${new Date().toISOString().slice(0, 10)}.json`);
   showToast(t('toast.exportedJson'), 2200, { allowOverModal: true });
 }
 
@@ -6236,13 +8090,21 @@ async function handleResetLocalCache() {
   if (!ok) return;
   clearCloudSessionCaches();
   clearSetterDraftFromSession();
+  // FIX-11: Also sign out anonymous Firebase Auth so wiped guest ascents never resurrect on reload!
+  if (!state.cloudUser) {
+    await signOutAnonymousForReset();
+    state.authSession = null;
+  }
   state.ascents = {};
   state.ascentsSyncMeta = { uid: '', lastSyncAtMs: 0 };
+  state.projects = [];
+  state.crewUids = [];
   state.profileCache.clear();
   state.routeMyRank.clear();
   state.guestProfile.name = '';
   state.guestProfile.avatarColor = '#C84D26';
   state.guestProfile.avatarIcon = 'initials';
+  state.guestProfile.heightCm = null;
   saveLocalAscents();
   saveGuestProfile();
   try {
@@ -6307,15 +8169,24 @@ function handleAuthSessionChange(session) {
 }
 
 async function runAuthSessionChange(session) {
+  if (isMergingGoogleAccount) return;
   state.authSession = session || null;
   state.cloudUser = session && !session.isAnonymous ? session : null;
-  if (state.cloudUser) {
-    if (state.cloudUser.avatarColor) state.guestProfile.avatarColor = state.cloudUser.avatarColor;
-    if (state.cloudUser.avatarIcon) state.guestProfile.avatarIcon = state.cloudUser.avatarIcon;
-    if (typeof state.cloudUser.useGooglePhoto === 'boolean') state.guestProfile.useGooglePhoto = state.cloudUser.useGooglePhoto;
+  if (session) {
+    if (session.avatarColor) state.guestProfile.avatarColor = session.avatarColor;
+    if (session.avatarIcon) state.guestProfile.avatarIcon = session.avatarIcon;
+    if (typeof session.useGooglePhoto === 'boolean') state.guestProfile.useGooglePhoto = session.useGooglePhoto;
+    if (session.heightCm != null) state.guestProfile.heightCm = session.heightCm;
+    if (Array.isArray(session.projects) && session.projects.length) {
+      state.projects = [...new Set([...session.projects, ...state.projects])].slice(0, 50);
+    }
+    if (Array.isArray(session.crewUids) && session.crewUids.length) {
+      state.crewUids = [...new Set([...session.crewUids, ...state.crewUids])].slice(0, 15);
+    }
     saveGuestProfile();
   }
   renderAccountUI();
+  if (state.cloudUser?.isAdmin) refreshAdminReportsBadgeQuietly();
   if (!isCloudReady()) return;
 
   try {
@@ -6383,16 +8254,24 @@ async function runAuthSessionChange(session) {
               avatarColor: me.avatarColor,
               avatarIcon: me.avatarIcon,
               photo: me.photo,
+              heightCm: me.heightCm,
               flash: Boolean(localVal.flash),
+              recommend: Boolean(localVal.recommend),
+              feltGrade: typeof localVal.feltGrade === 'number' ? localVal.feltGrade : null,
+              videoUrl: localVal.videoUrl || '',
+              betaTip: localVal.betaTip || '',
               allowFaClaim: route.source === 'cloud' && (me.isLinked || me.hasCustomName),
             });
-            merged[rid]._dirty = false;
-            merged[rid]._syncedUid = session.uid;
+            // FIX-5: Only clear `_dirty` when sync actually succeeded!
             if (res) {
-              merged[rid]._sendPublished = Boolean(res.sendPublished);
-              route.topCount = res.topCount;
-              route.zoneCount = res.zoneCount;
-              route.firstAscents = res.firstAscents;
+              merged[rid]._dirty = false;
+              merged[rid]._syncedUid = session.uid;
+              if ('sendPublished' in res) merged[rid]._sendPublished = Boolean(res.sendPublished);
+              if (typeof res.topCount === 'number') {
+                route.topCount = res.topCount;
+                route.zoneCount = res.zoneCount;
+                if (res.firstAscents) route.firstAscents = res.firstAscents;
+              }
             }
           }
         }
@@ -6420,7 +8299,7 @@ function populateSaveModalControls() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = `grade-pick-btn ${g.cls}`;
-    b.textContent = g.short;
+    b.innerHTML = formatGradeHtml(g);
     b.dataset.gradeIdx = String(g.idx);
     b.setAttribute('aria-pressed', String(state.draftGradeIdx === g.idx));
     b.addEventListener('click', () => {
@@ -6519,6 +8398,26 @@ function openSaveModal() {
     selfFaRow.hidden = isEdit || !(me.isLinked || me.hasCustomName);
   }
 
+  // Reset inline validation state cleanly on open
+  const nameIn = document.getElementById('route-name');
+  const nameErr = document.getElementById('route-name-error');
+  if (nameIn) nameIn.setAttribute('aria-invalid', 'false');
+  if (nameErr) nameErr.hidden = true;
+  const betaIn = document.getElementById('route-beta-url');
+  const betaErr = document.getElementById('route-beta-url-error');
+  if (betaIn) betaIn.setAttribute('aria-invalid', 'false');
+  if (betaErr) betaErr.hidden = true;
+
+  // Admin-only Official toggle & Rapid "Save & Set Next" button (IDEA-13)
+  const offRow = document.getElementById('save-official-row');
+  const offCb = document.getElementById('save-is-official');
+  if (offRow && offCb) {
+    offRow.hidden = !me.isAdmin;
+    offCb.checked = isEdit ? Boolean(existingForEdit?.isOfficial) : false;
+  }
+  const saveNextBtn = document.getElementById('save-and-next-btn');
+  if (saveNextBtn) saveNextBtn.hidden = !(me.isAdmin && !isEdit);
+
   document.getElementById('setter-credit-preview').textContent = isAdminEditingOther
     ? t('save.creditAdmin', { author: existingForEdit.setterName || t('profile.climberFallback') })
     : me.isLinked
@@ -6540,8 +8439,43 @@ function openSaveModal() {
   }
 }
 
-async function confirmSaveRoute() {
+async function confirmSaveRoute({ setNext = false } = {}) {
   if (state.isPublishing) return;
+
+  // Accessible inline validation before submit (FIX-7, FIX-9)
+  const nameIn = document.getElementById('route-name');
+  const nameErr = document.getElementById('route-name-error');
+  const rawName = (nameIn?.value || '').trim();
+  if (!rawName) {
+    if (nameIn) {
+      nameIn.setAttribute('aria-invalid', 'true');
+      nameIn.focus();
+    }
+    if (nameErr) nameErr.hidden = false;
+    return;
+  }
+  if (nameIn) nameIn.setAttribute('aria-invalid', 'false');
+  if (nameErr) nameErr.hidden = true;
+
+  const betaIn = document.getElementById('route-beta-url');
+  const betaErr = document.getElementById('route-beta-url-error');
+  const rawBetaUrl = (betaIn?.value || '').trim();
+  if (rawBetaUrl && !isValidBetaVideoUrl(rawBetaUrl)) {
+    if (betaIn) {
+      betaIn.setAttribute('aria-invalid', 'true');
+      betaIn.focus();
+    }
+    if (betaErr) betaErr.hidden = false;
+    return;
+  }
+  if (betaIn) betaIn.setAttribute('aria-invalid', 'false');
+  if (betaErr) betaErr.hidden = true;
+
+  if (Object.keys(state.selected).length > 45) {
+    showToast(t('setter.holdLimitWarn'), 2400, { allowOverModal: true });
+    return;
+  }
+
   state.isPublishing = true;
   const confirmBtn = document.getElementById('save-confirm-btn');
   if (confirmBtn) {
@@ -6551,8 +8485,9 @@ async function confirmSaveRoute() {
 
   try {
     const gInfo = getGradeInfo(state.draftGradeIdx);
-    const name = document.getElementById('route-name').value.trim() || t('save.defaultClimbName', { grade: gInfo.short });
+    const name = rawName.slice(0, 60);
     const notes = document.getElementById('route-notes').value.trim();
+    const betaUrl = sanitizeBetaVideoUrl(rawBetaUrl);
     const isGym = document.getElementById('save-is-gym-tape').checked;
     state.draftCategory = isGym ? 'gym' : 'custom';
     const tapeLabel = document.getElementById('route-tape-label').value.trim();
@@ -6567,7 +8502,10 @@ async function confirmSaveRoute() {
 
     const me = getCurrentIdentity();
     const isNew = !state.editingRouteId;
+    const isOfficialFlag = me.isAdmin ? Boolean(document.getElementById('save-is-official')?.checked) : null;
     const existing = state.editingRouteId ? state.routes.find((r) => r.id === state.editingRouteId) : null;
+    const existingBackup = existing ? { ...existing, holds: { ...(existing.holds || {}) } } : null;
+    const isAdminEditingOther = Boolean(existing && me.isAdmin && existing.setterUid && existing.setterUid !== me.uid && !existing.isOfficial);
     let savedRoute;
 
     if (existing) {
@@ -6575,11 +8513,13 @@ async function confirmSaveRoute() {
       existing.gradeIndex = gInfo.idx;
       existing.grade = gInfo.short;
       existing.category = state.draftCategory;
-      existing.tapeColor = isGym ? state.draftTapeColor : '';
+      existing.tapeColor = isGym ? sanitizeHexColor(state.draftTapeColor) : '';
       existing.tapeLabel = isGym ? tapeLabel : '';
       existing.notes = notes;
+      existing.betaUrl = betaUrl;
       existing.focus = focus;
       existing.holds = { ...state.selected };
+      if (typeof isOfficialFlag === 'boolean') existing.isOfficial = isOfficialFlag;
       existing.updatedAtMs = Date.now();
       savedRoute = existing;
     } else {
@@ -6589,16 +8529,23 @@ async function confirmSaveRoute() {
         gradeIndex: gInfo.idx,
         grade: gInfo.short,
         category: state.draftCategory,
-        tapeColor: isGym ? state.draftTapeColor : '',
+        tapeColor: isGym ? sanitizeHexColor(state.draftTapeColor) : '',
         tapeLabel: isGym ? tapeLabel : '',
         notes,
+        betaUrl,
         focus,
         holds: { ...state.selected },
         setterUid: me.isCloud ? me.uid : null,
         setterName: me.name,
         setterPhoto: me.photo,
+        setterAvatarColor: me.avatarColor,
+        setterAvatarIcon: me.avatarIcon,
+        isOfficial: Boolean(isOfficialFlag),
         topCount: 0,
         zoneCount: 0,
+        recommendCount: 0,
+        feltGradeSum: 0,
+        feltGradeCount: 0,
         firstAscents: [],
         createdAtMs: Date.now(),
         updatedAtMs: Date.now(),
@@ -6609,81 +8556,101 @@ async function confirmSaveRoute() {
 
     const claimSelfFa = isNew && Boolean(document.getElementById('save-claim-self-fa')?.checked) && (me.isLinked || me.hasCustomName);
 
-    if (state.authSession && isCloudReady()) {
-      try {
-        const cloudId = await saveCloudRoute(savedRoute, me.name);
-        if (cloudId) {
-          savedRoute.id = cloudId;
-          savedRoute.source = 'cloud';
-          savedRoute.setterAvatarColor = me.avatarColor;
-          savedRoute.setterAvatarIcon = me.avatarIcon;
-          // Only stamp setterUid on brand-new routes so Admin edits never steal original ownership!
-          if (isNew || !savedRoute.setterUid) {
-            savedRoute.setterUid = state.authSession.uid;
+    if (isCloudReady()) {
+      const session = await ensureCloudAuth();
+      if (session) state.authSession = session;
+      if (state.authSession) {
+        try {
+          const cloudId = await saveCloudRoute(savedRoute, me.name, { isOfficial: isOfficialFlag });
+          if (cloudId) {
+            savedRoute.id = cloudId;
+            savedRoute.source = 'cloud';
+            // FIX-9: Never overwrite another user's badge when an Admin edits their community climb!
+            if (!isAdminEditingOther) {
+              savedRoute.setterAvatarColor = me.avatarColor;
+              savedRoute.setterAvatarIcon = me.avatarIcon;
+            }
+            if (isNew || !savedRoute.setterUid) {
+              savedRoute.setterUid = state.authSession.uid;
+            }
           }
-        }
 
-        // Optional Self-FA on publish: honestly logs setter's Top via standard server-timestamped transaction!
-        if (claimSelfFa && savedRoute.source === 'cloud') {
-          const nowMs = Date.now();
-          state.ascents[savedRoute.id] = {
-            routeId: savedRoute.id,
-            status: 'top',
-            flash: false,
-            gradeIndex: savedRoute.gradeIndex,
-            grade: savedRoute.grade,
-            category: savedRoute.category,
-            zonedAt: nowMs,
-            toppedAt: nowMs,
-            updatedAt: nowMs,
-            routeName: savedRoute.name,
-            routeFocus: savedRoute.focus,
-            routeSetterName: savedRoute.setterName,
-            tapeColor: savedRoute.tapeColor || '',
-            tapeLabel: savedRoute.tapeLabel || '',
-            _dirty: false,
-            _syncedUid: state.authSession.uid,
-            _sendPublished: true,
-          };
-          saveLocalAscents();
-          const res = await syncAscentToCloud(savedRoute, 'none', 'top', {
-            climberName: me.name,
-            avatarColor: me.avatarColor,
-            avatarIcon: me.avatarIcon,
-            photo: me.photo,
-            flash: false,
-            allowFaClaim: true,
-          });
-          if (res) {
-            savedRoute.topCount = res.topCount;
-            savedRoute.zoneCount = res.zoneCount;
-            savedRoute.firstAscents = res.firstAscents;
+          if (claimSelfFa && savedRoute.source === 'cloud') {
+            const nowMs = Date.now();
+            state.ascents[savedRoute.id] = {
+              routeId: savedRoute.id,
+              status: 'top',
+              flash: false,
+              gradeIndex: savedRoute.gradeIndex,
+              grade: savedRoute.grade,
+              category: savedRoute.category,
+              zonedAt: nowMs,
+              toppedAt: nowMs,
+              updatedAt: nowMs,
+              routeName: savedRoute.name,
+              routeFocus: savedRoute.focus,
+              routeSetterName: savedRoute.setterName,
+              tapeColor: savedRoute.tapeColor || '',
+              tapeLabel: savedRoute.tapeLabel || '',
+              _dirty: false,
+              _syncedUid: state.authSession.uid,
+              _sendPublished: true,
+            };
+            saveLocalAscents();
+            const res = await syncAscentToCloud(savedRoute, 'none', 'top', {
+              climberName: me.name,
+              avatarColor: me.avatarColor,
+              avatarIcon: me.avatarIcon,
+              photo: me.photo,
+              heightCm: me.heightCm,
+              flash: false,
+              allowFaClaim: true,
+            });
+            if (res) {
+              savedRoute.topCount = res.topCount;
+              savedRoute.zoneCount = res.zoneCount;
+              savedRoute.firstAscents = res.firstAscents;
+            }
           }
-        }
 
-        syncMyPublicProfileQuietly();
-      } catch (err) {
-        console.warn('Cloud publish failed, saved locally:', err);
-        if (!isNew) {
-          showToast(t('toast.permissionDenied'), 3400, { allowOverModal: true });
-          return;
+          syncMyPublicProfileQuietly();
+        } catch (err) {
+          console.warn('Cloud publish failed:', err);
+          if (!isNew && existing && existingBackup) {
+            // FIX-9: Roll back in-place mutations on failed edit!
+            Object.assign(existing, existingBackup);
+            showToast(t('toast.permissionDenied'), 3400, { allowOverModal: true });
+            return;
+          }
         }
       }
     }
 
     clearSetterDraftFromSession();
     state.routes = sortRoutes(state.routes);
+    rebuildHoldUsageMap();
     saveLocalRoutes();
     closeModalAnimated(document.getElementById('save-modal'));
-    exitSetterMode(false);
 
+    // Rapid Admin "Publish & Set Next" loop (auto-increments tape number #5 -> #6! IDEA-13)
+    if (setNext && isNew) {
+      const nextTape = tapeLabel.replace(/(\d+)(?!.*\d)/, (m) => String(Number(m) + 1));
+      document.getElementById('route-tape-label').value = nextTape;
+      renderRouteLists();
+      enterSetterMode(null, { keepDraftPrefs: true });
+      flyCameraTo(focus);
+      showToast(t('toast.updatedClimb', { name: savedRoute.name }), 1800);
+      return;
+    }
+
+    exitSetterMode(false);
     activateCategoryTab(savedRoute.category, true);
     renderRouteLists();
     enterClimbMode(savedRoute, { fly: true });
     haptic([14, 30, 18]);
 
     if (isNew) {
-      setTimeout(() => openRouteShareModal(savedRoute, { postPublish: true }), 220);
+      setTimeout(() => openRouteShareModal(savedRoute, { postPublish: true }), 260);
     } else {
       showToast(t('toast.updatedClimb', { name: savedRoute.name }), 2000);
     }
@@ -6697,6 +8664,367 @@ async function confirmSaveRoute() {
 }
 
 // ============================================================================
+// GYM PULSE (IDEA-15), BROKEN HOLD REPORTS & ADMIN STUDIO (IDEA-13)
+// ============================================================================
+async function renderPulseModalBody(force = false) {
+  const loading = document.getElementById('pulse-loading');
+  const listEl = document.getElementById('pulse-list');
+  const emptyEl = document.getElementById('pulse-empty');
+  if (!listEl) return;
+
+  listEl.innerHTML = '';
+  emptyEl.hidden = true;
+  loading.hidden = !isCloudReady();
+
+  const events = [];
+  if (isCloudReady()) {
+    const sends = await fetchGymPulse({ force });
+    const uids = [...new Set(sends.map((s) => s.uid).filter(Boolean))];
+    if (uids.length) {
+      const pMap = await hydratePublicProfiles(uids);
+      if (pMap?.size) {
+        for (const [u, prof] of pMap.entries()) state.profileCache.set(u, prof);
+      }
+    }
+    for (const s of sends) {
+      const r = state.routes.find((x) => x.id === s.routeId);
+      if (!r) continue;
+      const isFa = r.firstAscents?.[0]?.uid === s.uid;
+      const prof = getEffectiveProfileFor(s.uid, s);
+      events.push({
+        kind: isFa ? 'fa' : (s.flash ? 'flash' : 'top'),
+        who: prof.name,
+        prof,
+        route: r,
+        at: s.toppedAtMs || s.atMs || 0,
+      });
+    }
+  }
+  // Mix in newest custom climbs published recently
+  const newestRoutes = state.routes
+    .filter((r) => r.source === 'cloud' && !r.isOfficial && r.createdAtMs > 0)
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, 8);
+  for (const r of newestRoutes) {
+    const prof = getEffectiveProfileFor(r.setterUid, {
+      name: r.setterName,
+      photo: r.setterPhoto,
+      avatarColor: r.setterAvatarColor,
+      avatarIcon: r.setterAvatarIcon,
+    });
+    events.push({ kind: 'new', who: prof.name, prof, route: r, at: r.createdAtMs });
+  }
+
+  events.sort((a, b) => (b.at || 0) - (a.at || 0));
+  loading.hidden = true;
+  const shown = events.slice(0, 20);
+  if (!shown.length) {
+    emptyEl.hidden = false;
+    return;
+  }
+
+  const dlg = document.getElementById('pulse-modal');
+  for (const ev of shown) {
+    const g = getGradeInfo(ev.route.gradeIndex);
+    const verb = ev.kind === 'fa'
+      ? t('pulse.fa')
+      : ev.kind === 'flash'
+        ? t('pulse.flashed')
+        : ev.kind === 'new'
+          ? t('pulse.newClimb')
+          : t('pulse.topped');
+    const when = formatRelativeTime(ev.at);
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'route-row-btn';
+    const av = document.createElement('span');
+    av.className = 'avatar-dot is-sm';
+    av.setAttribute('aria-hidden', 'true');
+    renderAvatarBadge(av, ev.prof);
+
+    const main = document.createElement('span');
+    main.className = 'route-row-main';
+    const txt = document.createElement('span');
+    txt.className = 'route-row-text';
+    txt.innerHTML = `
+      <span class="route-row-name">${escapeHtml(ev.who)} ${escapeHtml(verb)}</span>
+      <span class="route-row-sub">${escapeHtml(formatGradeText(g))} · ${escapeHtml(ev.route.name)} · ${escapeHtml(getWallLabel(ev.route.focus))}</span>
+    `;
+    main.append(av, txt);
+
+    const trail = document.createElement('span');
+    trail.className = 'route-row-trail';
+    trail.innerHTML = `${when ? `<span class="pulse-time-tag">${escapeHtml(when)}</span>` : ''}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
+    btn.append(main, trail);
+    btn.addEventListener('click', () => jumpToClimbFromModal(dlg, ev.route));
+    li.appendChild(btn);
+    listEl.appendChild(li);
+  }
+}
+
+function openPulseModal() {
+  const dlg = document.getElementById('pulse-modal');
+  if (!dlg.open) dlg.showModal();
+  renderPulseModalBody(false);
+}
+
+function openReportModal(route) {
+  if (!route) return;
+  closeClimbMorePopover();
+  state.reportRouteId = route.id;
+  state.reportReason = 'spinning';
+  document.getElementById('report-route-summary').textContent = `${formatGradeText(getGradeInfo(route.gradeIndex))} · ${route.name} (${getWallLabel(route.focus)})`;
+  document.getElementById('report-note-input').value = '';
+  for (const b of document.querySelectorAll('#report-reason-grid [data-report-reason]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.reportReason === state.reportReason));
+  }
+  document.getElementById('report-modal').showModal();
+}
+
+async function handleReportSubmit(e) {
+  e.preventDefault();
+  const route = state.routes.find((r) => r.id === state.reportRouteId);
+  if (!route) return;
+  const submitBtn = document.getElementById('report-submit-btn');
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    const me = getCurrentIdentity();
+    const ok = await submitHoldReport({
+      routeId: route.id,
+      routeName: route.name,
+      wall: route.focus || 'wall_D',
+      reason: state.reportReason,
+      note: document.getElementById('report-note-input')?.value || '',
+      reporterName: me.hasCustomName || me.isLinked ? me.name : '',
+    });
+    closeModalAnimated(document.getElementById('report-modal'));
+    showToast(ok ? t('report.submittedToast') : t('toast.cloudNotReady'), 2600);
+    if (ok && state.cloudUser?.isAdmin) refreshAdminReportsBadgeQuietly();
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+async function refreshAdminReportsBadgeQuietly() {
+  if (!state.cloudUser?.isAdmin || !isCloudReady()) return;
+  const reports = await fetchHoldReports();
+  state.holdReports = reports;
+  const openN = reports.filter((r) => r.status === 'open').length;
+  const badge = document.getElementById('admin-reports-badge');
+  const sub = document.getElementById('admin-reports-sub');
+  if (badge) {
+    badge.hidden = openN === 0;
+    badge.textContent = String(openN);
+  }
+  if (sub) {
+    sub.textContent = openN > 0 ? t('admin.openCount', { n: openN }) : t('admin.reportsEmpty');
+  }
+}
+
+function openBatchPrintWindow(title, cardsHtml) {
+  const w = window.open('', '_blank', 'width=860,height=920');
+  if (!w) {
+    showToast(t('toast.allowPopupsPrint'), 2600, { allowOverModal: true });
+    return;
+  }
+  w.document.write(`<!doctype html><html><head><title>${escapeHtml(title)}</title><style>
+    body{margin:0;padding:18px;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans',sans-serif;background:#fff;color:#1c1917}
+    .page-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+    .sticker-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+    .card{border:1px solid #e5e0d8;border-radius:16px;padding:14px;text-align:center;break-inside:avoid}
+    .card svg{width:100%;height:auto;max-width:340px;display:block;margin:0 auto}
+    .st-grade{display:inline-block;padding:2px 8px;border-radius:99px;background:#bc4620;color:#fff;font-weight:700;font-size:12px}
+    .st-name{font-weight:700;font-size:13px;margin:6px 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .st-sub{font-size:11px;color:#5e5851}
+    @media print{@page{margin:10mm}}
+  </style></head><body>${cardsHtml}<script>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+
+async function renderAdminModalBody() {
+  const body = document.getElementById('admin-modal-body');
+  const titleEl = document.getElementById('admin-modal-title');
+  if (!body || !titleEl) return;
+  body.innerHTML = '';
+
+  if (state.adminModalView === 'balance') {
+    titleEl.textContent = t('admin.balanceTitle');
+    const sub = document.createElement('p');
+    sub.className = 'modal-sub';
+    sub.textContent = t('admin.balanceSub');
+    body.appendChild(sub);
+
+    const walls = ['wall_A', 'wall_B', 'wall_C', 'wall_D', 'wall_E', 'wall_F'];
+    const bands = [
+      { id: 'beg', label: '8–6級' },
+      { id: 'mid', label: '5–3級' },
+      { id: 'adv', label: '2–1級' },
+      { id: 'dan', label: '初段+' },
+    ];
+    let html = '<div class="admin-matrix-wrap"><table class="admin-matrix-table"><thead><tr><th></th>';
+    for (const b of bands) html += `<th>${escapeHtml(b.label)}</th>`;
+    html += `<th>${escapeHtml(t('browse.filterAny'))}</th></tr></thead><tbody>`;
+    for (const wk of walls) {
+      const wr = state.routes.filter((r) => routeMatchesWall(r, wk));
+      html += `<tr><th>${escapeHtml(getWallLabel(wk))}</th>`;
+      for (const b of bands) {
+        const cnt = wr.filter((r) => getGradeInfo(r.gradeIndex).band === b.id).length;
+        html += `<td class="${cnt === 0 ? 'is-zero' : (cnt >= 5 ? 'is-hot' : '')}">${cnt}</td>`;
+      }
+      html += `<td><strong>${wr.length}</strong></td></tr>`;
+    }
+    html += '</tbody></table></div>';
+    const wrap = document.createElement('div');
+    wrap.innerHTML = html;
+    body.appendChild(wrap);
+
+    const zeroRoutes = state.routes.filter((r) => r.source === 'cloud' && Number(r.topCount || 0) === 0);
+    const k = document.createElement('div');
+    k.className = 'section-kicker';
+    k.textContent = t('admin.balanceZeroSends', { n: zeroRoutes.length });
+    body.appendChild(k);
+    const ul = document.createElement('ul');
+    ul.className = 'grouped-list collection-list';
+    const dlg = document.getElementById('admin-modal');
+    for (const r of zeroRoutes.slice(0, 15)) {
+      const g = getGradeInfo(r.gradeIndex);
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'route-row-btn';
+      b.innerHTML = `<span class="route-row-main"><span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span><span class="route-row-text"><span class="route-row-name">${escapeHtml(r.name)}</span><span class="route-row-sub">${escapeHtml(getWallLabel(r.focus))}</span></span></span>`;
+      b.addEventListener('click', () => jumpToClimbFromModal(dlg, r));
+      li.appendChild(b);
+      ul.appendChild(li);
+    }
+    body.appendChild(ul);
+    return;
+  }
+
+  if (state.adminModalView === 'batch_qr') {
+    titleEl.textContent = t('admin.batchQrTitle');
+    const sub = document.createElement('p');
+    sub.className = 'modal-sub';
+    sub.textContent = t('admin.batchQrSub');
+    body.appendChild(sub);
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'btn-primary btn-full liquid-press';
+    allBtn.textContent = t('admin.batchQrAllWalls');
+    allBtn.addEventListener('click', () => {
+      const picks = [
+        ['all', getWallLabel('overview')], ['a', getWallLabel('wall_A')], ['b', getWallLabel('wall_B')],
+        ['c', getWallLabel('wall_C')], ['d', getWallLabel('wall_D')], ['e', getWallLabel('wall_E')], ['f', getWallLabel('wall_F')],
+      ];
+      const cards = picks.map(([id, lbl]) => {
+        const u = new URL(window.location.href);
+        u.hash = '';
+        u.search = id === 'all' ? '' : `?wall=${id.toUpperCase()}`;
+        return `<div class="card">${buildGymPlacardSvg(u.toString(), lbl)}</div>`;
+      }).join('');
+      openBatchPrintWindow('Open Climb 3D — All Walls QR', `<div class="page-grid">${cards}</div>`);
+    });
+    body.appendChild(allBtn);
+
+    const stBtn = document.createElement('button');
+    stBtn.type = 'button';
+    stBtn.className = 'btn-tonal btn-full';
+    stBtn.textContent = t('admin.batchQrStickers');
+    stBtn.addEventListener('click', () => {
+      const list = getFilteredRoutesForTab(state.activeTab).slice(0, 24);
+      const cards = list.map((r) => {
+        const url = encodeRouteToUrl(r);
+        const qr = generateQrSvg(url, { size: 150, ariaLabel: t('qr.ariaLabel'), fallbackLabel: t('qr.tooLongFallback') });
+        return `<div class="card">${qr}<div class="st-name">${escapeHtml(r.name)}</div><span class="st-grade">${escapeHtml(formatGradeText(getGradeInfo(r.gradeIndex)))}</span> <span class="st-sub">${escapeHtml(getWallLabel(r.focus))}</span></div>`;
+      }).join('');
+      openBatchPrintWindow('Open Climb 3D — Climb Stickers', `<div class="sticker-grid">${cards}</div>`);
+    });
+    body.appendChild(stBtn);
+    return;
+  }
+
+  // Reports queue
+  titleEl.textContent = t('admin.reportsTitle');
+  body.innerHTML = `<div class="ascents-loading">${escapeHtml(t('ascents.loading'))}</div>`;
+  const reports = await fetchHoldReports();
+  state.holdReports = reports;
+  refreshAdminReportsBadgeQuietly();
+  body.innerHTML = '';
+  if (!reports.length) {
+    body.innerHTML = `<p class="empty-log-note">${escapeHtml(t('admin.reportsEmpty'))}</p>`;
+    return;
+  }
+  const reasonMap = {
+    spinning: t('report.reasonSpinning'),
+    broken: t('report.reasonBroken'),
+    missing_tape: t('report.reasonTape'),
+    wrong_holds: t('report.reasonHolds'),
+    other: t('report.reasonOther'),
+  };
+  const dlg = document.getElementById('admin-modal');
+  for (const rep of reports) {
+    const card = document.createElement('div');
+    card.className = 'report-item-card';
+    const isResolved = rep.status === 'resolved';
+    const when = formatRelativeTime(rep.createdAtMs);
+    card.innerHTML = `
+      <div class="report-item-head">
+        <strong>${escapeHtml(reasonMap[rep.reason] || rep.reason)}</strong>
+        <span class="row-status-tag ${isResolved ? 'is-top' : 'is-zone'}">${escapeHtml(isResolved ? t('admin.reportResolved') : t('admin.reportOpen'))}</span>
+      </div>
+      <div class="sub-meta">${escapeHtml(rep.routeName || rep.routeId)} · ${escapeHtml(getWallLabel(rep.wall))}${when ? ` · ${escapeHtml(when)}` : ''}</div>
+      ${rep.note ? `<p class="beta-notes-text">${escapeHtml(rep.note)}</p>` : ''}
+    `;
+    const acts = document.createElement('div');
+    acts.className = 'report-item-actions';
+
+    const targetR = state.routes.find((x) => x.id === rep.routeId);
+    if (targetR) {
+      const goBtn = document.createElement('button');
+      goBtn.type = 'button';
+      goBtn.className = 'btn-tonal is-sm-btn';
+      goBtn.textContent = t('climb.view');
+      goBtn.addEventListener('click', () => jumpToClimbFromModal(dlg, targetR));
+      acts.appendChild(goBtn);
+    }
+
+    const togBtn = document.createElement('button');
+    togBtn.type = 'button';
+    togBtn.className = 'btn-tonal is-sm-btn';
+    togBtn.textContent = isResolved ? t('admin.reportReopen') : t('admin.reportResolve');
+    togBtn.addEventListener('click', async () => {
+      await resolveHoldReport(rep.id, isResolved ? 'open' : 'resolved');
+      renderAdminModalBody();
+    });
+    acts.appendChild(togBtn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-tonal is-sm-btn is-danger-tonal';
+    delBtn.textContent = t('admin.reportDelete');
+    delBtn.addEventListener('click', async () => {
+      await deleteHoldReport(rep.id);
+      renderAdminModalBody();
+    });
+    acts.appendChild(delBtn);
+
+    card.appendChild(acts);
+    body.appendChild(card);
+  }
+}
+
+function openAdminStudioView(viewName) {
+  state.adminModalView = viewName;
+  handoffModal(document.getElementById('account-modal'), () => {
+    const dlg = document.getElementById('admin-modal');
+    if (!dlg.open) dlg.showModal();
+    renderAdminModalBody();
+  });
+}
+
+// ============================================================================
 // DIALOG ANIMATED ESCAPE & LIGHT-DISMISS, POPOVER FALLBACK, COPY & SWIPE
 // ============================================================================
 function initDialogAnimatedDismiss() {
@@ -6705,8 +9033,12 @@ function initDialogAnimatedDismiss() {
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
   };
   for (const dialog of document.querySelectorAll('dialog.modal-dialog')) {
-    // Intercept Escape key to play smooth animated exit across ALL browsers!
+    // Intercept Escape key: block dismissal on closedby="none" (#lang-modal FIX-12), animate exit otherwise!
     dialog.addEventListener('cancel', (e) => {
+      if (dialog.getAttribute('closedby') === 'none') {
+        e.preventDefault();
+        return;
+      }
       if (prefersReducedMotion()) return;
       e.preventDefault();
       closeModalAnimated(dialog, 'cancel');
@@ -6730,16 +9062,22 @@ function initDialogAnimatedDismiss() {
 
 function initPopoverAnchorFallback() {
   if (CSS.supports('position-area: block-end')) return;
-  const trigger = document.getElementById('climb-more-btn');
-  const pop = document.getElementById('climb-more-popover');
-  if (!trigger || !pop) return;
-  pop.addEventListener('beforetoggle', (e) => {
-    if (e.newState !== 'open') return;
-    const tr = trigger.getBoundingClientRect();
-    pop.style.top = `${Math.min(window.innerHeight - 190, tr.bottom + 8)}px`;
-    pop.style.right = `${Math.max(12, window.innerWidth - tr.right)}px`;
-    pop.style.left = 'auto';
-  });
+  const pairs = [
+    ['climb-more-btn', 'climb-more-popover'],
+    ['catalog-explore-btn', 'catalog-explore-popover'],
+  ];
+  for (const [trigId, popId] of pairs) {
+    const trigger = document.getElementById(trigId);
+    const pop = document.getElementById(popId);
+    if (!trigger || !pop) continue;
+    pop.addEventListener('beforetoggle', (e) => {
+      if (e.newState !== 'open') return;
+      const tr = trigger.getBoundingClientRect();
+      pop.style.top = `${Math.min(window.innerHeight - 210, tr.bottom + 8)}px`;
+      pop.style.right = `${Math.max(12, window.innerWidth - tr.right)}px`;
+      pop.style.left = 'auto';
+    });
+  }
 }
 
 function initCopyButtons() {
@@ -6850,9 +9188,15 @@ async function boot() {
   initClimbDockSwipe();
   initThree();
 
+  // Register offline basement-gym PWA Service Worker (IDEA-3)
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
   const params = new URLSearchParams(window.location.search);
   const urlWallParam = (params.get('wall') || '').toLowerCase();
-  const urlCloudRouteId = (params.get('c') || '').trim();
+  const urlCloudRouteId = (params.get('c') || params.get('route') || '').trim();
+  const urlClimberUid = (params.get('climber') || '').trim();
 
   let initialWall = URL_WALL_MAP[urlWallParam] || null;
   if (!initialWall) {
@@ -6883,9 +9227,12 @@ async function boot() {
   if (shared) {
     const existing = state.routes.find((r) => r.id === (pendingCloudId || shared.id));
     const targetRoute = existing || shared;
-    if (!existing) {
+    // FIX-1: Only persist local-only #r= routes; cloud-backed ?c= links hydrate cleanly without duplicating!
+    if (!existing && !pendingCloudId) {
       state.routes = sortRoutes([shared, ...state.routes]);
       saveLocalRoutes();
+    } else if (!existing && pendingCloudId) {
+      state.routes = sortRoutes([shared, ...state.routes]);
     }
     activateCategoryTab(targetRoute.category, true);
     renderRouteLists();
@@ -6907,22 +9254,58 @@ async function boot() {
 
   document.fonts?.ready?.then(() => syncAllLiquidThumbs(true));
 
-  // Background cloud sync + ?c=<id> / cid live cloud route hydration
+  // Support in-app #r= hash navigation
+  window.addEventListener('hashchange', () => {
+    const hashRoute = decodeRouteFromHash();
+    if (!hashRoute) return;
+    const matchId = hashRoute.cloudId || hashRoute.id;
+    const existing = state.routes.find((r) => r.id === matchId);
+    const target = existing || hashRoute;
+    if (!existing && !hashRoute.cloudId) {
+      state.routes = sortRoutes([hashRoute, ...state.routes]);
+      saveLocalRoutes();
+    }
+    activateCategoryTab(target.category, true);
+    renderRouteLists();
+    enterClimbMode(target, { fly: true });
+  });
+
+  // Background cloud sync + ?c=<id> / ?route=<id> / ?climber=<uid> hydration (FIX-1 + IDEA-16)
   initCloud({ onAuthChange: handleAuthSessionChange }).then(async () => {
     renderAccountUI();
     if (pendingCloudId && isCloudReady()) {
       const liveRoute = state.routes.find((r) => r.id === pendingCloudId) || await fetchCloudRouteById(pendingCloudId);
       if (liveRoute) {
-        mergeCloudRoutes([liveRoute]);
+        // Remove transient #r= placeholder if its local id differed from the canonical cloud doc id
+        if (shared && shared.id !== liveRoute.id) {
+          state.routes = state.routes.filter((r) => r.id !== shared.id);
+        }
+        // FIX-1: Upsert single route without wiping the rest of the catalog!
+        upsertCloudRoute(liveRoute);
         if (!shared || state.activeRouteId === shared.id || state.activeRouteId === liveRoute.id) {
           activateCategoryTab(liveRoute.category, true);
           enterClimbMode(liveRoute, { fly: !shared });
         }
+      } else if (!shared) {
+        showToast(t('toast.routeNotFound'), 2800);
       }
+    }
+    if (urlClimberUid) {
+      let prof = state.profileCache.get(urlClimberUid) || {};
+      if (isCloudReady()) {
+        try {
+          const pMap = await hydratePublicProfiles([urlClimberUid]);
+          if (pMap?.has(urlClimberUid)) {
+            prof = pMap.get(urlClimberUid);
+            state.profileCache.set(urlClimberUid, prof);
+          }
+        } catch (_) {}
+      }
+      openClimberModal(urlClimberUid, prof);
     }
   });
 
-  // Throttled silent cloud refresh when returning to the tab after >2 minutes
+  // FIX-4 & FIX-5: Respect 10-min TTL on tab return (no 2-min Spark quota storms) + retry offline ascents
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') {
       hiddenAtMs = Date.now();
@@ -6931,11 +9314,15 @@ async function boot() {
       if (awayMs > 120_000 && (Date.now() - lastVisibilityRefreshAt) > 120_000) {
         lastVisibilityRefreshAt = Date.now();
         try {
-          const fresh = await fetchCloudRoutes({ force: true });
+          const fresh = await fetchCloudRoutes({ force: false });
           mergeCloudRoutes(fresh);
         } catch (_) {}
+        retryDirtyAscents();
       }
     }
+  });
+  window.addEventListener('online', () => {
+    if (isCloudReady()) retryDirtyAscents();
   });
 
   // ---- Wire Events ----
@@ -6948,13 +9335,75 @@ async function boot() {
   document.getElementById('fit-cam-btn').addEventListener('click', () => flyCameraTo(state.wallFilter || 'overview'));
   document.getElementById('wall-filter-clear').addEventListener('click', () => setWallFilter('overview', { fly: true }));
 
-  // Catalog sort toggle (Grade -> Newest -> Popular)
+  // Gym Pulse (IDEA-15) & Hold Reverse-Lookup dismiss (IDEA-1)
+  document.getElementById('gym-pulse-btn')?.addEventListener('click', () => {
+    haptic(6);
+    openPulseModal();
+  });
+  document.getElementById('pulse-refresh-btn')?.addEventListener('click', () => {
+    haptic(6);
+    renderPulseModalBody(true);
+  });
+  document.getElementById('pulse-modal-close')?.addEventListener('click', () => {
+    closeModalAnimated(document.getElementById('pulse-modal'));
+  });
+  document.getElementById('hold-lookup-close')?.addEventListener('click', dismissHoldLookup);
+
+  // Catalog collapsible search (IDEA-4) + Sort cycle (Grade -> Newest -> Popular -> Recommended) + Explore Popover (IDEA-7)
+  const catSearchToggle = document.getElementById('catalog-search-toggle');
+  const catSearchWrap = document.getElementById('catalog-search-wrap');
+  const catSearchInput = document.getElementById('catalog-search-input');
+  catSearchToggle?.addEventListener('click', () => {
+    state.catalogSearchOpen = !state.catalogSearchOpen;
+    setOpenAttr(catSearchWrap, state.catalogSearchOpen);
+    catSearchToggle.setAttribute('aria-expanded', String(state.catalogSearchOpen));
+    haptic(6);
+    if (state.catalogSearchOpen) {
+      requestAnimationFrame(() => catSearchInput?.focus());
+    } else if (state.catalogSearch) {
+      state.catalogSearch = '';
+      if (catSearchInput) catSearchInput.value = '';
+      renderRouteLists();
+    }
+  });
+  catSearchInput?.addEventListener('input', (e) => {
+    state.catalogSearch = e.target.value;
+    renderRouteLists();
+  });
+
   document.getElementById('catalog-sort-btn').addEventListener('click', () => {
-    const order = ['grade', 'newest', 'popular'];
+    const order = ['grade', 'newest', 'popular', 'rated'];
     const idx = order.indexOf(state.sortBy);
     state.sortBy = order[(idx + 1) % order.length];
     haptic(6);
     renderRouteLists();
+  });
+
+  // Warm-Up Ladder & Random Unsent Picker (IDEA-7)
+  document.getElementById('explore-warmup-btn')?.addEventListener('click', () => {
+    haptic(6);
+    openWarmupModal();
+  });
+  document.getElementById('explore-random-btn')?.addEventListener('click', () => {
+    haptic(8);
+    pickRandomUnsentClimb();
+  });
+  document.getElementById('warmup-modal-close')?.addEventListener('click', () => {
+    closeModalAnimated(document.getElementById('warmup-modal'));
+  });
+  document.getElementById('warmup-start-btn')?.addEventListener('click', () => {
+    const queue = buildWarmupQueue(state.warmupTargetGrade);
+    if (!queue.length) return;
+    state.warmupQueue = queue.map((r) => r.id);
+    state.warmupIdx = 0;
+    haptic(12);
+    closeModalAnimated(document.getElementById('warmup-modal'));
+    enterClimbMode(queue[0], { fly: true });
+    updateWarmupBanner();
+  });
+  document.getElementById('warmup-exit-btn')?.addEventListener('click', () => {
+    haptic(6);
+    exitWarmupLadder();
   });
 
   // Spatial Dock -> Route Tray & Detached '+' Set Orb
@@ -6975,6 +9424,8 @@ async function boot() {
   document.getElementById('setter-3d-btn').addEventListener('click', () => setViewMode('3d'));
   document.getElementById('setter-2d-btn').addEventListener('click', () => setViewMode('flat'));
 
+  document.getElementById('climb-bookmark-btn')?.addEventListener('click', () => toggleProjectBookmark(getActiveRoute()));
+  document.getElementById('desk-bookmark-btn')?.addEventListener('click', () => toggleProjectBookmark(getActiveRoute()));
   document.getElementById('climb-share-btn').addEventListener('click', () => openRouteShareModal(getActiveRoute()));
   document.getElementById('desk-share-btn').addEventListener('click', () => openRouteShareModal(getActiveRoute()));
 
@@ -6998,7 +9449,7 @@ async function boot() {
   document.getElementById('mobile-flash-btn').addEventListener('click', toggleFlash);
   document.getElementById('desk-flash-btn').addEventListener('click', toggleFlash);
 
-  // Overflow Popover items
+  // Overflow Popover items + Broken/Spinning Hold Report (IDEA-13)
   document.getElementById('pop-recenter-btn').addEventListener('click', () => {
     closeClimbMorePopover();
     flyCameraToRoute(getActiveRoute());
@@ -7012,6 +9463,23 @@ async function boot() {
     redrawAllPanels();
     renderClimbView();
   });
+  document.getElementById('pop-report-btn')?.addEventListener('click', () => {
+    openReportModal(getActiveRoute());
+  });
+  document.getElementById('report-reason-grid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-report-reason]');
+    if (!btn) return;
+    state.reportReason = btn.dataset.reportReason;
+    haptic(6);
+    for (const b of document.querySelectorAll('#report-reason-grid [data-report-reason]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.reportReason === state.reportReason));
+    }
+  });
+  document.getElementById('report-form')?.addEventListener('submit', handleReportSubmit);
+  document.getElementById('report-modal-close')?.addEventListener('click', () => {
+    closeModalAnimated(document.getElementById('report-modal'));
+  });
+
   document.getElementById('pop-edit-btn').addEventListener('click', () => {
     closeClimbMorePopover();
     const r = getActiveRoute();
@@ -7058,7 +9526,7 @@ async function boot() {
     btn.addEventListener('click', (e) => toggleAscent(kind, e));
   }
 
-  // Create Mode Entry & Setter Tools
+  // Create Mode Entry & Setter Tools (Undo, Redo, Hold Heatmap)
   document.getElementById('create-route-btn').addEventListener('click', () => enterSetterMode(null));
 
   document.getElementById('tool-start').addEventListener('click', () => {
@@ -7107,6 +9575,14 @@ async function boot() {
   }
 
   document.getElementById('undo-btn').addEventListener('click', undoLastEdit);
+  document.getElementById('redo-btn')?.addEventListener('click', redoLastEdit);
+  document.getElementById('setter-heatmap-btn')?.addEventListener('click', () => {
+    state.setterHeatmap = !state.setterHeatmap;
+    haptic(6);
+    updateSetterCounts();
+    redrawAllPanels();
+    if (state.viewMode === 'flat') renderFlatStrip();
+  });
   document.getElementById('clear-holds-btn').addEventListener('click', async () => {
     const n = Object.keys(state.selected).length;
     if (!n) return;
@@ -7125,7 +9601,7 @@ async function boot() {
   document.getElementById('setter-cancel-btn').addEventListener('click', requestExitSetterMode);
   document.getElementById('setter-save-btn').addEventListener('click', openSaveModal);
 
-  // Publish Modal Form (Back returns to Setter Mode without clearing holds!)
+  // Publish Modal Form (Back returns to Setter Mode without clearing holds! + Inline Validation + Admin Save & Next)
   const saveModal = document.getElementById('save-modal');
   document.getElementById('save-modal-close').addEventListener('click', () => closeModalAnimated(saveModal));
   document.getElementById('save-back-btn').addEventListener('click', () => closeModalAnimated(saveModal));
@@ -7138,39 +9614,78 @@ async function boot() {
       row.hidden = e.target.value.trim().length === 0;
     }
   });
+  document.getElementById('route-name')?.addEventListener('input', (e) => {
+    e.target.setAttribute('aria-invalid', 'false');
+    const err = document.getElementById('route-name-error');
+    if (err) { err.hidden = true; err.textContent = ''; }
+  });
+  document.getElementById('route-beta-url')?.addEventListener('input', (e) => {
+    e.target.setAttribute('aria-invalid', 'false');
+    const err = document.getElementById('route-beta-url-error');
+    if (err) { err.hidden = true; err.textContent = ''; }
+  });
+  document.getElementById('save-and-next-btn')?.addEventListener('click', () => confirmSaveRoute({ setNext: true }));
   document.getElementById('save-route-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    confirmSaveRoute();
+    confirmSaveRoute({ setNext: false });
   });
 
-  // Share / QR Modal
+  // Share / QR / Story Card PNG Modal (IDEA-2 + FIX-1 + FIX-8)
   const qrModal = document.getElementById('qr-modal');
+  const stabQr = document.getElementById('stab-qr');
+  const stabCard = document.getElementById('stab-card');
   document.getElementById('qr-modal-close').addEventListener('click', () => closeModalAnimated(qrModal));
   document.getElementById('qr-done-btn').addEventListener('click', () => closeModalAnimated(qrModal));
+  stabQr?.addEventListener('click', () => { haptic(6); activateShareMode('qr', false); });
+  stabCard?.addEventListener('click', () => { haptic(6); activateShareMode('card', false); });
+  if (stabQr && stabCard) {
+    wireTabKeyboardNav(document.getElementById('share-mode-bar'), [stabQr, stabCard], (idx) =>
+      activateShareMode(idx === 1 ? 'card' : 'qr', false)
+    );
+  }
+  const ratioStory = document.getElementById('card-ratio-story');
+  const ratioPost = document.getElementById('card-ratio-post');
+  const setCardRatio = (next) => {
+    state.cardRatio = next;
+    ratioStory?.setAttribute('aria-pressed', String(next === 'story'));
+    ratioPost?.setAttribute('aria-pressed', String(next === 'post'));
+    haptic(6);
+    renderStoryCardCanvas();
+  };
+  ratioStory?.addEventListener('click', () => setCardRatio('story'));
+  ratioPost?.addEventListener('click', () => setCardRatio('post'));
+  document.getElementById('story-card-download-btn')?.addEventListener('click', downloadStoryCardPng);
+  document.getElementById('story-card-share-btn')?.addEventListener('click', shareStoryCardImage);
+
   document.getElementById('native-share-btn').addEventListener('click', async () => {
     const url = document.getElementById('share-url-input').value;
-    const active = getActiveRoute();
-    const title = active ? `${active.name} (${active.grade})` : 'Open Climb';
+    let title = 'Open Climb 3D';
+    if (state.shareProfileMode) {
+      title = `${getCurrentIdentity().name} · ${t('crew.shareProfileTitle')}`;
+    } else {
+      const target = state.shareRouteObj || getActiveRoute();
+      if (target) title = `${target.name} (${formatGradeText(getGradeInfo(target.gradeIndex))})`;
+    }
     try { await navigator.share({ title, url }); } catch (_) {}
   });
   document.getElementById('qr-download-btn').addEventListener('click', () => {
     const svgHtml = document.getElementById('qr-svg-host').innerHTML;
-    const active = getActiveRoute();
-    const slug = (active?.name || 'climb').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32);
+    const baseName = state.shareProfileMode
+      ? getCurrentIdentity().name
+      : (state.shareRouteObj?.name || getActiveRoute()?.name || 'climb');
+    const slug = safeFileSlug(baseName, 'qr');
     const blob = new Blob([svgHtml], { type: 'image/svg+xml' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `open-climb-${slug || 'qr'}.svg`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    triggerBlobDownload(blob, `open-climb-${slug}.svg`);
   });
 
-  // 2-Tab Profile Sheet (Logbook | Settings) + WAI-ARIA Arrow Keys
+  // 2-Tab Profile Sheet (Logbook | Settings) + WAI-ARIA Arrow Keys + Share Profile QR + Today Session Share
   const accountModal = document.getElementById('account-modal');
   const ptabLog = document.getElementById('ptab-logbook');
   const ptabSet = document.getElementById('ptab-settings');
   document.getElementById('account-open-btn').addEventListener('click', () => openProfileModal('logbook'));
   document.getElementById('account-modal-close').addEventListener('click', () => closeModalAnimated(accountModal));
+  document.getElementById('profile-share-qr-btn')?.addEventListener('click', openProfileShareQrModal);
+  document.getElementById('today-session-share-btn')?.addEventListener('click', openTodaySessionShareCard);
   ptabLog.addEventListener('click', () => activateProfileTab('logbook', false));
   ptabSet.addEventListener('click', () => activateProfileTab('settings', false));
   wireTabKeyboardNav(document.getElementById('profile-tab-bar'), [ptabLog, ptabSet], (idx) =>
@@ -7187,14 +9702,29 @@ async function boot() {
     triggerGoogleLinkFlow();
   });
 
-  // Personal Collection: Progress Toggle (Grades | Walls), Sort Cycle, Filters, Search & Empty CTA
+  // Personal Collection: 3-Tab Progress (Grades | Walls | Calendar), Calendar Nav, Sort Cycle, Filters, Search
   const pmodeGrades = document.getElementById('pmode-grades');
   const pmodeWalls = document.getElementById('pmode-walls');
+  const pmodeCal = document.getElementById('pmode-calendar');
   pmodeGrades.addEventListener('click', () => { haptic(6); activateProgressMode('grades', false); });
   pmodeWalls.addEventListener('click', () => { haptic(6); activateProgressMode('walls', false); });
-  wireTabKeyboardNav(document.getElementById('progress-mode-bar'), [pmodeGrades, pmodeWalls], (idx) =>
-    activateProgressMode(idx === 1 ? 'walls' : 'grades', false)
+  pmodeCal?.addEventListener('click', () => { haptic(6); activateProgressMode('calendar', false); });
+  const pmodeBtns = [pmodeGrades, pmodeWalls, pmodeCal].filter(Boolean);
+  wireTabKeyboardNav(document.getElementById('progress-mode-bar'), pmodeBtns, (idx) =>
+    activateProgressMode(idx === 2 ? 'calendar' : (idx === 1 ? 'walls' : 'grades'), false)
   );
+  document.getElementById('cal-prev-month')?.addEventListener('click', () => {
+    state.calMonth -= 1;
+    if (state.calMonth < 0) { state.calMonth = 11; state.calYear -= 1; }
+    haptic(6);
+    renderMonthlyCalendar();
+  });
+  document.getElementById('cal-next-month')?.addEventListener('click', () => {
+    state.calMonth += 1;
+    if (state.calMonth > 11) { state.calMonth = 0; state.calYear += 1; }
+    haptic(6);
+    renderMonthlyCalendar();
+  });
 
   document.getElementById('collection-sort-btn').addEventListener('click', () => {
     const order = ['recent', 'hardest', 'wall', 'podiums'];
@@ -7247,8 +9777,7 @@ async function boot() {
       avatarColor: r.setterAvatarColor || '',
       avatarIcon: r.setterAvatarIcon || 'initials',
     });
-    closeModalAnimated(ascentsModal);
-    setTimeout(() => openClimberModal(r.setterUid || null, p, { fromRouteId: r.id }), 170);
+    handoffModal(ascentsModal, () => openClimberModal(r.setterUid || null, p, { fromRouteId: r.id }));
   });
   document.getElementById('ascents-your-rank-bar').addEventListener('click', () => {
     const row = document.getElementById('ascents-my-row');
@@ -7262,11 +9791,14 @@ async function boot() {
   document.getElementById('climber-modal-close').addEventListener('click', () => closeModalAnimated(climberModal));
   document.getElementById('climber-back-btn').addEventListener('click', () => {
     const returnId = state.climberReturnToRouteId;
-    closeModalAnimated(climberModal);
     if (returnId) {
       const r = state.routes.find((x) => x.id === returnId);
-      if (r) setTimeout(() => openAscentsModal(r), 180);
+      if (r) {
+        handoffModal(climberModal, () => openAscentsModal(r));
+        return;
+      }
     }
+    closeModalAnimated(climberModal);
   });
   ctabSets.addEventListener('click', () => activateClimberTab('sets', false));
   ctabSends.addEventListener('click', () => activateClimberTab('sends', false));
@@ -7274,7 +9806,7 @@ async function boot() {
     activateClimberTab(idx === 1 ? 'sends' : 'sets', false)
   );
 
-  // Unified Display Name & Badge Customizer Form
+  // Unified Display Name, Height & Badge Customizer Form
   document.getElementById('display-name-form').addEventListener('submit', handleDisplayNameSubmit);
   document.getElementById('pref-use-google-photo').addEventListener('change', (e) => {
     applyBadgeChange({ useGooglePhoto: e.target.checked });
@@ -7326,7 +9858,7 @@ async function boot() {
     if (state.themePref === 'light dark') applyThemePreference('light dark', false);
   });
 
-  // Account, Sign-Out Security Fix & JSON Backup Portability
+  // Account, Sign-Out Security Cleanup (FIX-19) & JSON Backup Portability
   document.getElementById('google-signin-btn').addEventListener('click', triggerGoogleLinkFlow);
   document.getElementById('google-signout-btn').addEventListener('click', async () => {
     const ok = await confirmAction({
@@ -7336,12 +9868,20 @@ async function boot() {
       cancelLabel: t('confirm.staySignedIn'),
     });
     if (!ok) return;
-    // Wipe cached ascents & guest name BEFORE signOutGoogle() so they never leak to a fresh anon UID!
+    // Wipe ALL cached user state BEFORE signOutGoogle() so nothing leaks to a fresh anon UID!
     state.ascents = {};
     state.ascentsSyncMeta = { uid: '', lastSyncAtMs: 0 };
     state.routeMyRank.clear();
+    state.profileCache.clear();
+    state.projects = [];
+    state.crewUids = [];
     state.logbookFilter = 'auto';
     state.guestProfile.name = '';
+    state.guestProfile.heightCm = null;
+    state.guestProfile.avatarColor = '#C84D26';
+    state.guestProfile.avatarIcon = 'initials';
+    clearSetterDraftFromSession();
+    try { localStorage.removeItem(ROUTES_KEY); } catch (_) {}
     saveLocalAscents();
     saveGuestProfile();
     await signOutGoogle();
@@ -7367,26 +9907,22 @@ async function boot() {
   });
   document.getElementById('reset-guest-btn').addEventListener('click', handleResetLocalCache);
 
-  // Gym Wall QR Placards (Printable SVG + Back to Settings!)
+  // Gym Wall QR Placards (Printable SVG + Smooth handoffModal!)
   const gymQrModal = document.getElementById('gym-qr-modal');
   document.getElementById('open-gym-qr-btn').addEventListener('click', () => {
-    closeModalAnimated(accountModal);
-    renderGymQrModal();
-    setTimeout(() => gymQrModal.showModal(), 170);
+    handoffModal(accountModal, () => {
+      renderGymQrModal();
+      gymQrModal.showModal();
+    });
   });
   document.getElementById('gym-qr-back-btn').addEventListener('click', () => {
-    closeModalAnimated(gymQrModal);
-    setTimeout(() => openProfileModal('settings'), 170);
+    handoffModal(gymQrModal, () => openProfileModal('settings'));
   });
   document.getElementById('gym-qr-close').addEventListener('click', () => closeModalAnimated(gymQrModal));
   document.getElementById('gym-qr-download-btn').addEventListener('click', () => {
     const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;
     const blob = new Blob([svgHtml], { type: 'image/svg+xml' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `open-climb-placard-${state.gymQrWall}.svg`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    triggerBlobDownload(blob, `open-climb-placard-${safeFileSlug(state.gymQrWall, 'wall')}.svg`);
   });
   document.getElementById('gym-qr-print-btn').addEventListener('click', () => {
     const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;
@@ -7399,17 +9935,32 @@ async function boot() {
     win.document.close();
   });
 
-  // Admin Tools (?admin=1)
+  // Admin Studio (IDEA-13, strictly hidden for non-admins) & Admin Config (?admin=1)
+  const adminModal = document.getElementById('admin-modal');
+  document.getElementById('admin-open-balance-btn')?.addEventListener('click', () => openAdminStudioView('balance'));
+  document.getElementById('admin-open-batch-qr-btn')?.addEventListener('click', () => openAdminStudioView('batch_qr'));
+  document.getElementById('admin-open-reports-btn')?.addEventListener('click', () => openAdminStudioView('reports'));
+  document.getElementById('admin-modal-back-btn')?.addEventListener('click', () => {
+    handoffModal(adminModal, () => openProfileModal('settings'));
+  });
+  document.getElementById('admin-modal-close')?.addEventListener('click', () => closeModalAnimated(adminModal));
+
   document.getElementById('admin-seed-cloud-btn').addEventListener('click', seedStarterRoutesToCloud);
   document.getElementById('firebase-cfg-save').addEventListener('click', async () => {
+    let parsed;
     try {
-      const parsed = JSON.parse(document.getElementById('firebase-cfg-input').value.trim());
+      parsed = JSON.parse(document.getElementById('firebase-cfg-input').value.trim());
+    } catch (err) {
+      showToast(t('toast.invalidJson', { msg: err.message }), 2600, { allowOverModal: true });
+      return;
+    }
+    try {
       saveRuntimeFirebaseConfig(parsed);
       const res = await initCloud({ onAuthChange: handleAuthSessionChange });
       renderAccountUI();
       showToast(res.connected ? t('toast.cloudConnected') : t('toast.configSavedCheck'), 2400, { allowOverModal: true });
-    } catch (err) {
-      showToast(t('toast.invalidJson', { msg: err.message }), 2600, { allowOverModal: true });
+    } catch (_) {
+      showToast(t('toast.invalidConfig'), 2600, { allowOverModal: true });
     }
   });
   document.getElementById('firebase-cfg-clear').addEventListener('click', async () => {
@@ -7429,13 +9980,28 @@ async function boot() {
   window.matchMedia('(min-width: 960px)').addEventListener('change', () => {
     setAppMode(state.appMode);
     if (state.appMode === 'climb') renderClimbView();
+    requestAnimationFrame(() => {
+      const glHost = document.getElementById('gl-host');
+      if (renderer && glHost && glHost.clientWidth && glHost.clientHeight) {
+        stageW = glHost.clientWidth;
+        stageH = glHost.clientHeight;
+        renderer.setSize(stageW, stageH);
+      }
+      updateCameraTargetOffset(true);
+      updateSpatialPins();
+      syncAllLiquidThumbs(true);
+    });
   });
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (Undo, Redo, Escape, Prev/Next climb)
   window.addEventListener('keydown', (e) => {
     if (e.target && e.target.matches('input, textarea, select')) return;
     if (document.querySelector('dialog[open]')) return;
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && state.settingMode) {
+    const key = e.key.toLowerCase();
+    if ((e.metaKey || e.ctrlKey) && ((e.shiftKey && key === 'z') || key === 'y') && state.settingMode) {
+      e.preventDefault();
+      redoLastEdit();
+    } else if ((e.metaKey || e.ctrlKey) && key === 'z' && state.settingMode) {
       e.preventDefault();
       undoLastEdit();
     } else if (state.appMode === 'create' && e.key === 'Escape') {

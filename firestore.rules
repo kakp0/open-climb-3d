@@ -23,11 +23,11 @@ service cloud.firestore {
     //         to non-official, non-seed_* routes), strictly separated owner edit vs.
     //         community ascent/FA update vs. verified admin edit, owner/admin delete.
     // Fields:
-    //   - name: string (required, 1..60 chars) - Route title
+    //   - name: string (required, 1..60 chars, trimmed non-empty) - Route title
     //   - grade: string (required, 1..20 chars) - Grade label (e.g. '6級', 'V4')
     //   - gradeIndex: int (required, 0..15) - Sortable grade index (0=8-Kyu .. 11=4-Dan)
     //   - category: string (required, in ['custom', 'gym']) - Custom or gym tape set
-    //   - tapeColor: string | null (optional, 0..32 chars) - Gym tape hex/color
+    //   - tapeColor: string | null (optional, '' or strict #RRGGBB hex) - Gym tape color
     //   - tapeLabel: string | null (optional, 0..24 chars) - Gym tape badge label
     //   - notes: string (required, 0..300 chars) - Beta / setter notes
     //   - focus: string (required, 1..24 chars) - Camera preset key (e.g. 'wall_D')
@@ -35,16 +35,20 @@ service cloud.firestore {
     //            values strictly in ['hold', 'start', 'start_l', 'start_r',
     //            'start_2', 'top', 'zone', 'foot', 'hand'])
     //   - setterUid: string (required, immutable, 1..128 chars, == auth.uid on create)
-    //   - setterName: string (required, 1..48 chars) - Public denormalized display name
+    //   - setterName: string (required, 1..48 chars, trimmed non-empty) - Public display name
     //   - setterPhoto: string | null (optional, 0..500 chars, http(s) URL if non-empty)
-    //   - setterAvatarColor: string | null (optional, 0..16 chars) - Setter custom badge color
+    //   - setterAvatarColor: string | null (optional, '' or strict #RRGGBB hex)
     //   - setterAvatarIcon: string | null (optional, 0..24 chars) - Setter custom badge icon
     //   - topCount: int (required, 0 on create, >= 0, bounded +/-1 per ascent update)
     //   - zoneCount: int (required, 0 on create, >= 0, bounded +/-1 per ascent update)
+    //   - recommendCount: int (optional, 0 on create, 0..10000000, bounded +/-1 by topped user)
+    //   - feltGradeSum: int (optional, 0 on create, 0..150000000, bounded +/-15 by topped user)
+    //   - feltGradeCount: int (optional, 0 on create, 0..10000000, bounded +/-1 by topped user)
+    //   - betaUrl: string | null (optional, '' or allowlisted https beta video URL <= 300 chars)
     //   - firstAscents: list (required, empty on create, max 3 maps:
-    //                   { uid: string(1..128), name: string(1..48),
+    //                   { uid: string(1..128), name: string(1..48, trimmed non-empty),
     //                     photo?: string|null(0..500, http(s) URL),
-    //                     avatarColor?: string|null(0..16),
+    //                     avatarColor?: string|null('' or #RRGGBB),
     //                     avatarIcon?: string|null(0..24),
     //                     at?: int(epoch ms >= 0) | timestamp })
     //   - isOfficial: bool (optional; only verified admins may set/toggle true)
@@ -55,11 +59,14 @@ service cloud.firestore {
     // Document ID: Firebase Auth UID
     // Access: Strictly owner-only read/create/update/delete (no cross-user reads).
     // Fields:
-    //   - displayName: string (required, 1..48 chars)
+    //   - displayName: string (required, 1..48 chars, trimmed non-empty)
     //   - photoURL: string | null (optional, 0..500 chars, http(s) URL if non-empty)
-    //   - avatarColor: string | null (optional, 0..16 chars) - Custom badge color
+    //   - avatarColor: string | null (optional, '' or strict #RRGGBB hex)
     //   - avatarIcon: string | null (optional, 0..24 chars) - Custom badge icon key
     //   - useGooglePhoto: bool (optional) - Whether to display Google avatar publicly
+    //   - projects: list<string> (optional, size <= 50, joined <= 6500 chars) - Bookmarked route IDs
+    //   - crewUids: list<string> (optional, size <= 15, joined <= 2000 chars) - Pinned crew UIDs
+    //   - heightCm: int | null (optional, 100..230) - Climber height in cm
     //   - updatedAt: timestamp (required, == request.time on create & update)
     //
     // Collection: /users/{userId}/ascents/{routeId}
@@ -72,11 +79,15 @@ service cloud.firestore {
     //   - gradeIndex: int (required, 0..15)
     //   - grade: string (required, 1..20 chars)
     //   - category: string (required, in ['custom', 'gym'])
-    //   - flash: bool (optional; must not be true when status != 'top')
+    //   - flash: bool (optional; top-only)
+    //   - recommend: bool (optional; top-only)
+    //   - feltGrade: int | null (optional, 0..15; top-only)
+    //   - videoUrl: string | null (optional, allowlisted beta video URL <= 300; top-only)
+    //   - betaTip: string | null (optional, 0..140 chars; top-only)
     //   - routeName: string | null (optional, 0..60 chars) - Route snapshot title
     //   - routeFocus: string | null (optional, 0..24 chars) - Route snapshot wall focus
     //   - routeSetterName: string | null (optional, 0..48 chars) - Route snapshot setter
-    //   - tapeColor: string | null (optional, 0..32 chars) - Route snapshot tape color
+    //   - tapeColor: string | null (optional, '' or strict #RRGGBB hex) - Route snapshot tape color
     //   - tapeLabel: string | null (optional, 0..24 chars) - Route snapshot tape label
     //   - zonedAt: timestamp | null (optional; server-enforced request.time & immutable once set)
     //   - toppedAt: timestamp | null (optional; server-enforced request.time & immutable once set)
@@ -87,15 +98,16 @@ service cloud.firestore {
     // Access: Public single-doc get ONLY (list explicitly denied to prevent scraping;
     //         contains ZERO private PII), owner-only create/update/delete.
     // Fields:
-    //   - displayName: string (required, 1..48 chars)
+    //   - displayName: string (required, 1..48 chars, trimmed non-empty)
     //   - photoURL: string | null (optional, 0..500 chars, http(s) URL if non-empty)
-    //   - avatarColor: string | null (optional, 0..16 chars)
+    //   - avatarColor: string | null (optional, '' or strict #RRGGBB hex)
     //   - avatarIcon: string | null (optional, 0..24 chars)
     //   - useGooglePhoto: bool (optional)
     //   - topCount: int (optional, 0..100000)
     //   - zoneCount: int (optional, 0..100000)
     //   - faCount: int (optional, 0..100000)
     //   - bestGradeIdx: int (optional, -1..15)
+    //   - heightCm: int | null (optional, 100..230)
     //   - updatedAt: timestamp (required, == request.time on create & update)
     //
     // Collection: /routes/{routeId}/sends/{userId}
@@ -103,20 +115,43 @@ service cloud.firestore {
     // Access: Public get, bounded list (limit <= 50; collectionGroup list limit <= 20),
     //         owner-only create/update tied to parent route existence and server-verified
     //         /users/{uid}/ascents/{routeId} status/toppedAt/zonedAt; narrow admin legacy
-    //         backfill; owner delete or atomic batch cascade cleanup on parent route delete.
+    //         backfill; owner delete, atomic batch cascade delete, or admin orphan cleanup.
     // Fields:
     //   - uid: string (required, immutable, == userId, 1..128 chars)
     //   - routeId: string (required, immutable, == routeId, 1..128 chars)
-    //   - name: string (required, 1..48 chars)
+    //   - name: string (required, 1..48 chars, trimmed non-empty)
     //   - photo: string | null (optional, 0..500 chars, http(s) URL if non-empty)
-    //   - avatarColor: string | null (optional, 0..16 chars)
+    //   - avatarColor: string | null (optional, '' or strict #RRGGBB hex)
     //   - avatarIcon: string | null (optional, 0..24 chars)
     //   - status: string (required, in ['zone', 'top'])
-    //   - flash: bool (optional; must not be true when status != 'top')
+    //   - flash: bool (optional; top-only)
+    //   - recommend: bool (optional; top-only)
+    //   - feltGrade: int | null (optional, 0..15; top-only)
+    //   - videoUrl: string | null (optional, allowlisted beta video URL <= 300; top-only)
+    //   - betaTip: string | null (optional, 0..140 chars; top-only)
+    //   - heightCm: int | null (optional, 100..230)
     //   - at: timestamp (required; == toppedAt when 'top', == zonedAt when 'zone')
     //   - toppedAt: timestamp | null (timestamp when 'top', null/absent when 'zone')
     //   - zonedAt: timestamp (required; synced to ascent.zonedAt)
     //   - updatedAt: timestamp (required, == request.time on create & update)
+    //
+    // Collection: /reports/{reportId}
+    // Document ID: Firestore auto-generated ID (1..128 chars)
+    // Access: Authenticated create (status == 'open', reporterUid == auth.uid),
+    //         admin-only get/list (limit <= 50), admin-only status resolution update,
+    //         admin-only delete.
+    // Fields:
+    //   - routeId: string (required, 1..128 chars)
+    //   - routeName: string | null (optional, 0..60 chars)
+    //   - wall: string (required, 1..24 chars)
+    //   - reason: string (required, in ['spinning', 'broken', 'missing_tape', 'wrong_holds', 'other'])
+    //   - note: string | null (optional, 0..240 chars)
+    //   - reporterUid: string (required, == auth.uid on create)
+    //   - reporterName: string | null (optional, 0..48 chars)
+    //   - status: string (required, 'open' on create; in ['open', 'resolved'] on admin update)
+    //   - createdAt: timestamp (required, == request.time on create)
+    //   - resolvedAt: timestamp (admin update only, == request.time)
+    //   - resolvedBy: string | null (admin update only, 0..128 chars)
     //
     // ===============================================================
 
@@ -194,35 +229,65 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
-    // Validate string type and inclusive length bounds on a map field
+    // Validate string type and inclusive length bounds on a map field (evaluates data[field] once)
+    function isValidStrVal(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+
     function validStringLength(data, field, minLen, maxLen) {
-      return data[field] is string &&
-             data[field].size() >= minLen &&
-             data[field].size() <= maxLen;
+      return isValidStrVal(data[field], minLen, maxLen);
+    }
+
+    // Validate non-empty trimmed string within inclusive length bounds (blocks whitespace-only names)
+    function isValidTrimmedVal(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen && v.trim().size() >= 1;
+    }
+
+    function validTrimmedString(data, field, minLen, maxLen) {
+      return isValidTrimmedVal(data[field], minLen, maxLen);
     }
 
     // Validate optional string field (absent, null, or bounded string)
+    function isValidOptStrVal(v, minLen, maxLen) {
+      return v == null || (v is string && v.size() >= minLen && v.size() <= maxLen);
+    }
+
     function isValidOptionalString(data, field, minLen, maxLen) {
-      return !(field in data) ||
-             data[field] == null ||
-             (data[field] is string &&
-              data[field].size() >= minLen &&
-              data[field].size() <= maxLen);
+      return !(field in data) || isValidOptStrVal(data[field], minLen, maxLen);
     }
 
-    // Validate HTTP(S) URL format to block javascript:/data: injection
-    function isValidUrl(url) {
-      return url is string &&
-             (url.matches("^https://.*") || url.matches("^http://.*"));
+    // Validate optional hex color (absent, null, empty string, or strict #RRGGBB — blocks CSS injection)
+    function isValidHexVal(v) {
+      return v == null || (v is string && (v.size() == 0 || v.matches("^#[0-9A-Fa-f]{6}$")));
     }
 
-    // Validate optional avatar/photo URL (absent, null, empty string, or bounded HTTP(S) URL)
+    function isValidOptionalHexColor(data, field) {
+      return !(field in data) || isValidHexVal(data[field]);
+    }
+
+    // Validate optional avatar/photo URL (absent, null, '', or bounded http(s) URL)
+    function isValidOptUrlVal(v, maxLen) {
+      return v == null ||
+             (v is string &&
+              (v.size() == 0 ||
+               (v.size() <= maxLen && v.matches("^https?://.*"))));
+    }
+
     function isValidOptionalUrl(data, field, maxLen) {
-      return !(field in data) ||
-             data[field] == null ||
-             (data[field] is string &&
-              (data[field].size() == 0 ||
-               (data[field].size() <= maxLen && isValidUrl(data[field]))));
+      return !(field in data) || isValidOptUrlVal(data[field], maxLen);
+    }
+
+    // Validate optional beta video URL (absent, null, '', or allowlisted HTTPS video domain <= 300 chars)
+    function isValidBetaVideoVal(v) {
+      return v == null ||
+             (v is string &&
+              (v.size() == 0 ||
+               (v.size() <= 300 &&
+                v.matches("^https://([a-zA-Z0-9-]+\\.)?(instagram\\.com|youtube\\.com|youtu\\.be|x\\.com|twitter\\.com|tiktok\\.com)/.*"))));
+    }
+
+    function isValidOptionalBetaVideoUrl(data, field) {
+      return !(field in data) || isValidBetaVideoVal(data[field]);
     }
 
     // Check if a field is absent or explicitly null
@@ -248,11 +313,35 @@ service cloud.firestore {
     }
 
     // Validate optional integer field within inclusive range
+    function isValidIntVal(v, minVal, maxVal) {
+      return v is int && v >= minVal && v <= maxVal;
+    }
+
     function isValidOptionalIntRange(data, field, minVal, maxVal) {
+      return !(field in data) || isValidIntVal(data[field], minVal, maxVal);
+    }
+
+    // Validate optional nullable integer field within inclusive range (allows absent, null, or int)
+    function isValidOptionalNullableIntRange(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null || isValidIntVal(data[field], minVal, maxVal);
+    }
+
+    // Validate optional bounded list of strings (enforces string elements & total size against DoS)
+    function isValidOptionalStringList(data, field, maxItems, maxJoinedLen) {
       return !(field in data) ||
-             (data[field] is int &&
-              data[field] >= minVal &&
-              data[field] <= maxVal);
+             (data[field] is list &&
+              data[field].size() <= maxItems &&
+              data[field].join(',').size() <= maxJoinedLen);
+    }
+
+    // Enforce that top-only feedback fields are not set when status != 'top'
+    function isTopOnlyFeedbackValid(data) {
+      return data.status == 'top' ||
+             ((!('flash' in data) || data.flash != true) &&
+              (!('recommend' in data) || data.recommend != true) &&
+              isNullOrAbsent(data, 'feltGrade') &&
+              (!('videoUrl' in data) || data.videoUrl == null || data.videoUrl == '') &&
+              (!('betaTip' in data) || data.betaTip == null || data.betaTip == ''));
     }
 
     // Validate holds map: 1..45 segmented holds, bounded key total length, allowlisted roles
@@ -274,27 +363,19 @@ service cloud.firestore {
              e.keys().hasOnly(['uid', 'name', 'photo', 'avatarColor', 'avatarIcon', 'at']) &&
              e.keys().hasAll(['uid', 'name']) &&
              e.uid is string && e.uid.size() >= 1 && e.uid.size() <= 128 &&
-             e.name is string && e.name.size() >= 1 && e.name.size() <= 48 &&
+             e.name is string && e.name.size() >= 1 && e.name.size() <= 48 && e.name.trim().size() >= 1 &&
              (!('photo' in e) || e.photo == null ||
               (e.photo is string &&
                (e.photo.size() == 0 ||
                 (e.photo.size() <= 500 &&
                  (e.photo.matches("^https://.*") || e.photo.matches("^http://.*")))))) &&
              (!('avatarColor' in e) || e.avatarColor == null ||
-              (e.avatarColor is string && e.avatarColor.size() <= 16)) &&
+              (e.avatarColor is string &&
+               (e.avatarColor.size() == 0 || e.avatarColor.matches("^#[0-9A-Fa-f]{6}$")))) &&
              (!('avatarIcon' in e) || e.avatarIcon == null ||
               (e.avatarIcon is string && e.avatarIcon.size() <= 24)) &&
              (!('at' in e) || e.at == null || e.at is timestamp ||
               (e.at is int && e.at >= 0 && e.at <= 9999999999999));
-    }
-
-    // Deeply inspect all elements of firstAscents (list size 0..3)
-    function isValidFirstAscentsList(listData) {
-      return listData is list &&
-             listData.size() <= 3 &&
-             (listData.size() < 1 || isValidFirstAscentEntry(listData[0])) &&
-             (listData.size() < 2 || isValidFirstAscentEntry(listData[1])) &&
-             (listData.size() < 3 || isValidFirstAscentEntry(listData[2]));
     }
 
     // Resolve the caller's personal ascent document path for a route
@@ -565,15 +646,62 @@ service cloud.firestore {
                isValidFirstAscentRemovalWithPromotion(routeId, oldList, newList)));
     }
 
-    // Combine counter + First Ascent verification sharing one single evaluation of
+    // Validate bounded feedback deltas (recommendCount, feltGradeCount, feltGradeSum) on Path 2.
+    // Defaults absent legacy counters to 0; requires caller to be topped (before or after tx),
+    // and only allows decrements when un-topping (newStatus != 'top').
+    function isValidFeedbackDeltas(dRec, dFgc, dFgs, oldStatus, newStatus) {
+      return (newStatus == 'top' &&
+              dRec >= -1 && dRec <= 1 &&
+              dFgc >= -1 && dFgc <= 1 &&
+              dFgs >= -15 && dFgs <= 15) ||
+             (oldStatus == 'top' && newStatus != 'top' &&
+              dRec >= -1 && dRec <= 0 &&
+              dFgc >= -1 && dFgc <= 0 &&
+              dFgs >= -15 && dFgs <= 0);
+    }
+
+    function isValidFeedbackCheck(newRec, newFgc, newFgs, rOld, oldStatus, newStatus) {
+      return newRec is int && newRec >= 0 && newRec <= 10000000 &&
+             newFgc is int && newFgc >= 0 && newFgc <= 10000000 &&
+             newFgs is int && newFgs >= 0 && newFgs <= 150000000 &&
+             newFgs <= newFgc * 15 &&
+             isValidFeedbackDeltas(
+               newRec - rOld.get('recommendCount', 0),
+               newFgc - rOld.get('feltGradeCount', 0),
+               newFgs - rOld.get('feltGradeSum', 0),
+               oldStatus,
+               newStatus
+             );
+    }
+
+    function isValidFeedbackCounters(rOld, rNew, fbChanged, oldStatus, newStatus) {
+      return !fbChanged ||
+             isValidFeedbackCheck(
+               rNew.get('recommendCount', 0),
+               rNew.get('feltGradeCount', 0),
+               rNew.get('feltGradeSum', 0),
+               rOld,
+               oldStatus,
+               newStatus
+             );
+    }
+
+    // Combine counter + First Ascent + feedback verification sharing one single evaluation of
     // callerAscentStatusBefore and callerAscentStatusAfter (max 4–6 doc calls total!).
-    function isValidRouteAscentWithStatuses(routeId, faChanged, oldStatus, newStatus) {
+    function isValidRouteAscentWithStatuses(routeId, faChanged, fbChanged, oldStatus, newStatus) {
       return isValidAscentCounterWithStatuses(oldStatus, newStatus) &&
              isValidFirstAscentTransitionWithStatuses(
                resource.data.firstAscents,
                request.resource.data.firstAscents,
                routeId,
                faChanged,
+               oldStatus,
+               newStatus
+             ) &&
+             isValidFeedbackCounters(
+               resource.data,
+               request.resource.data,
+               fbChanged,
                oldStatus,
                newStatus
              );
@@ -668,6 +796,7 @@ service cloud.firestore {
                'setterUid', 'setterName', 'setterPhoto',
                'setterAvatarColor', 'setterAvatarIcon',
                'topCount', 'zoneCount', 'firstAscents', 'isOfficial',
+               'recommendCount', 'feltGradeSum', 'feltGradeCount', 'betaUrl',
                'createdAt', 'updatedAt'
              ]) &&
              hasRequiredFields([
@@ -677,23 +806,30 @@ service cloud.firestore {
                'topCount', 'zoneCount', 'firstAscents',
                'createdAt', 'updatedAt'
              ]) &&
-             validStringLength(data, 'name', 1, 60) &&
+             validTrimmedString(data, 'name', 1, 60) &&
              validStringLength(data, 'grade', 1, 20) &&
              data.gradeIndex is int && data.gradeIndex >= 0 && data.gradeIndex <= 15 &&
              data.category is string && data.category in ['custom', 'gym'] &&
-             isValidOptionalString(data, 'tapeColor', 0, 32) &&
+             isValidOptionalHexColor(data, 'tapeColor') &&
              isValidOptionalString(data, 'tapeLabel', 0, 24) &&
              validStringLength(data, 'notes', 0, 300) &&
              validStringLength(data, 'focus', 1, 24) &&
              isValidHoldsMap(data.holds) &&
              validStringLength(data, 'setterUid', 1, 128) &&
-             validStringLength(data, 'setterName', 1, 48) &&
+             validTrimmedString(data, 'setterName', 1, 48) &&
              isValidOptionalUrl(data, 'setterPhoto', 500) &&
-             isValidOptionalString(data, 'setterAvatarColor', 0, 16) &&
+             isValidOptionalHexColor(data, 'setterAvatarColor') &&
              isValidOptionalString(data, 'setterAvatarIcon', 0, 24) &&
              data.topCount is int && data.topCount >= 0 && data.topCount <= 10000000 &&
              data.zoneCount is int && data.zoneCount >= 0 && data.zoneCount <= 10000000 &&
-             isValidFirstAscentsList(data.firstAscents) &&
+             isValidOptionalIntRange(data, 'recommendCount', 0, 10000000) &&
+             isValidOptionalIntRange(data, 'feltGradeSum', 0, 150000000) &&
+             isValidOptionalIntRange(data, 'feltGradeCount', 0, 10000000) &&
+             isValidOptionalBetaVideoUrl(data, 'betaUrl') &&
+             // firstAscents is empty on create, immutable on Path 1/4 metadata edits, and
+             // strictly entry-validated on Path 2/3 append/promotion/repair; keeping this
+             // bound-check lean ensures 3-FA routes stay well under the 1,000-expr cap on edit.
+             data.firstAscents is list && data.firstAscents.size() <= 3 &&
              isValidOptionalBool(data, 'isOfficial') &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
@@ -708,24 +844,27 @@ service cloud.firestore {
     }
 
     // Path 1: Route creator edits their own non-official route metadata/holds while
-    // preserving ownership, creation timestamp, official flag, and community ascent tallies
+    // preserving ownership, creation timestamp, official flag, and community ascent/feedback tallies
     function isValidRouteOwnerEdit(affected) {
       return isRouteOwner() &&
              !isOfficialRoute() &&
              affected.hasOnly([
                'name', 'grade', 'gradeIndex', 'category',
-               'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds',
+               'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds', 'betaUrl',
                'setterName', 'setterPhoto', 'setterAvatarColor', 'setterAvatarIcon',
                'updatedAt'
              ]) &&
              isValidRoute(request.resource.data);
     }
 
-    // Path 2: Any signed-in climber updates ONLY community ascent counters & First Ascents
-    // inside the same atomic transaction as /users/{uid}/ascents/{routeId} (or post-top claim).
+    // Path 2: Any signed-in climber updates ONLY community ascent counters, First Ascents,
+    // and topped-climber feedback tallies (recommendCount, feltGradeSum, feltGradeCount).
     // Fast pure-expression guard skips Path 2 BEFORE field/doc checks on non-self-append repairs!
     function isValidRouteAscentUpdate(routeId, affected, faChanged, oldFa, newFa) {
-      return affected.hasOnly(['topCount', 'zoneCount', 'firstAscents', 'updatedAt']) &&
+      return affected.hasOnly([
+               'topCount', 'zoneCount', 'firstAscents',
+               'recommendCount', 'feltGradeSum', 'feltGradeCount', 'updatedAt'
+             ]) &&
              (request.resource.data.topCount != resource.data.topCount ||
               request.resource.data.zoneCount != resource.data.zoneCount ||
               !faChanged ||
@@ -736,6 +875,7 @@ service cloud.firestore {
              isValidRouteAscentWithStatuses(
                routeId,
                faChanged,
+               affected.hasAny(['recommendCount', 'feltGradeSum', 'feltGradeCount']),
                callerAscentStatusBefore(routeId),
                callerAscentStatusAfter(routeId)
              );
@@ -757,25 +897,22 @@ service cloud.firestore {
     }
 
     // Path 4: Verified backend admin moderates a route or maintains official gym climbs.
-    // Always keeps setterUid, createdAt, topCount, zoneCount, and firstAscents immutable;
-    // on non-official community routes, also preserves setterName/Photo/AvatarColor/Icon.
+    // Always keeps setterUid, createdAt, topCount, zoneCount, firstAscents, and feedback tallies
+    // immutable; on non-official community routes owned by others, also preserves setter badge fields.
     function isValidRouteAdminEdit(affected) {
       return isAdmin() &&
-             (
-               (isOfficialRoute() &&
-                affected.hasOnly([
-                  'name', 'grade', 'gradeIndex', 'category',
-                  'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds',
-                  'setterName', 'setterPhoto', 'setterAvatarColor', 'setterAvatarIcon',
-                  'isOfficial', 'updatedAt'
-                ])) ||
-               (!isOfficialRoute() &&
-                affected.hasOnly([
-                  'name', 'grade', 'gradeIndex', 'category',
-                  'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds',
-                  'isOfficial', 'updatedAt'
-                ]))
-             ) &&
+             (isOfficialRoute() || isRouteOwner()
+               ? affected.hasOnly([
+                   'name', 'grade', 'gradeIndex', 'category',
+                   'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds', 'betaUrl',
+                   'setterName', 'setterPhoto', 'setterAvatarColor', 'setterAvatarIcon',
+                   'isOfficial', 'updatedAt'
+                 ])
+               : affected.hasOnly([
+                   'name', 'grade', 'gradeIndex', 'category',
+                   'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds', 'betaUrl',
+                   'isOfficial', 'updatedAt'
+                 ])) &&
              isValidRoute(request.resource.data);
     }
 
@@ -785,11 +922,13 @@ service cloud.firestore {
     }
 
     // Disjoint bifurcation on affectedKeys:
-    //  - Ascent/podium writes (topCount/zoneCount/firstAscents touched) go ONLY to Path 2 / Path 3
-    //    (0 expressions spent on Path 1 or Path 4, and 0 admin reads!).
+    //  - Ascent/podium/feedback writes go ONLY to Path 2 / Path 3 (0 exprs on Path 1/4 & 0 admin reads!).
     //  - Metadata edits go ONLY to Path 1 (owner) or Path 4 (admin, always LAST!).
     function isAuthorizedRouteUpdate(routeId, affected) {
-      return affected.hasAny(['topCount', 'zoneCount', 'firstAscents'])
+      return affected.hasAny([
+               'topCount', 'zoneCount', 'firstAscents',
+               'recommendCount', 'feltGradeSum', 'feltGradeCount'
+             ])
         ? isAuthorizedRouteAscentOrRepair(
             routeId,
             affected,
@@ -804,14 +943,17 @@ service cloud.firestore {
     function isValidUserProfile(data) {
       return hasOnlyAllowedFields([
                'displayName', 'photoURL', 'avatarColor', 'avatarIcon',
-               'useGooglePhoto', 'updatedAt'
+               'useGooglePhoto', 'projects', 'crewUids', 'heightCm', 'updatedAt'
              ]) &&
              hasRequiredFields(['displayName', 'updatedAt']) &&
-             validStringLength(data, 'displayName', 1, 48) &&
+             validTrimmedString(data, 'displayName', 1, 48) &&
              isValidOptionalUrl(data, 'photoURL', 500) &&
-             isValidOptionalString(data, 'avatarColor', 0, 16) &&
+             isValidOptionalHexColor(data, 'avatarColor') &&
              isValidOptionalString(data, 'avatarIcon', 0, 24) &&
              isValidOptionalBool(data, 'useGooglePhoto') &&
+             isValidOptionalStringList(data, 'projects', 50, 6500) &&
+             isValidOptionalStringList(data, 'crewUids', 15, 2000) &&
+             isValidOptionalNullableIntRange(data, 'heightCm', 100, 230) &&
              data.updatedAt is timestamp;
     }
 
@@ -819,18 +961,19 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'displayName', 'photoURL', 'avatarColor', 'avatarIcon',
                'useGooglePhoto', 'topCount', 'zoneCount', 'faCount',
-               'bestGradeIdx', 'updatedAt'
+               'bestGradeIdx', 'heightCm', 'updatedAt'
              ]) &&
              hasRequiredFields(['displayName', 'updatedAt']) &&
-             validStringLength(data, 'displayName', 1, 48) &&
+             validTrimmedString(data, 'displayName', 1, 48) &&
              isValidOptionalUrl(data, 'photoURL', 500) &&
-             isValidOptionalString(data, 'avatarColor', 0, 16) &&
+             isValidOptionalHexColor(data, 'avatarColor') &&
              isValidOptionalString(data, 'avatarIcon', 0, 24) &&
              isValidOptionalBool(data, 'useGooglePhoto') &&
              isValidOptionalIntRange(data, 'topCount', 0, 100000) &&
              isValidOptionalIntRange(data, 'zoneCount', 0, 100000) &&
              isValidOptionalIntRange(data, 'faCount', 0, 100000) &&
              isValidOptionalIntRange(data, 'bestGradeIdx', -1, 15) &&
+             isValidOptionalNullableIntRange(data, 'heightCm', 100, 230) &&
              data.updatedAt is timestamp;
     }
 
@@ -838,6 +981,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'uid', 'routeId', 'name', 'photo',
                'avatarColor', 'avatarIcon', 'status', 'flash',
+               'recommend', 'feltGrade', 'videoUrl', 'betaTip', 'heightCm',
                'at', 'toppedAt', 'zonedAt', 'updatedAt'
              ]) &&
              hasRequiredFields([
@@ -849,13 +993,18 @@ service cloud.firestore {
              data.routeId is string &&
              data.routeId == routeId &&
              routeId.size() >= 1 && routeId.size() <= 128 &&
-             validStringLength(data, 'name', 1, 48) &&
+             validTrimmedString(data, 'name', 1, 48) &&
              isValidOptionalUrl(data, 'photo', 500) &&
-             isValidOptionalString(data, 'avatarColor', 0, 16) &&
+             isValidOptionalHexColor(data, 'avatarColor') &&
              isValidOptionalString(data, 'avatarIcon', 0, 24) &&
              data.status is string && data.status in ['zone', 'top'] &&
              isValidOptionalBool(data, 'flash') &&
-             (data.status == 'top' || !('flash' in data) || data.flash != true) &&
+             isValidOptionalBool(data, 'recommend') &&
+             isValidOptionalNullableIntRange(data, 'feltGrade', 0, 15) &&
+             isValidOptionalBetaVideoUrl(data, 'videoUrl') &&
+             isValidOptionalString(data, 'betaTip', 0, 140) &&
+             isValidOptionalNullableIntRange(data, 'heightCm', 100, 230) &&
+             isTopOnlyFeedbackValid(data) &&
              data.at is timestamp &&
              data.zonedAt is timestamp &&
              isValidOptionalTimestamp(data, 'toppedAt') &&
@@ -868,6 +1017,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'routeId', 'status', 'attempts',
                'gradeIndex', 'grade', 'category', 'flash',
+               'recommend', 'feltGrade', 'videoUrl', 'betaTip',
                'routeName', 'routeFocus', 'routeSetterName',
                'tapeColor', 'tapeLabel',
                'zonedAt', 'toppedAt', 'updatedAt'
@@ -885,15 +1035,53 @@ service cloud.firestore {
              validStringLength(data, 'grade', 1, 20) &&
              data.category is string && data.category in ['custom', 'gym'] &&
              isValidOptionalBool(data, 'flash') &&
-             (data.status == 'top' || !('flash' in data) || data.flash != true) &&
+             isValidOptionalBool(data, 'recommend') &&
+             isValidOptionalNullableIntRange(data, 'feltGrade', 0, 15) &&
+             isValidOptionalBetaVideoUrl(data, 'videoUrl') &&
+             isValidOptionalString(data, 'betaTip', 0, 140) &&
+             isTopOnlyFeedbackValid(data) &&
              isValidOptionalString(data, 'routeName', 0, 60) &&
              isValidOptionalString(data, 'routeFocus', 0, 24) &&
              isValidOptionalString(data, 'routeSetterName', 0, 48) &&
-             isValidOptionalString(data, 'tapeColor', 0, 32) &&
+             isValidOptionalHexColor(data, 'tapeColor') &&
              isValidOptionalString(data, 'tapeLabel', 0, 24) &&
              isValidOptionalTimestamp(data, 'zonedAt') &&
              isValidOptionalTimestamp(data, 'toppedAt') &&
              data.updatedAt is timestamp;
+    }
+
+    function isValidReportCreate(data) {
+      return hasOnlyAllowedFields([
+               'routeId', 'routeName', 'wall', 'reason', 'note',
+               'reporterUid', 'reporterName', 'status', 'createdAt'
+             ]) &&
+             hasRequiredFields([
+               'routeId', 'wall', 'reason', 'reporterUid', 'status', 'createdAt'
+             ]) &&
+             validStringLength(data, 'routeId', 1, 128) &&
+             isValidOptionalString(data, 'routeName', 0, 60) &&
+             validStringLength(data, 'wall', 1, 24) &&
+             data.reason is string &&
+             data.reason in ['spinning', 'broken', 'missing_tape', 'wrong_holds', 'other'] &&
+             isValidOptionalString(data, 'note', 0, 240) &&
+             data.reporterUid is string && data.reporterUid == request.auth.uid &&
+             isValidOptionalString(data, 'reporterName', 0, 48) &&
+             data.status == 'open' &&
+             data.createdAt == request.time;
+    }
+
+    function isValidReportUpdate(data) {
+      return hasOnlyAllowedFields([
+               'routeId', 'routeName', 'wall', 'reason', 'note',
+               'reporterUid', 'reporterName', 'status', 'createdAt',
+               'resolvedAt', 'resolvedBy'
+             ]) &&
+             hasRequiredFields([
+               'routeId', 'wall', 'reason', 'reporterUid', 'status', 'createdAt'
+             ]) &&
+             data.status is string && data.status in ['open', 'resolved'] &&
+             data.resolvedAt == request.time &&
+             isValidOptionalString(data, 'resolvedBy', 0, 128);
     }
 
     // ===============================================================
@@ -921,6 +1109,12 @@ service cloud.firestore {
                        request.resource.data.topCount == 0 &&
                        request.resource.data.zoneCount == 0 &&
                        request.resource.data.firstAscents.size() == 0 &&
+                       (!('recommendCount' in request.resource.data) ||
+                        request.resource.data.recommendCount == 0) &&
+                       (!('feltGradeSum' in request.resource.data) ||
+                        request.resource.data.feltGradeSum == 0) &&
+                       (!('feltGradeCount' in request.resource.data) ||
+                        request.resource.data.feltGradeCount == 0) &&
                        request.resource.data.createdAt == request.time &&
                        request.resource.data.updatedAt == request.time &&
                        (((!('isOfficial' in request.resource.data) ||
@@ -970,12 +1164,31 @@ service cloud.firestore {
 
         allow delete: if (isOwner(userId) &&
                           (!exists(/databases/$(database)/documents/routes/$(routeId)) ||
-                           callerAscentStatusAfter(routeId) == 'none')) ||
+                           callerAscentStatusAfter(routeId) != 'top')) ||
                          (isAuthenticated() &&
                           exists(/databases/$(database)/documents/routes/$(routeId)) &&
                           !existsAfter(/databases/$(database)/documents/routes/$(routeId)) &&
-                          canDeleteCascadeSend(get(/databases/$(database)/documents/routes/$(routeId)).data));
+                          canDeleteCascadeSend(get(/databases/$(database)/documents/routes/$(routeId)).data)) ||
+                         (!exists(/databases/$(database)/documents/routes/$(routeId)) && isAdmin());
       }
+    }
+
+    // Broken / spinning hold reports (authenticated create; admin-only triage & cleanup)
+    match /reports/{reportId} {
+      allow get: if isAdmin();
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isAuthenticated() &&
+                       reportId.size() >= 1 && reportId.size() <= 128 &&
+                       isValidReportCreate(request.resource.data);
+
+      allow update: if isAdmin() &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'status', 'resolvedAt', 'resolvedBy'
+                       ]) &&
+                       isValidReportUpdate(request.resource.data);
+
+      allow delete: if isAdmin();
     }
 
     // Collection-group read rule for Climber Mini-Profile recent sends (collectionGroup('sends'))

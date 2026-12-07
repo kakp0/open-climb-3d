@@ -5,6 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#181715">
+  <meta name="description" content="Open Climb 3D — 3D ボルダリングジムマップ・オリジナル課題作成・完登記録・初登ランキング（アプリ不要・QR即起動）">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Open Climb 3D — 3D ボルダリングマップ">
+  <meta property="og:description" content="A壁〜F壁を3D/2Dで自由に閲覧・オリジナル課題作成・完登＆初登ランキング。アプリ不要でQRからすぐ起動。">
+  <meta property="og:image" content="./og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Open Climb 3D — 3D ボルダリングマップ">
+  <meta name="twitter:description" content="Interactive 3D/2D Bouldering Gym Topo · Set Climbs · Track Sends & First Ascents">
+  <meta name="twitter:image" content="./og-card.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script>
@@ -13,15 +24,20 @@
       document.querySelector('meta[name="color-scheme"]').content = savedScheme;
       var isDark = savedScheme === 'dark' || (savedScheme === 'light dark' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       document.querySelector('meta[name="theme-color"]').content = isDark ? '#181715' : '#F7F5F1';
-      var savedLang = localStorage.getItem('open_climb_lang_v12');
+      document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = isDark ? 'black-translucent' : 'default';
+      var qpLang = new URLSearchParams(window.location.search).get('lang');
+      var savedLang = (qpLang === 'en' || qpLang === 'ja') ? qpLang : localStorage.getItem('open_climb_lang_v12');
       var initLang = (savedLang === 'en' || savedLang === 'ja') ? savedLang : 'ja';
       document.documentElement.lang = initLang;
+      if (initLang === 'en') document.title = 'Open Climb — Interactive Bouldering Map';
     } catch (_) {}
   </script>
   <title>Open Climb — 3D ボルダリングマップ</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=17">
+  <link rel="stylesheet" href="./styles.css?v=19">
   <script type="importmap">
     {
       "imports": {
@@ -73,6 +89,12 @@
                 </svg>
               </button>
 
+              <button type="button" id="gym-pulse-btn" class="hud-plate hud-btn icon-only-plate" data-i18n-aria="pulse.btnAria" data-i18n-title="pulse.btnTitle" aria-label="ジムの最新アクティビティ" title="ジムの最新">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                </svg>
+              </button>
+
               <button type="button" id="account-open-btn" class="hud-plate hud-btn profile-plate" data-i18n-aria="hud.profileAria" aria-label="プロフィールと設定">
                 <span class="avatar-dot" id="top-avatar" aria-hidden="true"></span>
                 <span class="profile-plate-name" id="top-account-label" data-i18n="hud.profile">プロフィール</span>
@@ -98,6 +120,12 @@
             </div>
 
             <div class="top-actions">
+              <button type="button" id="climb-bookmark-btn" class="hud-plate hud-btn icon-only-plate mobile-only-hud" aria-pressed="false" data-i18n-aria="climb.bookmarkAdd" data-i18n-title="climb.bookmarkAdd" aria-label="宿題に保存" title="宿題に保存">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+                </svg>
+              </button>
+
               <button type="button" id="climb-share-btn" class="hud-plate hud-btn icon-only-plate mobile-only-hud" data-i18n-aria="hud.shareAria" data-i18n-title="hud.shareTitle" aria-label="課題を共有・QRコード" title="共有 / QR">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
@@ -126,6 +154,10 @@
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                   <span data-i18n="hud.editHolds">ホールド・ムーブを編集</span>
                 </button>
+                <button type="button" id="pop-report-btn" class="popover-item">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                  <span data-i18n="report.menuBtn">ホールド回り・問題を報告</span>
+                </button>
                 <div class="popover-sep mobile-only-popover" id="pop-delete-sep" hidden aria-hidden="true"></div>
                 <button type="button" id="pop-delete-btn" class="popover-item is-danger mobile-only-popover" hidden>
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
@@ -141,13 +173,19 @@
               <span class="setter-live-dot" aria-hidden="true"></span>
               <span id="setter-top-title" data-i18n="hud.newClimb">新しい課題</span>
               <span class="setter-sep" aria-hidden="true">·</span>
-              <span id="setter-hold-count" class="tab-num">0ホールド</span>
+              <span id="setter-hold-count" class="tab-num" aria-live="polite">0ホールド</span>
             </div>
 
-            <div class="hud-plate liquid-seg-track seg-3d2d" id="setter-seg-track" role="group" data-i18n-aria="hud.setterViewAria" aria-label="作成時の表示モード">
-              <span class="liquid-thumb" id="setter-seg-thumb" aria-hidden="true"></span>
-              <button type="button" id="setter-3d-btn" aria-pressed="true">3D</button>
-              <button type="button" id="setter-2d-btn" aria-pressed="false">2D</button>
+            <div class="top-actions">
+              <button type="button" id="setter-heatmap-btn" class="hud-plate hud-btn icon-only-plate is-heat-hud-btn" aria-pressed="false" data-i18n-aria="setter.heatmap" data-i18n-title="setter.heatmapTitle" aria-label="使用頻度" title="よく使われるホールドと未使用ホールドを可視化">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2c.5 4-2 6-2 9a4 4 0 0 0 8 0c0-3-2-5-2-7-1 1-1.5 2-2 2.5C13.5 5 13 3.5 12 2z"/></svg>
+              </button>
+
+              <div class="hud-plate liquid-seg-track seg-3d2d" id="setter-seg-track" role="group" data-i18n-aria="hud.setterViewAria" aria-label="作成時の表示モード">
+                <span class="liquid-thumb" id="setter-seg-thumb" aria-hidden="true"></span>
+                <button type="button" id="setter-3d-btn" aria-pressed="true">3D</button>
+                <button type="button" id="setter-2d-btn" aria-pressed="false">2D</button>
+              </div>
             </div>
           </div>
         </div>
@@ -159,6 +197,25 @@
           </div>
         </nav>
       </header>
+
+      <!-- Active Warm-Up Ladder Pill (only shown during an active warm-up queue) -->
+      <div class="hud-plate warmup-banner-pill" id="warmup-banner-pill" data-visible="false" inert>
+        <span class="warmup-banner-dot" aria-hidden="true"></span>
+        <span id="warmup-banner-text" class="tab-num">アップ 1/5</span>
+        <button type="button" id="warmup-exit-btn" class="warmup-exit-btn" data-i18n="explore.warmupExit">終了</button>
+      </div>
+
+      <!-- Reverse Hold Lookup Callout (only shown when tapping a hold in Spatial/Browse mode) -->
+      <div class="hud-plate hold-lookup-pill" id="hold-lookup-pill" data-visible="false" inert role="region" aria-live="polite">
+        <div class="hold-lookup-head">
+          <span class="hold-lookup-dot" aria-hidden="true"></span>
+          <span class="hold-lookup-title" id="hold-lookup-title">このホールドを使う課題</span>
+          <button type="button" id="hold-lookup-close" class="hold-lookup-close" data-i18n-aria="holdSearch.closeAria" aria-label="ホールド検索を閉じる">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="hold-lookup-chips" id="hold-lookup-chips"></div>
+      </div>
 
       <!-- Setter Overview Hint -->
       <div class="hud-plate setter-hint-pill" id="setter-hint-pill" data-visible="false" inert data-i18n="hud.setterHint">
@@ -234,6 +291,18 @@
                   <svg class="drawer-chev" id="mobile-setter-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
               </div>
+
+              <!-- Quiet Post-Top Feedback Disclosure (Recommend + Felt Grade + Beta Tip/Video) -->
+              <details class="climb-disclosure" id="mobile-feedback-fold" hidden>
+                <summary id="mobile-feedback-summary" data-i18n="feedback.toggleOpen">おすすめ・体感グレード・動画を添える</summary>
+                <div class="feedback-panel" id="mobile-feedback-panel"></div>
+              </details>
+
+              <!-- Spoiler-Gated Community Beta Videos & Tips -->
+              <details class="climb-disclosure" id="mobile-beta-videos-fold" hidden>
+                <summary id="mobile-beta-videos-summary" data-i18n="beta.spoilerBtn">完登動画・ムーブヒントを見る（ネタバレ注意）</summary>
+                <div class="beta-videos-list" id="mobile-beta-videos-list"></div>
+              </details>
 
               <div class="drawer-meta-foot" id="mobile-drawer-foot" hidden>
                 <span class="spacer"></span>
@@ -347,9 +416,11 @@
           </div>
 
           <div class="setter-util-row">
-            <button type="button" id="undo-btn" class="util-btn" disabled data-i18n-aria="setter.undoAria" aria-label="直前の操作を取り消す">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
-              <span data-i18n="setter.undo">戻す</span>
+            <button type="button" id="undo-btn" class="util-btn is-icon-util" disabled data-i18n-aria="setter.undoAria" data-i18n-title="setter.undo" aria-label="直前の操作を取り消す" title="戻す">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+            </button>
+            <button type="button" id="redo-btn" class="util-btn is-icon-util" disabled data-i18n-aria="setter.redo" data-i18n-title="setter.redo" aria-label="やり直す" title="やり直す">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
             </button>
             <button type="button" id="clear-holds-btn" class="util-btn" disabled data-i18n="setter.clear">クリア</button>
             <span class="spacer"></span>
@@ -394,10 +465,6 @@
             </div>
 
             <div class="browse-head-actions">
-              <button type="button" id="catalog-sort-btn" class="sort-chip-btn" data-i18n-aria="browse.sortAria" data-i18n-title="browse.sortTitle" aria-label="課題の並び順を変更" title="並び替え">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5h10M11 9h7M11 13h4M3 17l3 3 3-3M6 18V4"/></svg>
-                <span id="catalog-sort-label" data-i18n="browse.sort.grade">グレード</span>
-              </button>
               <button type="button" id="create-route-btn" class="btn-primary btn-set liquid-press">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
                   <line x1="12" y1="5" x2="12" y2="19"/>
@@ -405,6 +472,43 @@
                 </svg>
                 <span data-i18n="browse.setBtn">作成</span>
               </button>
+            </div>
+          </div>
+
+          <!-- Quiet Single-Row Browse Utilities (Search · Explore · Sort) — zero clipping on 360px/384px/390px! -->
+          <div class="browse-util-row">
+            <div class="browse-util-left">
+              <button type="button" id="catalog-search-toggle" class="sort-chip-btn" aria-expanded="false" data-i18n-aria="browse.searchToggleAria" data-i18n-title="browse.searchToggleAria" aria-label="課題を検索" title="課題を検索">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <span data-i18n="browse.searchShort">検索</span>
+              </button>
+              <button type="button" id="catalog-explore-btn" class="sort-chip-btn" popovertarget="catalog-explore-popover" data-i18n-aria="explore.menuAria" data-i18n-title="explore.menuAria" aria-label="アップ提案・おまかせ課題" title="アップ提案・おまかせ課題">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+                <span data-i18n="explore.chipShort">提案</span>
+              </button>
+              <div id="catalog-explore-popover" popover="auto" class="action-popover">
+                <button type="button" id="explore-warmup-btn" class="popover-item">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  <span data-i18n="explore.warmupBtn">アップ提案</span>
+                </button>
+                <button type="button" id="explore-random-btn" class="popover-item">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
+                  <span data-i18n="explore.randomBtn">おまかせ未完登</span>
+                </button>
+              </div>
+            </div>
+            <button type="button" id="catalog-sort-btn" class="sort-chip-btn" data-i18n-aria="browse.sortAria" data-i18n-title="browse.sortTitle" aria-label="課題の並び順を変更" title="並び替え">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5h10M11 9h7M11 13h4M3 17l3 3 3-3M6 18V4"/></svg>
+              <span id="catalog-sort-label" data-i18n="browse.sort.grade">グレード</span>
+            </button>
+          </div>
+
+          <!-- Progressive-Disclosure Inline Search Bar (0px height when closed!) -->
+          <div class="accordion-wrap catalog-search-wrap" id="catalog-search-wrap" data-open="false" inert>
+            <div class="accordion-inner">
+              <div class="catalog-search-box">
+                <input id="catalog-search-input" class="text-input search-input" type="search" data-i18n-placeholder="browse.searchPlaceholder" data-i18n-aria="browse.searchToggleAria" placeholder="課題名・セッター・テープで検索…" aria-label="課題を検索">
+              </div>
             </div>
           </div>
 
@@ -421,11 +525,17 @@
           <div class="panel-scroll" id="browse-scroll">
             <div role="tabpanel" id="panel-custom" aria-labelledby="tab-custom">
               <div class="filter-strip" id="filter-custom" role="group" data-i18n-aria="browse.filterCustomAria" aria-label="カスタム課題をグレードで絞り込む"></div>
+              <div class="accordion-wrap exact-filter-wrap" id="exact-filter-custom-wrap" data-open="false" inert>
+                <div class="accordion-inner"><div class="filter-strip is-sub-strip" id="exact-filter-custom"></div></div>
+              </div>
               <ul class="grouped-list" id="route-list-custom" data-i18n-aria="browse.listCustomAria" aria-label="カスタム課題一覧"></ul>
             </div>
 
             <div role="tabpanel" id="panel-gym" aria-labelledby="tab-gym" hidden="until-found">
               <div class="filter-strip" id="filter-gym" role="group" data-i18n-aria="browse.filterGymAria" aria-label="テープ課題をグレードで絞り込む"></div>
+              <div class="accordion-wrap exact-filter-wrap" id="exact-filter-gym-wrap" data-open="false" inert>
+                <div class="accordion-inner"><div class="filter-strip is-sub-strip" id="exact-filter-gym"></div></div>
+              </div>
               <ul class="grouped-list" id="route-list-gym" data-i18n-aria="browse.listGymAria" aria-label="テープ課題一覧"></ul>
             </div>
           </div>
@@ -455,6 +565,12 @@
                 <span class="grade-swatch is-lg" id="desk-climb-grade">1級</span>
                 <span class="soft-tag" id="desk-wall-tag">D壁</span>
                 <span class="soft-tag" id="desk-tape-pill" hidden></span>
+                <span class="soft-tag is-official-tag" id="desk-official-tag" hidden data-i18n="climb.officialBadge">公式</span>
+                <span class="soft-tag is-consensus-tag" id="desk-consensus-tag" hidden></span>
+                <span class="spacer"></span>
+                <button type="button" id="desk-bookmark-btn" class="pager-btn is-bookmark-btn" aria-pressed="false" data-i18n-aria="climb.bookmarkAdd" data-i18n-title="climb.bookmarkAdd" aria-label="宿題に保存" title="宿題に保存">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                </button>
               </div>
               <h1 class="inspector-title" id="desk-climb-name">D壁 プロウ・リップ越え</h1>
               <div class="inspector-setter-line">
@@ -505,6 +621,18 @@
               <p class="beta-notes-text" id="desk-climb-notes"></p>
               <div class="desk-legend-sep" id="desk-legend-sep"></div>
               <div class="role-legend-grid" id="desk-role-legend"></div>
+
+              <!-- Quiet Post-Top Feedback Disclosure (Recommend + Felt Grade + Beta Tip/Video) -->
+              <details class="climb-disclosure" id="desk-feedback-fold" hidden>
+                <summary id="desk-feedback-summary" data-i18n="feedback.toggleOpen">おすすめ・体感グレード・動画を添える</summary>
+                <div class="feedback-panel" id="desk-feedback-panel"></div>
+              </details>
+
+              <!-- Spoiler-Gated Community Beta Videos & Tips -->
+              <details class="climb-disclosure" id="desk-beta-videos-fold" hidden>
+                <summary id="desk-beta-videos-summary" data-i18n="beta.spoilerBtn">完登動画・ムーブヒントを見る（ネタバレ注意）</summary>
+                <div class="beta-videos-list" id="desk-beta-videos-list"></div>
+              </details>
             </div>
 
             <div class="inspector-actions-row">
@@ -556,7 +684,8 @@
 
         <div class="field-group">
           <label class="field-label" for="route-name" data-i18n="save.climbName">課題名</label>
-          <input id="route-name" class="text-input" type="text" maxlength="54" data-i18n-placeholder="save.climbNamePlaceholder" placeholder="例: D壁ヒールフック">
+          <input id="route-name" class="text-input" type="text" maxlength="54" required data-error="route-name-error" aria-invalid="false" data-i18n-placeholder="save.climbNamePlaceholder" placeholder="例: D壁ヒールフック">
+          <div id="route-name-error" class="field-error" hidden data-i18n="save.nameRequired">課題名を入力してください</div>
         </div>
 
         <div class="field-group">
@@ -573,6 +702,20 @@
           <label class="field-label" for="route-notes"><span data-i18n="save.betaLabel">ムーブ・補足</span> <span class="opt-tag" data-i18n="save.optional">（任意）</span></label>
           <textarea id="route-notes" class="text-input" rows="2" maxlength="240" data-i18n-placeholder="save.betaPlaceholder" placeholder="左サイドプルからリップへヒールフック…"></textarea>
         </div>
+
+        <div class="field-group">
+          <label class="field-label" for="route-beta-url" data-i18n="save.betaUrlLabel">参考動画URL（任意）</label>
+          <input id="route-beta-url" class="text-input" type="url" maxlength="300" data-error="route-beta-url-error" aria-invalid="false" data-i18n-placeholder="save.betaUrlPlaceholder" placeholder="Instagram / YouTube / X のリンク">
+          <div id="route-beta-url-error" class="field-error" hidden data-i18n="save.betaUrlInvalid">Instagram・YouTube・X・TikTok の https:// URL を入力してください</div>
+        </div>
+
+        <label class="toggle-row is-card-toggle" id="save-official-row" hidden>
+          <span class="toggle-text">
+            <span class="settings-row-title" data-i18n="admin.officialToggle">公式ジム課題として公開</span>
+            <span class="settings-row-sub" data-i18n="admin.officialToggleSub">公式バッジを表示し、管理者のみ編集可にします</span>
+          </span>
+          <input type="checkbox" switch class="ios-switch" id="save-is-official">
+        </label>
 
         <label class="toggle-row is-card-toggle" id="save-claim-self-fa-row" hidden>
           <span class="toggle-text">
@@ -607,6 +750,7 @@
 
       <div class="modal-sticky-foot is-dual-foot">
         <button type="button" id="save-back-btn" class="btn-tonal" data-i18n="save.back">戻る</button>
+        <button type="button" id="save-and-next-btn" class="btn-tonal" hidden data-i18n="admin.saveAndNext">公開して次の課題を作成</button>
         <button type="submit" id="save-confirm-btn" class="btn-primary liquid-press" data-i18n="save.btnPublish">課題を公開</button>
       </div>
     </form>
@@ -632,23 +776,46 @@
         </div>
       </div>
 
-      <p class="modal-sub" id="qr-caption" data-i18n="qr.captionShare">スマホで読み取るとこの課題を直接開けます。</p>
-
-      <div class="qr-card" id="qr-svg-host" data-i18n-aria="qr.aria" aria-label="QRコード"></div>
-
-      <div class="share-copy-row">
-        <input id="share-url-input" class="text-input url-input" type="text" readonly data-i18n-aria="qr.linkAria" aria-label="共有リンク">
-        <button type="button" class="btn-tonal copy-btn" command="--copy" commandfor="share-url-input" data-i18n-aria="qr.copyAria" aria-label="リンクをコピー">
-          <span class="copy-lbl-idle" data-i18n="qr.copy">コピー</span>
-          <span class="copy-lbl-done" data-i18n="qr.copied">コピー完了</span>
-        </button>
-        <span class="visually-hidden" role="status" aria-live="polite"></span>
+      <!-- 2-Mode Share Switcher: QR Link | Story Card PNG (IDEA-2) -->
+      <div class="profile-tab-bar is-inner-tabs liquid-seg-track" id="share-mode-bar" role="tablist">
+        <span class="liquid-thumb is-tab-thumb" id="share-mode-thumb" aria-hidden="true"></span>
+        <button type="button" role="tab" id="stab-qr" aria-selected="true" aria-controls="spane-qr" data-i18n="card.tabQr">QR共有</button>
+        <button type="button" role="tab" id="stab-card" aria-selected="false" aria-controls="spane-card" data-i18n="card.tabStory">画像カード</button>
       </div>
 
-      <div class="modal-footer-stack" id="qr-footer-stack">
-        <button type="button" id="native-share-btn" class="btn-primary btn-full liquid-press" hidden data-i18n="qr.nativeShare">友だちに共有</button>
-        <button type="button" id="qr-download-btn" class="btn-tonal btn-full" data-i18n="qr.saveSvg">QR画像を保存（SVG）</button>
-        <button type="button" id="qr-done-btn" class="btn-tonal btn-full" hidden data-i18n="qr.doneClimb">完了して登る</button>
+      <div role="tabpanel" id="spane-qr" aria-labelledby="stab-qr" class="share-pane">
+        <p class="modal-sub" id="qr-caption" data-i18n="qr.captionShare">スマホで読み取るとこの課題を直接開けます。</p>
+
+        <div class="qr-card" id="qr-svg-host" data-i18n-aria="qr.aria" aria-label="QRコード"></div>
+
+        <div class="share-copy-row">
+          <input id="share-url-input" class="text-input url-input" type="text" readonly data-i18n-aria="qr.linkAria" aria-label="共有リンク">
+          <button type="button" class="btn-tonal copy-btn" command="--copy" commandfor="share-url-input" data-i18n-aria="qr.copyAria" aria-label="リンクをコピー">
+            <span class="copy-lbl-idle" data-i18n="qr.copy">コピー</span>
+            <span class="copy-lbl-done" data-i18n="qr.copied">コピー完了</span>
+          </button>
+          <span class="visually-hidden" role="status" aria-live="polite"></span>
+        </div>
+
+        <div class="modal-footer-stack" id="qr-footer-stack">
+          <button type="button" id="native-share-btn" class="btn-primary btn-full liquid-press" hidden data-i18n="qr.nativeShare">友だちに共有</button>
+          <button type="button" id="qr-download-btn" class="btn-tonal btn-full" data-i18n="qr.saveSvg">QR画像を保存（SVG）</button>
+          <button type="button" id="qr-done-btn" class="btn-tonal btn-full" hidden data-i18n="qr.doneClimb">完了して登る</button>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="spane-card" aria-labelledby="stab-card" class="share-pane" hidden>
+        <div class="card-ratio-row" role="group">
+          <button type="button" class="filter-chip" id="card-ratio-story" data-card-ratio="story" aria-pressed="true" data-i18n="card.ratioStory">ストーリー (9:16)</button>
+          <button type="button" class="filter-chip" id="card-ratio-post" data-card-ratio="post" aria-pressed="false" data-i18n="card.ratioPost">投稿 (4:5)</button>
+        </div>
+        <div class="story-card-stage">
+          <canvas id="story-card-canvas" class="story-card-preview" width="540" height="960"></canvas>
+        </div>
+        <div class="modal-footer-stack">
+          <button type="button" id="story-card-share-btn" class="btn-primary btn-full liquid-press" hidden data-i18n="card.shareImage">SNSで共有</button>
+          <button type="button" id="story-card-download-btn" class="btn-primary btn-full liquid-press" data-i18n="card.downloadPng">画像を保存 (PNG)</button>
+        </div>
       </div>
     </div>
   </dialog>
@@ -658,10 +825,15 @@
        ====================================================================== -->
   <dialog id="account-modal" class="modal-dialog" closedby="any" aria-labelledby="account-modal-title">
     <div class="modal-head has-tabs">
-      <h1 id="account-modal-title" data-i18n="profile.title">プロフィール</h1>
-      <button type="button" class="icon-close-btn" id="account-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <h2 id="account-modal-title" data-i18n="profile.title">プロフィール</h2>
+      <div class="modal-head-actions">
+        <button type="button" class="icon-close-btn" id="profile-share-qr-btn" hidden data-i18n-aria="crew.shareProfileAria" data-i18n-title="crew.shareProfileAria" aria-label="プロフィールQRを共有" title="プロフィールQRを共有">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h6"/></svg>
+        </button>
+        <button type="button" class="icon-close-btn" id="account-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
     </div>
 
     <div class="profile-tab-bar liquid-seg-track" id="profile-tab-bar" role="tablist" data-i18n-aria="profile.tabsAria" aria-label="プロフィールメニュー">
@@ -712,14 +884,28 @@
         <!-- Progressive Earned Trophy Ribbon -->
         <div class="trophy-ribbon" id="trophy-ribbon" role="group" data-i18n-aria="profile.trophyAria" aria-label="表彰台や一撃で絞り込む" hidden></div>
 
-        <!-- Unified Apple Fitness Progress Card (Grades | Walls A–F) -->
+        <!-- Dynamic Today's Session Summary Card (only appears when >=1 top logged today!) -->
+        <div class="settings-card today-session-card" id="today-session-card" hidden>
+          <div class="section-kicker-row">
+            <span class="section-kicker is-accent-kicker" data-i18n="session.todayTitle">今日のセッション</span>
+            <button type="button" id="today-session-share-btn" class="quiet-link-btn" data-i18n="session.shareBtn">セッションを共有</button>
+          </div>
+          <div class="today-session-summary" id="today-session-summary"></div>
+          <div class="today-session-walls" id="today-session-walls"></div>
+        </div>
+
+        <!-- Quiet Wall Mastery & Milestone Badges Shelf -->
+        <div class="mastery-badges-shelf" id="mastery-badges-shelf" hidden></div>
+
+        <!-- Unified Apple Fitness Progress Card (Grades | Walls A–F | Calendar) -->
         <div class="settings-card progress-card" id="progress-card" hidden>
           <div class="section-kicker-row">
             <span class="section-kicker" data-i18n="profile.progress">進捗</span>
-            <div class="mini-seg-track liquid-seg-track" id="progress-mode-bar" role="tablist" data-i18n-aria="profile.progressViewAria" aria-label="進捗の表示切替">
+            <div class="mini-seg-track is-three-col liquid-seg-track" id="progress-mode-bar" role="tablist" data-i18n-aria="profile.progressViewAria" aria-label="進捗の表示切替">
               <span class="liquid-thumb is-tab-thumb" id="progress-mode-thumb" aria-hidden="true"></span>
               <button type="button" role="tab" id="pmode-grades" aria-selected="true" aria-controls="pview-grades" data-i18n="profile.progressGrades">グレード</button>
               <button type="button" role="tab" id="pmode-walls" aria-selected="false" aria-controls="pview-walls" data-i18n="profile.progressWalls">壁別</button>
+              <button type="button" role="tab" id="pmode-calendar" aria-selected="false" aria-controls="pview-calendar" data-i18n="progress.calendarTab">カレンダー</button>
             </div>
           </div>
           <div role="tabpanel" id="pview-grades" aria-labelledby="pmode-grades">
@@ -727,6 +913,19 @@
           </div>
           <div role="tabpanel" id="pview-walls" aria-labelledby="pmode-walls" hidden>
             <div class="wall-coverage-grid" id="wall-coverage-grid"></div>
+          </div>
+          <div role="tabpanel" id="pview-calendar" aria-labelledby="pmode-calendar" hidden>
+            <div class="cal-head-row">
+              <button type="button" id="cal-prev-month" class="pager-btn is-sm-pager" aria-label="Previous month">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <span class="cal-month-title" id="cal-month-title"></span>
+              <span class="sub-meta tab-num" id="cal-days-count"></span>
+              <button type="button" id="cal-next-month" class="pager-btn is-sm-pager" aria-label="Next month">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+            <div class="cal-grid" id="cal-grid"></div>
           </div>
         </div>
 
@@ -745,6 +944,7 @@
 
           <div class="filter-strip is-inline-strip" id="logbook-filter-bar" role="group" data-i18n-aria="profile.colFilterAria" aria-label="記録を絞り込む">
             <button type="button" class="filter-chip" data-log-filter="top" aria-pressed="true" data-i18n="profile.filterTop">完登</button>
+            <button type="button" class="filter-chip" data-log-filter="project" aria-pressed="false" id="log-filter-project-btn" data-i18n="browse.filterProjects">宿題</button>
             <button type="button" class="filter-chip" data-log-filter="podium" aria-pressed="false" id="log-filter-podium-btn" hidden data-i18n="profile.filterPodium">トップ3</button>
             <button type="button" class="filter-chip" data-log-filter="zone" aria-pressed="false" data-i18n="profile.filterZone">ゾーン</button>
             <button type="button" class="filter-chip" data-log-filter="set" aria-pressed="false" id="log-filter-set-btn" data-i18n="profile.filterSet">作成</button>
@@ -763,6 +963,14 @@
             <p class="empty-collection-sub" id="logbook-empty-note" data-i18n="profile.emptyDefault">課題のゾーンや完登を記録すると、ここにコレクションが貯まります。</p>
             <button type="button" id="logbook-explore-btn" class="btn-tonal" data-i18n="profile.exploreWalls">課題を探す</button>
           </div>
+        </div>
+
+        <!-- Pinned Gym Crew Shelf (IDEA-16) -->
+        <div class="settings-card crew-card" id="crew-card" hidden>
+          <div class="section-kicker-row">
+            <span class="section-kicker" data-i18n="crew.sectionTitle">仲間（ピン留め）</span>
+          </div>
+          <div class="crew-chips" id="crew-chips"></div>
         </div>
 
         <!-- Earned Quiet Backup Nudge -->
@@ -801,9 +1009,16 @@
               <span class="badge-row-lbl" data-i18n="settings.badgeIcon">バッジアイコン</span>
               <div class="badge-icons" id="badge-icon-picker" role="group" data-i18n-aria="settings.badgeIconAria" aria-label="バッジアイコンを選択"></div>
             </div>
+            <div class="height-input-row">
+              <label class="badge-row-lbl" for="user-height-input" data-i18n="profile.heightLabel">身長（任意・ムーブ参考用）</label>
+              <div class="height-field-unit">
+                <input id="user-height-input" class="text-input is-compact-num" type="number" inputmode="numeric" min="100" max="230" step="1" data-i18n-placeholder="profile.heightPlaceholder" placeholder="例: 168">
+                <span class="sub-meta" data-i18n="profile.heightUnit">cm</span>
+              </div>
+            </div>
             <label class="toggle-row is-compact-toggle" id="use-google-photo-row" hidden>
               <span data-i18n="settings.useGooglePhoto">Googleプロフィール写真を使う</span>
-              <input type="checkbox" class="ios-switch" id="pref-use-google-photo" checked>
+              <input type="checkbox" switch class="ios-switch" id="pref-use-google-photo" checked>
             </label>
           </div>
           <p class="credit-note" data-i18n="settings.identityNote">作成した課題、完登ランキング、初登クレジットに表示されます。</p>
@@ -847,7 +1062,7 @@
                 <span class="settings-row-title" data-i18n="settings.spotlightTitle">ウォール・スポットライト</span>
                 <span class="settings-row-sub" data-i18n="settings.spotlightSub">課題表示中に周囲のホールドを暗くする</span>
               </span>
-              <input type="checkbox" class="ios-switch" id="pref-spotlight" checked>
+              <input type="checkbox" switch class="ios-switch" id="pref-spotlight" checked>
             </label>
 
             <label class="toggle-row">
@@ -855,7 +1070,7 @@
                 <span class="settings-row-title" data-i18n="settings.outlinesTitle">探索時のホールド輪郭</span>
                 <span class="settings-row-sub" data-i18n="settings.outlinesSub">壁の閲覧中もホールドの輪郭をうっすら表示</span>
               </span>
-              <input type="checkbox" class="ios-switch" id="pref-outlines">
+              <input type="checkbox" switch class="ios-switch" id="pref-outlines">
             </label>
 
             <div class="select-row">
@@ -880,7 +1095,7 @@
                 <span class="settings-row-title" data-i18n="settings.hapticsTitle">触覚フィードバック</span>
                 <span class="settings-row-sub" data-i18n="settings.hapticsSub">タップや完登時に軽い振動でお知らせ</span>
               </span>
-              <input type="checkbox" class="ios-switch" id="pref-haptics" checked>
+              <input type="checkbox" switch class="ios-switch" id="pref-haptics" checked>
             </label>
           </div>
         </div>
@@ -945,6 +1160,37 @@
             </span>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
           </button>
+        </div>
+
+        <!-- Group 5: In-App Admin Studio (Strictly hidden unless signed in as Firestore /admins email!) -->
+        <div class="settings-group" id="admin-studio-group" hidden>
+          <div class="section-kicker" data-i18n="admin.studioTitle">管理者スタジオ</div>
+          <div class="settings-card is-menu-card">
+            <button type="button" id="admin-open-balance-btn" class="settings-menu-row">
+              <span class="settings-row-main">
+                <span class="settings-row-title" data-i18n="admin.balanceBtn">課題バランス分析</span>
+                <span class="settings-row-sub" data-i18n="admin.balanceSub">現在の公開課題の分布と、未完登のまま残っている課題を確認できます。</span>
+              </span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <button type="button" id="admin-open-batch-qr-btn" class="settings-menu-row">
+              <span class="settings-row-main">
+                <span class="settings-row-title" data-i18n="admin.batchQrBtn">全壁まとめ印刷 / 課題シール</span>
+                <span class="settings-row-sub" data-i18n="admin.batchQrSub">入口＋A壁〜F壁の一括ポスターや、スタート横に貼れる課題別ミニQRシールを作成できます。</span>
+              </span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <button type="button" id="admin-open-reports-btn" class="settings-menu-row">
+              <span class="settings-row-main">
+                <span class="settings-row-title" data-i18n="admin.reportsBtn">ホールド報告キュー</span>
+                <span class="settings-row-sub" id="admin-reports-sub" data-i18n="admin.reportsEmpty">現在オープンな報告はありません。</span>
+              </span>
+              <span class="settings-row-trail">
+                <span class="admin-open-pill tab-num" id="admin-reports-badge" hidden>0</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </span>
+            </button>
+          </div>
         </div>
 
         <!-- Admin Config Fold -->
@@ -1078,6 +1324,7 @@
             <div class="sub-meta" id="climber-role-sub" data-i18n="climber.subOther">ジムクライマー</div>
           </div>
         </div>
+        <button type="button" id="climber-pin-btn" class="btn-tonal is-sm-btn" hidden data-i18n="crew.pinBtn">仲間に追加</button>
       </div>
 
       <div class="stat-ledger">
@@ -1213,7 +1460,100 @@
     </div>
   </dialog>
 
+  <!-- ======================================================================
+       MODAL 9: GYM PULSE — RECENT SENDS & NEW CLIMBS (IDEA-15)
+       ====================================================================== -->
+  <dialog id="pulse-modal" class="modal-dialog" closedby="any" aria-labelledby="pulse-modal-title">
+    <div class="modal-head">
+      <h2 id="pulse-modal-title" data-i18n="pulse.title">ジムの最新</h2>
+      <div class="modal-head-actions">
+        <button type="button" id="pulse-refresh-btn" class="quiet-link-btn" data-i18n="pulse.refresh">更新</button>
+        <button type="button" class="icon-close-btn" id="pulse-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <p class="modal-sub" data-i18n="pulse.sub">直近の完登・初登と新しく公開された課題</p>
+      <div class="ascents-loading" id="pulse-loading" hidden data-i18n="ascents.loading">ランキングを読み込み中…</div>
+      <ul class="grouped-list collection-list" id="pulse-list"></ul>
+      <p class="empty-log-note" id="pulse-empty" hidden data-i18n="pulse.empty">最近のアクティビティはまだありません</p>
+    </div>
+  </dialog>
+
+  <!-- ======================================================================
+       MODAL 10: SMART WARM-UP LADDER BUILDER (IDEA-7)
+       ====================================================================== -->
+  <dialog id="warmup-modal" class="modal-dialog is-compact" closedby="any" aria-labelledby="warmup-modal-title">
+    <div class="modal-head">
+      <h2 id="warmup-modal-title" data-i18n="explore.warmupTitle">ウォームアップを組む</h2>
+      <button type="button" class="icon-close-btn" id="warmup-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-sub" data-i18n="explore.warmupSub">今日の目標グレードを選ぶと、壁の傾斜に合わせてやさしい順に5本ピックアップします。</p>
+      <div class="field-group">
+        <span class="field-label" data-i18n="explore.targetGrade">今日の目標グレード</span>
+        <div class="grade-pill-grid" id="warmup-grade-grid" role="group"></div>
+      </div>
+      <ul class="grouped-list collection-list" id="warmup-preview-list"></ul>
+      <button type="button" id="warmup-start-btn" class="btn-primary btn-full liquid-press" data-i18n="explore.startWarmup">この5本でスタート</button>
+    </div>
+  </dialog>
+
+  <!-- ======================================================================
+       MODAL 11: REPORT BROKEN / SPINNING HOLD (IDEA-13)
+       ====================================================================== -->
+  <dialog id="report-modal" class="modal-dialog is-compact" closedby="any" aria-labelledby="report-modal-title">
+    <div class="modal-head">
+      <h2 id="report-modal-title" data-i18n="report.title">課題・ホールドの問題を報告</h2>
+      <button type="button" class="icon-close-btn" id="report-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <form id="report-form" class="modal-form">
+      <div class="modal-body">
+        <div class="summary-chip-line" id="report-route-summary"></div>
+        <p class="modal-sub" data-i18n="report.sub">ホールドが回る・欠けている・テープ剥がれなど、ジムスタッフに知らせます。</p>
+        <div class="field-group">
+          <span class="field-label" data-i18n="report.reasonLabel">内容</span>
+          <div class="report-reason-grid" id="report-reason-grid" role="group">
+            <button type="button" class="filter-chip" data-report-reason="spinning" aria-pressed="true" data-i18n="report.reasonSpinning">ホールドが回る</button>
+            <button type="button" class="filter-chip" data-report-reason="broken" aria-pressed="false" data-i18n="report.reasonBroken">破損・ひび割れ</button>
+            <button type="button" class="filter-chip" data-report-reason="missing_tape" aria-pressed="false" data-i18n="report.reasonTape">テープ剥がれ・表示ズレ</button>
+            <button type="button" class="filter-chip" data-report-reason="wrong_holds" aria-pressed="false" data-i18n="report.reasonHolds">登録ホールドの誤り</button>
+            <button type="button" class="filter-chip" data-report-reason="other" aria-pressed="false" data-i18n="report.reasonOther">その他</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <textarea id="report-note-input" class="text-input" rows="2" maxlength="240" data-i18n-placeholder="report.notePlaceholder" placeholder="どのホールドか簡単にメモ（任意）"></textarea>
+        </div>
+        <button type="submit" id="report-submit-btn" class="btn-primary btn-full liquid-press" data-i18n="report.submit">スタッフに報告する</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ======================================================================
+       MODAL 12: ADMIN STUDIO SHEET (Balance Matrix / Batch QR / Reports)
+       ====================================================================== -->
+  <dialog id="admin-modal" class="modal-dialog" closedby="any" aria-labelledby="admin-modal-title">
+    <div class="modal-head">
+      <div class="modal-head-nav">
+        <button type="button" id="admin-modal-back-btn" class="back-link-btn is-compact-back">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          <span data-i18n="gymQr.backSettings">設定</span>
+        </button>
+        <h2 id="admin-modal-title" data-i18n="admin.studioTitle">管理者スタジオ</h2>
+      </div>
+      <button type="button" class="icon-close-btn" id="admin-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="admin-modal-body"></div>
+  </dialog>
+
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=17"></script>
+  <script type="module" src="./app.js?v=19"></script>
 </body>
 </html>

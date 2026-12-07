@@ -1,6 +1,7 @@
 {
-  "name": "Open Climb — Interactive Bouldering Map",
+  "name": "Open Climb 3D — ボルダリングマップ",
   "short_name": "Open Climb",
+  "description": "3D ボルダリングジムマップ・オリジナル課題作成・完登記録・初登ランキング",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#181715",
@@ -10,6 +11,22 @@
       "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml"
+    },
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

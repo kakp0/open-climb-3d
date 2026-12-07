@@ -334,13 +334,26 @@ function buildMatrix(ver, codewords) {
   return bestMat;
 }
 
-export function generateQrSvg(text, { size = 210, quiet = 4, fg = '#0b0e14', bg = '#ffffff' } = {}) {
+export function generateQrMatrix(text) {
   const bytes = new TextEncoder().encode(String(text));
   const encoded = encodeDataCodewords(bytes);
-  if (!encoded) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="${size}" height="${size}" role="img" aria-label="Link too long for QR code"><rect width="180" height="180" rx="12" fill="${bg}"/><text x="90" y="90" text-anchor="middle" font-size="13" fill="${fg}" font-family="sans-serif">Use Copy Link</text></svg>`;
+  if (!encoded) return null;
+  return buildMatrix(encoded.ver, encoded.codewords);
+}
+
+export function generateQrSvg(text, {
+  size = 210,
+  quiet = 4,
+  fg = '#0b0e14',
+  bg = '#ffffff',
+  ariaLabel = 'QR',
+  fallbackLabel = 'Use Copy Link',
+} = {}) {
+  const mat = generateQrMatrix(text);
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  if (!mat) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="${size}" height="${size}" role="img" aria-label="${esc(fallbackLabel)}"><rect width="180" height="180" rx="12" fill="${bg}"/><text x="90" y="94" text-anchor="middle" font-size="13" fill="${fg}" font-family="-apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif">${esc(fallbackLabel)}</text></svg>`;
   }
-  const mat = buildMatrix(encoded.ver, encoded.codewords);
   const N = mat.length;
   const full = N + quiet * 2;
   let d = '';
@@ -351,5 +364,5 @@ export function generateQrSvg(text, { size = 210, quiet = 4, fg = '#0b0e14', bg 
       }
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" width="${size}" height="${size}" shape-rendering="crispEdges" role="img" aria-label="Scannable QR code"><rect width="${full}" height="${full}" fill="${bg}"/><path d="${d}" fill="${fg}"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" width="${size}" height="${size}" shape-rendering="crispEdges" role="img" aria-label="${esc(ariaLabel)}"><rect width="${full}" height="${full}" fill="${bg}"/><path d="${d}" fill="${fg}"/></svg>`;
 }
