@@ -15,15 +15,20 @@ import {
   fetchCloudRouteById,
   fetchUserAscents,
   fetchRouteSends,
+  fetchUserRouteRank,
+  reconcileRouteFirstAscents,
   fetchPublicProfile,
+  hydratePublicProfiles,
   fetchClimberRecentSends,
   saveCloudRoute,
+  batchUpdateOwnedRoutesAuthor,
   deleteCloudRoute,
+  claimOpenPodiumAfterNaming,
   syncAscentToCloud,
   upsertPublicSendDoc,
   saveRuntimeFirebaseConfig,
   clearRuntimeFirebaseConfig,
-} from './cloud.js?v=14';
+} from './cloud.js?v=16';
 
 // Conditional Popover polyfill only when native support is missing
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
@@ -259,6 +264,9 @@ const state = {
   routes: [],
   activeRouteId: null,
   ascents: {},
+  ascentsSyncMeta: { uid: '', lastSyncAtMs: 0 },
+  profileCache: new Map(), // uid -> public /profiles/{uid} doc
+  routeMyRank: new Map(),  // routeId -> { rank, total, atMs }
 
   guestProfile: {
     uid: '',
@@ -280,13 +288,19 @@ const state = {
   themePref: 'dark', // Dark-Mode-First default!
   isPublishing: false,
 
-  logbookFilter: 'all', // 'all' | 'top' | 'zone' | 'set'
+  logbookFilter: 'auto', // 'auto' | 'top' | 'podium' | 'zone' | 'set' | 'all'
+  logbookSort: 'recent', // 'recent' | 'hardest' | 'wall' | 'podiums'
+  logbookProgressMode: 'grades', // 'grades' | 'walls'
   logbookGradeFilter: null,
+  logbookWallFilter: null,
+  logbookMedalFilter: null, // 'fa' | '2nd' | '3rd' | 'flash'
   logbookSearch: '',
 
   ascentsModalRouteId: null,
-  ascentsFilter: 'all',
-  ascentsList: [],
+  ascentsTab: 'tops', // 'tops' | 'zones'
+  ascentsTopsList: [],
+  ascentsZonesList: [],
+  ascentsZonesLoadedFor: null,
 
   climberProfileUid: null,
   climberTab: 'sets',
@@ -301,6 +315,9 @@ let camTween = null;
 let toastTimer = null;
 let toastActionCb = null;
 let nameSavedTimer = null;
+let badgeSyncDebounceTimer = null;
+let authSyncQueue = Promise.resolve();
+let myRankObserver = null;
 let revealTimers = [];
 let activeRevealDelayTimer = null;
 let currentOffsetY = 0;
@@ -575,6 +592,8 @@ function syncAllLiquidThumbs(instant = true) {
     ['setter-tools-track', 'setter-tool-thumb', getActiveSetterToolBtn()],
     ['category-tablist', 'category-tab-thumb', document.getElementById(state.activeTab === 'gym' ? 'tab-gym' : 'tab-custom')],
     ['profile-tab-bar', 'profile-tab-thumb', document.getElementById(state.profileTab === 'settings' ? 'ptab-settings' : 'ptab-logbook')],
+    ['progress-mode-bar', 'progress-mode-thumb', document.getElementById(state.logbookProgressMode === 'walls' ? 'pmode-walls' : 'pmode-grades')],
+    ['ascents-tab-bar', 'ascents-tab-thumb', document.getElementById(state.ascentsTab === 'zones' ? 'atab-zones' : 'atab-tops')],
     ['climber-tab-bar', 'climber-tab-thumb', document.getElementById(state.climberTab === 'sends' ? 'ctab-sends' : 'ctab-sets')],
     ['theme-seg-control', 'theme-seg-thumb', document.querySelector(`#theme-seg-control button[data-theme-choice="${state.themePref}"]`)],
     ['grade-scale-control', 'grade-scale-thumb', document.querySelector(`#grade-scale-control button[data-grade-scale="${state.prefs.gradeScale}"]`)],
@@ -643,6 +662,7 @@ function getCurrentIdentity() {
       isLinked: true,
       isCloud: true,
       isAnonymous: false,
+      isAdmin: Boolean(state.cloudUser.isAdmin),
       hasCustomName: true,
     };
   }
@@ -661,6 +681,7 @@ function getCurrentIdentity() {
     isLinked: false,
     isCloud: Boolean(anonUid),
     isAnonymous: Boolean(anonUid),
+    isAdmin: false,
     hasCustomName,
   };
 }
@@ -709,7 +730,19 @@ function loadLocalStore() {
   }
   try {
     const a = JSON.parse(localStorage.getItem(ASCENTS_KEY) || 'null');
-    if (a && typeof a === 'object') state.ascents = a;
+    if (a && typeof a === 'object') {
+      if (a.items && typeof a.items === 'object') {
+        state.ascents = a.items;
+        state.ascentsSyncMeta = {
+          uid: String(a.uid || ''),
+          lastSyncAtMs: Number(a.lastSyncAtMs || 0),
+        };
+      } else {
+        // Seamless v6 flat map migration
+        state.ascents = a;
+        state.ascentsSyncMeta = { uid: '', lastSyncAtMs: 0 };
+      }
+    }
   } catch (_) {}
 }
 
@@ -725,7 +758,13 @@ function saveLocalRoutes() {
 }
 
 function saveLocalAscents() {
-  try { localStorage.setItem(ASCENTS_KEY, JSON.stringify(state.ascents)); } catch (_) {}
+  try {
+    localStorage.setItem(ASCENTS_KEY, JSON.stringify({
+      uid: state.ascentsSyncMeta.uid || '',
+      lastSyncAtMs: Number(state.ascentsSyncMeta.lastSyncAtMs || 0),
+      items: state.ascents,
+    }));
+  } catch (_) {}
 }
 
 function saveGuestProfile() {
@@ -1400,10 +1439,12 @@ function getUnobstructedWindow() {
       const visSheetH = getBrowseSheetTargetHeightPx();
       bottomPad = Math.max(120, Math.min(H - topPad - 130, visSheetH + 6));
     } else if (state.appMode === 'climb') {
+      const lbBar = document.getElementById('mobile-leaderboard-bar');
+      const lbExtra = (lbBar && !lbBar.hidden) ? 38 : 0;
       const betaDrawer = document.getElementById('mobile-beta-drawer');
       const betaInner = document.getElementById('mobile-beta-inner');
       const extraBeta = (betaDrawer?.dataset.open === 'true' && betaInner) ? betaInner.scrollHeight : 0;
-      bottomPad = Math.max(136, 140 + extraBeta);
+      bottomPad = Math.max(136, 136 + lbExtra + extraBeta);
     } else if (state.appMode === 'create') {
       const dock = document.getElementById('setter-dock-wrap');
       const dockH = dock ? dock.offsetHeight : 156;
@@ -2357,6 +2398,20 @@ function enterClimbMode(route, { fly = true, slideDir = 0 } = {}) {
       updateCameraTargetOffset(false);
       flyCameraToRoute(route);
     });
+  }
+
+  // Silently hydrate live /profiles/{uid} for setter & podium (10-min cached, 0 send fanout!)
+  if (route.source === 'cloud' && isCloudReady()) {
+    const uids = [route.setterUid, ...(route.firstAscents || []).map((f) => f?.uid)].filter(Boolean);
+    if (uids.length) {
+      hydratePublicProfiles(uids).then((pMap) => {
+        if (!pMap || !pMap.size) return;
+        for (const [u, prof] of pMap.entries()) state.profileCache.set(u, prof);
+        if (state.appMode === 'climb' && state.activeRouteId === route.id) {
+          renderClimbView();
+        }
+      }).catch(() => {});
+    }
   }
 }
 
@@ -3489,7 +3544,7 @@ function routeHasZoneHold(route) {
 }
 
 function isRouteOwnedByMe(route) {
-  if (!route || route.source === 'seed') return false;
+  if (!route || route.source === 'seed' || route.isOfficial) return false;
   if (route.source === 'local') return !String(route.id).startsWith('shared_');
   const me = getCurrentIdentity();
   return Boolean(me.isCloud && route.setterUid && route.setterUid === me.uid);
@@ -3499,7 +3554,64 @@ function canEditRoute(route) {
   if (!route || route.source === 'seed') return false;
   if (route.source === 'local') return true;
   const me = getCurrentIdentity();
-  return Boolean(me.isCloud && route.setterUid && route.setterUid === me.uid);
+  if (me.isAdmin) return true;
+  return Boolean(me.isCloud && !route.isOfficial && route.setterUid && route.setterUid === me.uid);
+}
+
+function isOfficialSetterRoute(route) {
+  if (!route) return true;
+  if (route.isOfficial) return true;
+  if (!route.setterUid && (!route.setterName || route.setterName === 'Home Gym' || route.setterName === 'Wall Tape')) {
+    return true;
+  }
+  return false;
+}
+
+function getUserPodiumRank(route, uid) {
+  if (!route || !uid || route.source !== 'cloud') return 0;
+  const fas = Array.isArray(route.firstAscents) ? route.firstAscents : [];
+  const idx = fas.findIndex((f) => f && f.uid === uid);
+  return idx >= 0 && idx < 3 ? idx + 1 : 0;
+}
+
+function formatPodiumLabel(rank, { short = false } = {}) {
+  if (rank === 1) return short ? '★ FA' : 'First Ascent';
+  if (rank === 2) return short ? '2nd' : '2nd Ascent';
+  if (rank === 3) return short ? '3rd' : '3rd Ascent';
+  return '';
+}
+
+function getEffectiveProfileFor(uid, fallback = {}) {
+  const me = getCurrentIdentity();
+  if (uid && uid === me.uid) {
+    return {
+      uid: me.uid,
+      name: me.hasCustomName || me.isLinked ? me.name : (fallback.name || 'Climber'),
+      photo: me.photo,
+      avatarColor: me.avatarColor,
+      avatarIcon: me.avatarIcon,
+      useGooglePhoto: me.useGooglePhoto,
+    };
+  }
+  const cached = uid ? state.profileCache.get(uid) : null;
+  if (cached) {
+    return {
+      uid,
+      name: cached.displayName || fallback.name || 'Climber',
+      photo: cached.photoURL || '',
+      avatarColor: cached.avatarColor || fallback.avatarColor || '',
+      avatarIcon: cached.avatarIcon || fallback.avatarIcon || 'initials',
+      useGooglePhoto: typeof cached.useGooglePhoto === 'boolean' ? cached.useGooglePhoto : Boolean(cached.photoURL),
+    };
+  }
+  return {
+    uid: uid || '',
+    name: fallback.name || 'Climber',
+    photo: fallback.photo || '',
+    avatarColor: fallback.avatarColor || '',
+    avatarIcon: fallback.avatarIcon || 'initials',
+    useGooglePhoto: Boolean(fallback.photo),
+  };
 }
 
 function getFilteredRoutesForTab(category) {
@@ -3576,17 +3688,56 @@ async function toggleAscent(kind, evt = null) {
     next = prev === 'top' ? 'none' : 'top';
   }
 
+  const me = getCurrentIdentity();
+
+  // Accidental chalky-hand un-top protection for Podium spots (always) & historical cloud tops (> 5m)
+  if (prev === 'top' && next !== 'top') {
+    const myPodiumRank = getUserPodiumRank(route, me.uid);
+    const toppedAtMs = toEpochMs(state.ascents[route.id]?.toppedAt);
+    const isHistoricalCloudTop = route.source === 'cloud' && toppedAtMs > 0 && (Date.now() - toppedAtMs) > 5 * 60_000;
+    if (myPodiumRank > 0) {
+      const rankLabel = myPodiumRank === 1 ? 'First Ascent (★ FA)' : myPodiumRank === 2 ? '2nd Ascent' : '3rd Ascent';
+      const ok = await confirmAction({
+        title: `Remove your ${rankLabel}?`,
+        desc: `Clearing your Top forfeits your ${rankLabel} podium spot on "${route.name}". Re-topping later records a new timestamp.`,
+        okLabel: 'Remove Top',
+        cancelLabel: 'Keep Top',
+      });
+      if (!ok) return;
+    } else if (isHistoricalCloudTop) {
+      const ok = await confirmAction({
+        title: 'Remove this Top?',
+        desc: `Clearing your Top on "${route.name}" removes your completion timestamp. Re-topping later resets your leaderboard position.`,
+        okLabel: 'Remove Top',
+        cancelLabel: 'Keep Top',
+      });
+      if (!ok) return;
+    }
+  }
+
   haptic(next === 'top' ? [14, 34, 20] : 12);
-  const prevFlash = Boolean(state.ascents[route.id]?.flash);
+  const existingAsc = state.ascents[route.id] || {};
+  const prevFlash = Boolean(existingAsc.flash);
   const nextFlash = next === 'top' ? prevFlash : false;
+  const nowMs = Date.now();
   state.ascents[route.id] = {
+    routeId: route.id,
     status: next,
     flash: nextFlash,
     gradeIndex: route.gradeIndex,
     grade: route.grade,
-    zonedAt: next === 'zone' || next === 'top' ? (toEpochMs(state.ascents[route.id]?.zonedAt) || Date.now()) : null,
-    toppedAt: next === 'top' ? Date.now() : null,
-    updatedAt: Date.now(),
+    category: route.category === 'gym' ? 'gym' : 'custom',
+    zonedAt: next === 'zone' || next === 'top' ? (toEpochMs(existingAsc.zonedAt) || nowMs) : null,
+    toppedAt: next === 'top' ? (prev === 'top' ? (toEpochMs(existingAsc.toppedAt) || nowMs) : nowMs) : null,
+    updatedAt: nowMs,
+    routeName: route.name || '',
+    routeFocus: route.focus || 'wall_D',
+    routeSetterName: route.setterName || '',
+    tapeColor: route.tapeColor || '',
+    tapeLabel: route.tapeLabel || '',
+    _dirty: true,
+    _syncedUid: existingAsc._syncedUid || '',
+    _sendPublished: Boolean(existingAsc._sendPublished && next !== 'none'),
   };
   saveLocalAscents();
 
@@ -3599,22 +3750,29 @@ async function toggleAscent(kind, evt = null) {
     if (zoneHoldId) fireHoldShockwave(zoneHoldId, '#6D28D9', true);
   }
 
-  // Strict FA integrity: use me.isLinked or explicit custom name — NEVER stamp anonymous "FA Climber"!
-  const me = getCurrentIdentity();
-  const eligibleForFa = me.isLinked || (me.hasCustomName && route.source !== 'seed');
+  // Strict FA integrity: Cloud routes ONLY (zero phantom local FA on un-seeded starter climbs!)
+  const eligibleForFa = route.source === 'cloud' && (me.isLinked || me.hasCustomName);
   let fas = Array.isArray(route.firstAscents) ? [...route.firstAscents] : [];
   let claimedRank = 0;
 
   if (prev !== 'top' && next === 'top') {
     route.topCount = (route.topCount || 0) + 1;
     if (eligibleForFa && fas.length < 3 && !fas.some((e) => e.uid === me.uid)) {
-      fas.push({ uid: me.uid, name: me.name, photo: me.photo, at: Date.now() });
+      fas.push({
+        uid: me.uid,
+        name: me.name,
+        photo: me.photo,
+        avatarColor: me.avatarColor,
+        avatarIcon: me.avatarIcon,
+        at: nowMs,
+      });
       route.firstAscents = fas;
       claimedRank = fas.length;
     }
   } else if (prev === 'top' && next !== 'top') {
     route.topCount = Math.max(0, (route.topCount || 0) - 1);
     route.firstAscents = fas.filter((e) => e.uid !== me.uid);
+    state.routeMyRank.delete(route.id);
   }
 
   if (prev === 'none' && (next === 'zone' || next === 'top')) {
@@ -3629,14 +3787,15 @@ async function toggleAscent(kind, evt = null) {
   renderAccountModalStats();
 
   if (next === 'top') {
-    if (!me.isLinked && !me.hasCustomName) {
-      showToast(`Topped ${route.name}`, 3200, {
-        actionLabel: 'Add name',
-        onAction: () => openProfileModal('settings', { focusName: true }),
+    if (route.source === 'cloud' && !me.isLinked && !me.hasCustomName) {
+      const podiumOpen = (route.firstAscents?.length || 0) < 3;
+      showToast(`Topped ${route.name}`, 3600, {
+        actionLabel: podiumOpen ? 'Claim' : 'Add Name',
+        onAction: () => openAscentsModal(route, { focusClaim: true }),
       });
     } else {
-      const badge = claimedRank === 1 ? ' · First Ascent' : claimedRank > 1 ? ` · #${claimedRank} Ascent` : '';
-      showToast(`Topped ${route.name}${badge}`, 2200);
+      const badge = claimedRank === 1 ? ' · ★ First Ascent' : claimedRank === 2 ? ' · 2nd Ascent' : claimedRank === 3 ? ' · 3rd Ascent' : '';
+      showToast(`Topped ${route.name}${badge}`, 2400);
     }
   } else if (next === 'zone') {
     showToast(`Zoned ${route.name}`, 1500);
@@ -3651,12 +3810,21 @@ async function toggleAscent(kind, evt = null) {
       avatarIcon: me.avatarIcon,
       photo: me.photo,
       flash: nextFlash,
-      allowFaClaim: me.isLinked || me.hasCustomName,
+      allowFaClaim: eligibleForFa,
     });
+    if (state.ascents[route.id]) {
+      state.ascents[route.id]._dirty = false;
+      state.ascents[route.id]._syncedUid = state.authSession.uid;
+      state.ascents[route.id]._sendPublished = Boolean(res?.sendPublished);
+      saveLocalAscents();
+    }
     if (res) {
       route.topCount = res.topCount;
       route.zoneCount = res.zoneCount;
       route.firstAscents = res.firstAscents;
+      if (res.claimedRank > 0) {
+        state.routeMyRank.set(route.id, { rank: res.claimedRank, total: res.topCount, atMs: nowMs });
+      }
       renderClimbView();
       renderRouteLists();
       renderAccountModalStats();
@@ -3671,6 +3839,7 @@ async function toggleFlash() {
   const nextFlash = !isRouteFlashed(route.id);
   state.ascents[route.id].flash = nextFlash;
   state.ascents[route.id].updatedAt = Date.now();
+  state.ascents[route.id]._dirty = true;
   saveLocalAscents();
   haptic(10);
   renderClimbView();
@@ -3680,7 +3849,7 @@ async function toggleFlash() {
 
   if (state.authSession && isCloudReady()) {
     const me = getCurrentIdentity();
-    await syncAscentToCloud(route, 'top', 'top', {
+    const res = await syncAscentToCloud(route, 'top', 'top', {
       climberName: me.hasCustomName ? me.name : '',
       avatarColor: me.avatarColor,
       avatarIcon: me.avatarIcon,
@@ -3688,6 +3857,12 @@ async function toggleFlash() {
       flash: nextFlash,
       allowFaClaim: false,
     });
+    if (state.ascents[route.id]) {
+      state.ascents[route.id]._dirty = false;
+      state.ascents[route.id]._syncedUid = state.authSession.uid;
+      if (res) state.ascents[route.id]._sendPublished = Boolean(res.sendPublished);
+      saveLocalAscents();
+    }
   }
 }
 
@@ -3771,13 +3946,19 @@ function renderSingleRouteList(category, listElId, filterElId) {
     return;
   }
 
+  const me = getCurrentIdentity();
   for (const r of filtered) {
     const g = getGradeInfo(r.gradeIndex);
     const st = getAscentStatus(r.id);
     const flashed = isRouteFlashed(r.id);
     const wallTxt = WALL_LABELS[r.focus] || 'Gym';
     const holdN = Object.keys(r.holds || {}).length;
-    const sendsTxt = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : `${holdN} holds`;
+    const isFaOpen = r.source === 'cloud' && Number(r.topCount || 0) === 0;
+    const sendsHtml = r.topCount > 0
+      ? escapeHtml(`${r.topCount} top${r.topCount === 1 ? '' : 's'}`)
+      : isFaOpen
+        ? `<span class="fa-open-cue">★ FA open</span>`
+        : escapeHtml(`${holdN} holds`);
 
     const li = document.createElement('li');
     const btn = document.createElement('button');
@@ -3788,15 +3969,22 @@ function renderSingleRouteList(category, listElId, filterElId) {
       ? `<span class="tape-dot" style="background:${escapeHtml(r.tapeColor)}" aria-hidden="true"></span>`
       : '';
 
-    const statusHtml = st === 'top'
-      ? (flashed
-        ? `<span class="row-status-tag is-flash">⚡ Flash</span>`
-        : `<span class="row-status-tag is-top">Topped</span>`)
-      : st === 'zone'
-        ? `<span class="row-status-tag is-zone">Zoned</span>`
-        : '';
+    const myPodium = st === 'top' ? getUserPodiumRank(r, me.uid) : 0;
+    let statusHtml = '';
+    if (st === 'top') {
+      if (myPodium >= 1 && myPodium <= 3) {
+        const mLabel = formatPodiumLabel(myPodium, { short: true });
+        statusHtml = `<span class="row-status-tag is-medal-${myPodium}">${mLabel}${flashed ? ' · ⚡' : ''}</span>`;
+      } else if (flashed) {
+        statusHtml = `<span class="row-status-tag is-flash">⚡ Flash</span>`;
+      } else {
+        statusHtml = `<span class="row-status-tag is-top">Topped</span>`;
+      }
+    } else if (st === 'zone') {
+      statusHtml = `<span class="row-status-tag is-zone">Zoned</span>`;
+    }
 
-    const setterPart = (r.setterName && r.setterName !== 'Home Gym' && r.setterName !== 'Wall Tape')
+    const setterPart = (!isOfficialSetterRoute(r) && r.setterName)
       ? ` · ${escapeHtml(r.setterName)}`
       : '';
     const tapePart = r.category === 'gym' && r.tapeLabel ? ` · ${escapeHtml(r.tapeLabel)}` : '';
@@ -3806,7 +3994,7 @@ function renderSingleRouteList(category, listElId, filterElId) {
         <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
         <span class="route-row-text">
           <span class="route-row-name">${escapeHtml(r.name)}</span>
-          <span class="route-row-sub">${tapeDot}${escapeHtml(wallTxt)}${tapePart}${setterPart} · ${escapeHtml(sendsTxt)}</span>
+          <span class="route-row-sub">${tapeDot}${escapeHtml(wallTxt)}${tapePart}${setterPart} · ${sendsHtml}</span>
         </span>
       </span>
       <span class="route-row-trail">
@@ -3851,6 +4039,98 @@ function buildRoleLegendItems(holdsMap) {
   return items;
 }
 
+/** Render a chronological 3-column Horizontal Podium (★ FA | 2nd | 3rd) with muted Apple metallics */
+function renderPodiumGrid(hostEl, route, entries, { compact = false, onOpenClimber = null, onOpenLeaderboard = null } = {}) {
+  if (!hostEl) return;
+  hostEl.innerHTML = '';
+
+  const slots = [
+    { rank: 1, label: '★ FA', openLabel: 'FA Open', cls: 'is-gold', ring: 'is-ring-1' },
+    { rank: 2, label: '2nd',  openLabel: '2nd Open', cls: 'is-silver', ring: 'is-ring-2' },
+    { rank: 3, label: '3rd',  openLabel: '3rd Open', cls: 'is-bronze', ring: 'is-ring-3' },
+  ];
+
+  // Compact desktop card at 0 tops shows a single calm champagne-gold FA open callout
+  if (compact && (!entries || entries.length === 0)) {
+    const invite = document.createElement('button');
+    invite.type = 'button';
+    invite.className = 'podium-card is-gold';
+    invite.style.gridColumn = '1 / -1';
+    invite.style.flexDirection = 'row';
+    invite.style.justifyContent = 'space-between';
+    invite.style.padding = '0.58rem 0.78rem';
+    invite.innerHTML = `
+      <span style="display:inline-flex;align-items:center;gap:0.42rem;min-width:0;">
+        <span class="podium-rank">★ FA</span>
+        <span class="podium-name">First Ascent Open</span>
+      </span>
+      <span class="podium-sub-tag">Be first ›</span>
+    `;
+    invite.addEventListener('click', () => onOpenLeaderboard?.());
+    hostEl.appendChild(invite);
+    return;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const slot = slots[i];
+    const raw = entries?.[i];
+    if (!raw || !raw.name) {
+      const openEl = document.createElement('div');
+      openEl.className = 'podium-card is-open';
+      openEl.innerHTML = `
+        <span class="podium-rank">${slot.label}</span>
+        <span class="podium-name">${slot.openLabel}</span>
+      `;
+      hostEl.appendChild(openEl);
+      continue;
+    }
+
+    const prof = getEffectiveProfileFor(raw.uid, {
+      name: raw.name,
+      photo: raw.photo || '',
+      avatarColor: raw.avatarColor || '',
+      avatarIcon: raw.avatarIcon || 'initials',
+    });
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `podium-card ${slot.cls}`;
+    card.innerHTML = `<span class="podium-rank">${slot.label}</span>`;
+
+    const av = document.createElement('span');
+    av.className = `avatar-dot ${compact ? 'is-xs' : 'is-sm'} ${slot.ring}`;
+    av.setAttribute('aria-hidden', 'true');
+    renderAvatarBadge(av, prof);
+    card.appendChild(av);
+
+    const nm = document.createElement('span');
+    nm.className = 'podium-name';
+    nm.textContent = prof.name;
+    card.appendChild(nm);
+
+    // Subtle secondary tag: Self-FA Setter cue, ⚡ Flash, or relative time
+    const isSetter = Boolean(route.setterUid && raw.uid && raw.uid === route.setterUid);
+    const sub = document.createElement('span');
+    sub.className = 'podium-sub-tag';
+    if (raw.flash) {
+      sub.classList.add('is-flash-sub');
+      sub.textContent = isSetter ? 'Setter · ⚡' : '⚡ Flash';
+    } else if (isSetter) {
+      sub.textContent = 'Setter';
+    } else {
+      const when = formatRelativeTime(raw.atMs || raw.at);
+      sub.textContent = when || (compact ? '' : 'Topped');
+    }
+    if (sub.textContent) card.appendChild(sub);
+
+    card.addEventListener('click', () => {
+      if (raw.uid && onOpenClimber) onOpenClimber(raw.uid, prof);
+      else onOpenLeaderboard?.();
+    });
+    hostEl.appendChild(card);
+  }
+}
+
 function renderClimbView() {
   const r = getActiveRoute();
   if (!r) return;
@@ -3862,8 +4142,9 @@ function renderClimbView() {
   const editable = canEditRoute(r);
   const wallTxt = WALL_LABELS[r.focus] || 'Gym';
   const holdN = Object.keys(r.holds || {}).length;
-  const sendsText = r.topCount > 0 ? `${r.topCount} send${r.topCount === 1 ? '' : 's'}` : `${holdN} holds`;
   const notesText = r.notes || 'All marked holds are hand & foot OK unless tagged otherwise.';
+  const isCloudRoute = r.source === 'cloud';
+  const officialSetter = isOfficialSetterRoute(r);
 
   const list = getFilteredRoutesForTab(r.category);
   const idx = list.findIndex((x) => x.id === r.id);
@@ -3879,7 +4160,39 @@ function renderClimbView() {
     if (b) b.disabled = !hasNext;
   }
 
-  // ---- Mobile Climb Deck (now includes Gym Tape indicator too!) ----
+  // Hydrated neutral Setter attribution (never gold; static for official Gym Circuit!)
+  const me = getCurrentIdentity();
+  const setterProf = officialSetter
+    ? {
+        name: r.setterName === 'Wall Tape' ? 'Gym Circuit' : (r.setterName || 'Gym Circuit'),
+        photo: '',
+        avatarColor: '#57534E',
+        avatarIcon: 'summit',
+        useGooglePhoto: false,
+      }
+    : getEffectiveProfileFor(r.setterUid, {
+        name: r.setterName || 'Climber',
+        photo: r.setterPhoto || '',
+        avatarColor: r.setterAvatarColor || '',
+        avatarIcon: r.setterAvatarIcon || 'initials',
+      });
+
+  renderAvatarBadge(document.getElementById('mobile-setter-avatar'), setterProf);
+  renderAvatarBadge(document.getElementById('desk-setter-avatar'), setterProf);
+  const setterLabelTxt = officialSetter ? setterProf.name : `Set by ${setterProf.name}`;
+  document.getElementById('mobile-setter-label').textContent = setterLabelTxt;
+
+  const mobileSetterBtn = document.getElementById('mobile-setter-btn');
+  const deskSetterBtn = document.getElementById('desk-setter-btn');
+  const canInspectSetter = !officialSetter && Boolean(r.setterUid || r.setterName);
+  mobileSetterBtn?.classList.toggle('is-static', !canInspectSetter);
+  deskSetterBtn?.classList.toggle('is-static', !canInspectSetter);
+  const mChev = document.getElementById('mobile-setter-chev');
+  const dChev = document.getElementById('desk-setter-chev');
+  if (mChev) mChev.hidden = !canInspectSetter;
+  if (dChev) dChev.hidden = !canInspectSetter;
+
+  // ---- Mobile Climb Deck Row 1 ----
   const mGrade = document.getElementById('mobile-climb-grade');
   mGrade.className = `grade-swatch ${g.cls}`;
   mGrade.innerHTML = formatGradeHtml(g);
@@ -3889,27 +4202,78 @@ function renderClimbView() {
     ? `<span class="tape-dot" style="background:${escapeHtml(r.tapeColor || '#16A34A')}"></span>${escapeHtml(r.tapeLabel)} · `
     : '';
   document.getElementById('mobile-climb-meta').innerHTML =
-    `${tapeInline}${escapeHtml(wallTxt)} · ${escapeHtml(r.setterName || 'Gym')} · ${escapeHtml(sendsText)}`;
+    `${tapeInline}${escapeHtml(wallTxt)} · ${escapeHtml(setterLabelTxt)}`;
   document.getElementById('mobile-beta-notes').textContent = notesText;
   document.getElementById('mobile-beta-edit-btn').hidden = !editable;
+  document.getElementById('mobile-drawer-foot').hidden = !editable;
 
-  // Setter row (interactive if setterUid is present!)
-  const me = getCurrentIdentity();
-  const isMeSetter = r.setterUid && r.setterUid === me.uid;
-  const setterBadgeOpts = {
-    name: r.setterName || 'Home Gym',
-    photo: isMeSetter ? me.photo : (r.setterPhoto || ''),
-    avatarColor: isMeSetter ? me.avatarColor : '',
-    avatarIcon: isMeSetter ? me.avatarIcon : 'initials',
-    useGooglePhoto: isMeSetter ? me.useGooglePhoto : true,
-  };
-  renderAvatarBadge(document.getElementById('mobile-setter-avatar'), setterBadgeOpts);
-  renderAvatarBadge(document.getElementById('desk-setter-avatar'), setterBadgeOpts);
-  document.getElementById('mobile-setter-label').textContent = `Set by ${r.setterName || 'Home Gym'}`;
-  const canInspectSetter = Boolean(r.setterUid || r.setterName);
-  document.getElementById('mobile-setter-chev').hidden = !canInspectSetter;
+  // ---- Verified Podium & Counts ----
+  const fas = (Array.isArray(r.firstAscents) ? r.firstAscents : [])
+    .filter((f) => f && f.name && f.name.toLowerCase() !== 'guest')
+    .slice(0, 3);
+  const mySt = getAscentStatus(r.id);
+  const effTopCount = Math.max(Number(r.topCount || 0), mySt === 'top' ? 1 : 0);
+  const effZoneCount = Math.max(Number(r.zoneCount || 0), mySt !== 'none' ? 1 : 0);
+  const zoneOnlyCount = Math.max(0, effZoneCount - effTopCount);
+  const myPodiumRank = mySt === 'top' ? getUserPodiumRank(r, me.uid) : 0;
+  const cachedRankObj = state.routeMyRank.get(r.id);
+  const myExactRank = myPodiumRank || (mySt === 'top' && cachedRankObj?.rank ? cachedRankObj.rank : 0);
 
-  // ---- Desktop Inspector ----
+  // ---- Mobile Climb Deck Row 2: 1-Tap Podium & Leaderboard Bar (Cloud Climbs ONLY!) ----
+  const lbBar = document.getElementById('mobile-leaderboard-bar');
+  const prevLbHidden = lbBar.hidden;
+  lbBar.hidden = !isCloudRoute;
+  if (isCloudRoute) {
+    const lbLeft = document.getElementById('mobile-lb-left');
+    const lbCount = document.getElementById('mobile-lb-count');
+    lbLeft.innerHTML = '';
+    lbCount.classList.remove('is-my-rank');
+
+    if (fas.length === 0) {
+      lbLeft.innerHTML = `<span class="mlb-fa-open">★ First Ascent open</span>`;
+      lbCount.textContent = effTopCount > 0
+        ? `${effTopCount} Top${effTopCount === 1 ? '' : 's'}`
+        : (zoneOnlyCount > 0 ? `${zoneOnlyCount} Zone${zoneOnlyCount === 1 ? '' : 's'}` : 'Leaderboard');
+    } else {
+      const stack = document.createElement('span');
+      stack.className = 'podium-avatar-stack';
+      stack.setAttribute('aria-hidden', 'true');
+      const names = [];
+      fas.forEach((f, i) => {
+        const p = getEffectiveProfileFor(f.uid, f);
+        names.push(p.name.split(' ')[0]);
+        const av = document.createElement('span');
+        av.className = `avatar-dot is-xs is-ring-${i + 1}`;
+        av.style.zIndex = String(3 - i);
+        renderAvatarBadge(av, p);
+        stack.appendChild(av);
+      });
+      lbLeft.appendChild(stack);
+
+      const sum = document.createElement('span');
+      sum.className = 'mlb-summary';
+      if (fas.length === 1) {
+        sum.innerHTML = `FA ${escapeHtml(names[0])} <span class="mlb-dim">· 2nd open</span>`;
+      } else if (fas.length === 2) {
+        sum.innerHTML = `${escapeHtml(names[0])}, ${escapeHtml(names[1])} <span class="mlb-dim">· 3rd open</span>`;
+      } else {
+        sum.textContent = names.join(', ');
+      }
+      lbLeft.appendChild(sum);
+
+      if (myExactRank >= 4) {
+        lbCount.classList.add('is-my-rank');
+        lbCount.textContent = `You #${myExactRank} · ${effTopCount}`;
+      } else {
+        lbCount.textContent = `${effTopCount} Top${effTopCount === 1 ? '' : 's'}`;
+      }
+    }
+  }
+  if (prevLbHidden !== lbBar.hidden && !isDesktopLayout()) {
+    updateCameraTargetOffset(false);
+  }
+
+  // ---- Desktop Inspector Hero, Above-the-Fold Leaderboard Card & Merged Beta/Holds Card ----
   const dGrade = document.getElementById('desk-climb-grade');
   dGrade.className = `grade-swatch is-lg ${g.cls}`;
   dGrade.innerHTML = formatGradeHtml(g);
@@ -3922,80 +4286,87 @@ function renderClimbView() {
     dTape.hidden = true;
   }
   document.getElementById('desk-climb-name').textContent = r.name;
-  document.getElementById('desk-climb-meta').textContent = `Set by ${r.setterName || 'Gym'} · ${holdN} holds`;
+  document.getElementById('desk-climb-meta').textContent = `${setterLabelTxt} · ${holdN} holds`;
   document.getElementById('desk-climb-notes').textContent = notesText;
 
-  const mySt = getAscentStatus(r.id);
-  const effTopCount = Math.max(Number(r.topCount || 0), mySt === 'top' ? 1 : 0);
-  const effZoneCount = Math.max(Number(r.zoneCount || 0), mySt !== 'none' ? 1 : 0);
-  const totalAscents = effTopCount + Math.max(0, effZoneCount - effTopCount);
-  const sendsLabel = effTopCount > 0
-    ? `${effTopCount} Topped`
-    : (totalAscents > 0 ? `${totalAscents} Zoned` : 'Ascents');
-  document.getElementById('desk-sends-count').textContent = totalAscents > 0 ? `${sendsLabel} ›` : 'View ›';
-  document.getElementById('mobile-sends-label').textContent = sendsLabel;
-
-  // Hold Key
+  // Hold Key (merged cleanly inside #desk-beta-card)
   const legendItems = buildRoleLegendItems(r.holds);
   const legendHtml = legendItems.map((it) =>
     `<span class="legend-item"><span class="role-dot" style="background:${it.color}"></span><span>${it.label}</span></span>`
   ).join('');
   document.getElementById('desk-role-legend').innerHTML = legendHtml;
   document.getElementById('mobile-role-legend').innerHTML = legendHtml;
+  const sep = document.getElementById('desk-legend-sep');
+  if (sep) sep.hidden = legendItems.length === 0;
 
-  // Verified First Ascent Podium (interactive badges on Desktop; whole row opens Ascents Sheet on Mobile!)
-  const fas = (Array.isArray(r.firstAscents) ? r.firstAscents : []).filter((f) => f && f.name && f.name.toLowerCase() !== 'guest');
-  const medals = ['FA', '#2', '#3'];
-  const mobileFaHtml = fas.length
-    ? fas.slice(0, 2).map((f, i) => `<span class="fa-badge is-sm"><span>${medals[i]}</span><span>${escapeHtml(f.name)}</span></span>`).join('')
-    : `<span class="fa-empty">${r.source === 'cloud' ? 'First Ascent open' : 'Community ascents'}</span>`;
-  document.getElementById('mobile-fa-row').innerHTML = mobileFaHtml;
+  // Above-the-Fold Desktop Leaderboard Card (Cloud climbs ONLY!)
+  const deskLbCard = document.getElementById('desk-leaderboard-card');
+  deskLbCard.hidden = !isCloudRoute;
+  if (isCloudRoute) {
+    const countTxt = effTopCount > 0
+      ? `${effTopCount} Top${effTopCount === 1 ? '' : 's'} ›`
+      : (zoneOnlyCount > 0 ? `${zoneOnlyCount} Zone${zoneOnlyCount === 1 ? '' : 's'} ›` : 'View all ›');
+    document.getElementById('desk-sends-count').textContent = countTxt;
 
-  const deskFaRow = document.getElementById('desk-fa-row');
-  deskFaRow.innerHTML = '';
-  if (fas.length) {
-    fas.slice(0, 3).forEach((f, i) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'fa-badge is-clickable';
-      btn.innerHTML = `<span>${medals[i]}</span><span>${escapeHtml(f.name)}</span>`;
-      btn.addEventListener('click', () => {
-        if (f.uid) openClimberModal(f.uid, { name: f.name, photo: f.photo || '' });
-        else openAscentsModal(r);
-      });
-      deskFaRow.appendChild(btn);
+    renderPodiumGrid(document.getElementById('desk-podium-grid'), r, fas, {
+      compact: true,
+      onOpenClimber: (uid, prof) => openClimberModal(uid, prof, { fromRouteId: r.id }),
+      onOpenLeaderboard: () => openAscentsModal(r),
     });
-  } else {
-    deskFaRow.innerHTML = `<span class="fa-empty">${r.source === 'cloud' ? 'First Ascent open — be the first to top it' : 'Log your send to track progress'}</span>`;
+
+    const rankBtn = document.getElementById('desk-your-rank-btn');
+    if (myExactRank >= 4) {
+      const when = formatRelativeTime(toEpochMs(state.ascents[r.id]?.toppedAt));
+      rankBtn.hidden = false;
+      rankBtn.innerHTML = `<span>Your rank: <strong>#${myExactRank}</strong>${when ? ` · ${escapeHtml(when)}` : ''}</span><span>View ›</span>`;
+    } else {
+      rankBtn.hidden = true;
+    }
   }
 
-  // Ascent Keys & Quiet Non-Blocking Flash Toggle
+  // ---- Ascent Keys + Mobile 0px Post-Top Morph (Zone->◆ + Topped · Rank + ⚡ Flash) ----
   const isTopped = st === 'top';
   const isZonedOnly = st === 'zone';
+  const mobileAscentRow = document.getElementById('mobile-ascent-row');
+  mobileAscentRow?.classList.toggle('is-topped-morph', isTopped);
+
+  const earnedRankSuffix = isTopped
+    ? (myPodiumRank > 0
+      ? ` · ${formatPodiumLabel(myPodiumRank, { short: true })}`
+      : (myExactRank >= 4 ? ` · #${myExactRank}` : ''))
+    : '';
+
   for (const prefix of ['mobile', 'desk']) {
     const zBtn = document.getElementById(`${prefix}-btn-zone`);
     const tBtn = document.getElementById(`${prefix}-btn-top`);
     zBtn.hidden = !hasZone;
     zBtn.setAttribute('aria-pressed', String(isZonedOnly));
     zBtn.classList.toggle('is-implied-by-top', isTopped);
+    zBtn.setAttribute('aria-label', isTopped ? 'Zoned (implied by Top)' : (isZonedOnly ? 'Zoned' : 'Mark Zone'));
     document.getElementById(`${prefix}-zone-label`).textContent = (isZonedOnly || isTopped) ? 'Zoned' : 'Zone';
 
     tBtn.setAttribute('aria-pressed', String(isTopped));
-    document.getElementById(`${prefix}-top-label`).textContent = isTopped ? 'Topped' : (hasZone ? 'Top' : 'Mark Topped');
+    const topLblEl = document.getElementById(`${prefix}-top-label`);
+    if (isTopped) {
+      topLblEl.innerHTML = earnedRankSuffix
+        ? `Topped<span class="top-rank-sub">${escapeHtml(earnedRankSuffix)}</span>`
+        : 'Topped';
+    } else {
+      topLblEl.textContent = hasZone ? 'Top' : 'Mark Topped';
+    }
 
     const flBtn = document.getElementById(`${prefix}-flash-btn`);
     if (flBtn) {
       flBtn.hidden = !isTopped;
       flBtn.setAttribute('aria-pressed', String(flashed));
-      const flLbl = document.getElementById(`${prefix}-flash-label`);
-      if (flLbl) {
-        flLbl.textContent = prefix === 'desk'
-          ? (flashed ? 'Flashed (1st try)' : 'Tag as Flash (1st try)')
-          : (flashed ? 'Flashed' : 'Tag Flash');
+      if (prefix === 'mobile') {
+        flBtn.setAttribute('aria-label', flashed ? 'Flashed (1st try) — tap to remove' : 'Tag as Flash (1st try)');
+      } else {
+        const flLbl = document.getElementById('desk-flash-label');
+        if (flLbl) flLbl.textContent = flashed ? 'Flashed (1st try)' : 'Tag as Flash (1st try)';
       }
     }
   }
-  document.getElementById('mobile-drawer-foot').hidden = !(isTopped || editable);
 
   document.getElementById('pop-edit-btn').hidden = !editable;
   document.getElementById('pop-delete-btn').hidden = !editable;
@@ -4018,39 +4389,93 @@ function stepClimb(delta) {
 }
 
 // ============================================================================
-// SOCIAL SHEETS: ROUTE ASCENTS ("TOPPED BY / ZONED BY") & CLIMBER MINI-PROFILE
+// SOCIAL SHEETS: CHRONOLOGICAL LEADERBOARD (TOPS | ZONES) & CLIMBER MINI-PROFILE
 // ============================================================================
-function renderAscentsModalList() {
-  const route = state.routes.find((r) => r.id === state.ascentsModalRouteId);
-  if (!route) return;
-
-  const listEl = document.getElementById('ascents-list');
-  const emptyEl = document.getElementById('ascents-empty-note');
-  const filterBar = document.getElementById('ascents-filter-bar');
-  const guestFoot = document.getElementById('ascents-guest-foot');
-  const guestText = document.getElementById('ascents-guest-text');
-  const addNameBtn = document.getElementById('ascents-add-name-btn');
-
-  for (const b of filterBar.querySelectorAll('button[data-ascent-filter]')) {
-    b.setAttribute('aria-pressed', String(b.dataset.ascentFilter === state.ascentsFilter));
+function disconnectRankObserver() {
+  if (myRankObserver) {
+    myRankObserver.disconnect();
+    myRankObserver = null;
   }
+}
 
-  const all = state.ascentsList;
-  const hasZones = all.some((x) => x.status === 'zone');
-  filterBar.hidden = !(all.length > 0 && hasZones);
+async function activateAscentsTab(tabId, instant = false) {
+  state.ascentsTab = tabId === 'zones' ? 'zones' : 'tops';
+  const isZones = state.ascentsTab === 'zones';
+  const tTops = document.getElementById('atab-tops');
+  const tZones = document.getElementById('atab-zones');
+  tTops.setAttribute('aria-selected', String(!isZones));
+  tZones.setAttribute('aria-selected', String(isZones));
+  document.getElementById('apanel-tops').hidden = isZones;
+  document.getElementById('apanel-zones').hidden = !isZones;
 
-  const visible = all.filter((item) => {
-    if (state.ascentsFilter === 'top') return item.status === 'top';
-    if (state.ascentsFilter === 'zone') return item.status === 'zone';
-    return true;
-  });
+  moveLiquidThumb(
+    document.getElementById('ascents-tab-bar'),
+    document.getElementById('ascents-tab-thumb'),
+    isZones ? tZones : tTops,
+    { instant }
+  );
 
+  // Lazy-fetch unranked Zones ONLY when user switches to Zones tab!
+  const route = state.routes.find((r) => r.id === state.ascentsModalRouteId);
+  if (isZones && route && state.ascentsZonesLoadedFor !== route.id) {
+    await loadAscentsZonesTab(route);
+  }
+  syncAscentsStickyFooter(route);
+}
+
+async function loadAscentsZonesTab(route) {
+  const loadingEl = document.getElementById('ascents-zones-loading');
+  const listEl = document.getElementById('ascents-zones-list');
+  const emptyEl = document.getElementById('ascents-zones-empty');
+  listEl.hidden = true;
+  emptyEl.hidden = true;
+  loadingEl.hidden = route.source !== 'cloud';
+
+  let zones = [];
+  if (route.source === 'cloud' && isCloudReady()) {
+    zones = await fetchRouteSends(route.id, { status: 'zone' });
+    const pMap = await hydratePublicProfiles(zones.map((z) => z.uid));
+    if (pMap?.size) {
+      for (const [u, prof] of pMap.entries()) state.profileCache.set(u, prof);
+    }
+  }
+  if (state.ascentsModalRouteId !== route.id) return;
+
+  const me = getCurrentIdentity();
+  const myAsc = state.ascents[route.id];
+  if (myAsc?.status === 'zone' && (me.isLinked || me.hasCustomName) && !zones.some((z) => z.uid === me.uid)) {
+    zones.push({
+      uid: me.uid,
+      routeId: route.id,
+      name: me.name,
+      photo: me.photo,
+      avatarColor: me.avatarColor,
+      avatarIcon: me.avatarIcon,
+      status: 'zone',
+      flash: false,
+      atMs: toEpochMs(myAsc.zonedAt),
+    });
+  }
+  zones.sort((a, b) => (a.atMs || 0) - (b.atMs || 0));
+  state.ascentsZonesList = zones;
+  state.ascentsZonesLoadedFor = route.id;
+  loadingEl.hidden = true;
+  renderAscentsZonesPane(route);
+}
+
+function renderAscentsZonesPane(route) {
+  const listEl = document.getElementById('ascents-zones-list');
+  const emptyEl = document.getElementById('ascents-zones-empty');
+  const me = getCurrentIdentity();
   listEl.innerHTML = '';
-  for (const item of visible) {
+
+  for (const item of state.ascentsZonesList) {
+    const prof = getEffectiveProfileFor(item.uid, item);
+    const isMe = Boolean(item.uid && item.uid === me.uid);
     const li = document.createElement('li');
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'ascent-person-btn';
+    btn.className = `ascent-person-btn${isMe ? ' is-me' : ''}`;
 
     const main = document.createElement('span');
     main.className = 'ascent-person-main';
@@ -4058,75 +4483,286 @@ function renderAscentsModalList() {
     const av = document.createElement('span');
     av.className = 'avatar-dot is-sm';
     av.setAttribute('aria-hidden', 'true');
-    renderAvatarBadge(av, {
-      name: item.name,
-      photo: item.photo,
-      avatarColor: item.avatarColor,
-      avatarIcon: item.avatarIcon,
-      useGooglePhoto: Boolean(item.photo),
-    });
+    renderAvatarBadge(av, prof);
 
     const txt = document.createElement('span');
     txt.className = 'ascent-person-text';
     const when = formatRelativeTime(item.atMs);
     txt.innerHTML = `
-      <span class="ascent-person-name">${escapeHtml(item.name)}</span>
+      <span class="ascent-person-name">${escapeHtml(prof.name)}</span>
       ${when ? `<span class="sub-meta">${escapeHtml(when)}</span>` : ''}
     `;
     main.append(av, txt);
 
     const trail = document.createElement('span');
     trail.className = 'ascent-person-trail';
-    const badgeCls = item.status === 'top' ? (item.flash ? 'is-flash' : 'is-top') : 'is-zone';
-    const badgeLbl = item.status === 'top' ? (item.flash ? '⚡ Flash' : 'Topped') : 'Zoned';
     trail.innerHTML = `
-      <span class="row-status-tag ${badgeCls}">${badgeLbl}</span>
+      ${isMe ? '<span class="row-status-tag is-set">You</span>' : ''}
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
     `;
-
     btn.append(main, trail);
     btn.addEventListener('click', () => {
       closeModalAnimated(document.getElementById('ascents-modal'));
-      setTimeout(() => {
-        openClimberModal(item.uid, {
-          name: item.name,
-          photo: item.photo,
-          avatarColor: item.avatarColor,
-          avatarIcon: item.avatarIcon,
-        }, { fromRouteId: route.id });
-      }, 170);
+      setTimeout(() => openClimberModal(item.uid, prof, { fromRouteId: route.id }), 170);
     });
     li.appendChild(btn);
     listEl.appendChild(li);
   }
 
-  listEl.hidden = visible.length === 0;
-  emptyEl.hidden = visible.length > 0;
+  listEl.hidden = state.ascentsZonesList.length === 0;
+  emptyEl.hidden = state.ascentsZonesList.length > 0;
+}
 
-  // Anonymous/unnamed guest footer
-  const totalCloudTops = Number(route.topCount || 0);
-  const namedTops = all.filter((x) => x.status === 'top').length;
-  const anonDiff = Math.max(0, totalCloudTops - namedTops);
+function syncAscentsStickyFooter(route, { myRowEl = null, myRank = 0, totalTops = 0, myAtMs = 0 } = {}) {
+  disconnectRankObserver();
+  const foot = document.getElementById('ascents-sticky-foot');
+  const rankBar = document.getElementById('ascents-your-rank-bar');
+  const claimForm = document.getElementById('ascents-claim-form');
+  if (!foot || !rankBar || !claimForm || !route) return;
+
   const me = getCurrentIdentity();
-  const myStatus = getAscentStatus(route.id);
-  const iAmUnnamedSender = myStatus !== 'none' && !me.isLinked && !me.hasCustomName;
+  const mySt = getAscentStatus(route.id);
+  const iAmUnnamedTopper = route.source === 'cloud' && mySt === 'top' && !me.isLinked && !me.hasCustomName;
 
-  if (anonDiff > 0 || iAmUnnamedSender) {
-    guestFoot.hidden = false;
-    guestText.textContent = iAmUnnamedSender
-      ? 'Your send is anonymous — add a climber name to appear here.'
-      : `+ ${anonDiff} anonymous guest send${anonDiff === 1 ? '' : 's'}`;
-    addNameBtn.hidden = !iAmUnnamedSender;
+  if (iAmUnnamedTopper) {
+    foot.hidden = false;
+    rankBar.hidden = true;
+    claimForm.hidden = false;
+    const podiumOpen = (state.ascentsTopsList.length || 0) < 3;
+    document.getElementById('ascents-claim-sub').textContent = podiumOpen
+      ? 'You topped this climb — add a nickname to claim your podium spot.'
+      : 'You topped this climb — add a nickname to appear on the leaderboard.';
+    return;
+  }
+
+  claimForm.hidden = true;
+  if (state.ascentsTab === 'tops' && myRank >= 4) {
+    document.getElementById('ascents-your-rank-num').textContent = `#${myRank}`;
+    const when = formatRelativeTime(myAtMs);
+    document.getElementById('ascents-your-rank-text').textContent = totalTops > 50 && !myRowEl
+      ? `of ${totalTops} · Your Rank`
+      : `Your Rank${when ? ` · ${when}` : ''}`;
+    document.getElementById('ascents-your-rank-trail').textContent = myRowEl ? 'Jump ↑' : '';
+    rankBar.dataset.canScroll = myRowEl ? '1' : '0';
+    rankBar.hidden = false;
+    foot.hidden = false;
+
+    if (myRowEl && typeof IntersectionObserver === 'function') {
+      const scrollRoot = document.getElementById('ascents-scroll-body');
+      myRankObserver = new IntersectionObserver((entries) => {
+        const vis = entries[0]?.isIntersecting;
+        foot.hidden = Boolean(vis);
+      }, { root: scrollRoot, threshold: 0.65 });
+      myRankObserver.observe(myRowEl);
+    }
+    return;
+  }
+
+  rankBar.hidden = true;
+  foot.hidden = true;
+}
+
+function renderAscentsTopsPane(route) {
+  if (!route) return;
+  const zeroCallout = document.getElementById('ascents-zero-callout');
+  const podiumEl = document.getElementById('ascents-podium');
+  const listHead = document.getElementById('ascents-list-head');
+  const listEl = document.getElementById('ascents-list');
+  const emptyEl = document.getElementById('ascents-empty-note');
+
+  const tops = state.ascentsTopsList;
+  const me = getCurrentIdentity();
+  const totalCloudTops = Math.max(Number(route.topCount || 0), tops.length);
+
+  if (tops.length === 0) {
+    zeroCallout.hidden = false;
+    podiumEl.hidden = true;
+    listHead.hidden = true;
+    listEl.hidden = true;
+    emptyEl.hidden = true;
+    document.getElementById('ascents-zero-sub').textContent = route.source === 'cloud'
+      ? (totalCloudTops > 0
+        ? `${totalCloudTops} anonymous guest top${totalCloudTops === 1 ? '' : 's'} — add a name to claim #1 FA.`
+        : 'No summits logged yet. Top this climb to claim #1 FA.')
+      : 'Starter climbs stay local until published to Firestore.';
+    syncAscentsStickyFooter(route);
+    return;
+  }
+
+  zeroCallout.hidden = true;
+  podiumEl.hidden = false;
+  renderPodiumGrid(podiumEl, route, tops.slice(0, 3), {
+    compact: false,
+    onOpenClimber: (uid, prof) => {
+      closeModalAnimated(document.getElementById('ascents-modal'));
+      setTimeout(() => openClimberModal(uid, prof, { fromRouteId: route.id }), 170);
+    },
+  });
+
+  // Order of Completion strictly starts at #4 (zero duplication of #1-#3!)
+  const rest = tops.slice(3);
+  listEl.innerHTML = '';
+  let myRowEl = null;
+  let myRank = 0;
+  let myAtMs = 0;
+
+  const myTopIdx = tops.findIndex((t) => t.uid && t.uid === me.uid);
+  if (myTopIdx >= 0) {
+    myRank = myTopIdx + 1;
+    myAtMs = tops[myTopIdx].atMs || 0;
+    state.routeMyRank.set(route.id, { rank: myRank, total: totalCloudTops, atMs: myAtMs });
+  }
+
+  if (rest.length > 0) {
+    listHead.hidden = false;
+    document.getElementById('ascents-list-range').textContent = `#4–${tops.length}`;
+    listEl.hidden = false;
+    rest.forEach((item, i) => {
+      const rank = i + 4;
+      const prof = getEffectiveProfileFor(item.uid, item);
+      const isMe = Boolean(item.uid && item.uid === me.uid);
+      const isSetter = Boolean(route.setterUid && item.uid && item.uid === route.setterUid);
+
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ascent-person-btn${isMe ? ' is-me' : ''}`;
+      if (isMe) {
+        btn.id = 'ascents-my-row';
+        myRowEl = li;
+      }
+
+      const main = document.createElement('span');
+      main.className = 'ascent-person-main';
+
+      const rNum = document.createElement('span');
+      rNum.className = 'ascent-rank-num';
+      rNum.textContent = `#${rank}`;
+
+      const av = document.createElement('span');
+      av.className = 'avatar-dot is-sm';
+      av.setAttribute('aria-hidden', 'true');
+      renderAvatarBadge(av, prof);
+
+      const txt = document.createElement('span');
+      txt.className = 'ascent-person-text';
+      const subBits = [];
+      if (isSetter) subBits.push('Setter');
+      const when = formatRelativeTime(item.atMs);
+      if (when) subBits.push(when);
+      txt.innerHTML = `
+        <span class="ascent-person-name">${escapeHtml(prof.name)}</span>
+        ${subBits.length ? `<span class="sub-meta">${escapeHtml(subBits.join(' · '))}</span>` : ''}
+      `;
+      main.append(rNum, av, txt);
+
+      // NO repetitive "Topped" pill — ONLY ⚡ Flash and You!
+      const trail = document.createElement('span');
+      trail.className = 'ascent-person-trail';
+      const tags = [];
+      if (item.flash) tags.push('<span class="row-status-tag is-flash">⚡ Flash</span>');
+      if (isMe) tags.push('<span class="row-status-tag is-set">You</span>');
+      trail.innerHTML = `${tags.join('')}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
+
+      btn.append(main, trail);
+      btn.addEventListener('click', () => {
+        closeModalAnimated(document.getElementById('ascents-modal'));
+        setTimeout(() => openClimberModal(item.uid, prof, { fromRouteId: route.id }), 170);
+      });
+      li.appendChild(btn);
+      listEl.appendChild(li);
+    });
   } else {
-    guestFoot.hidden = true;
+    listHead.hidden = true;
+    listEl.hidden = true;
+  }
+
+  const anonDiff = Math.max(0, totalCloudTops - tops.length);
+  if (anonDiff > 0) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = `+ ${anonDiff} anonymous guest top${anonDiff === 1 ? '' : 's'}`;
+  } else {
+    emptyEl.hidden = true;
+  }
+
+  // If user topped a popular climb (>50 tops) outside top-50 list, compute exact rank with 1 aggregation read!
+  const myAsc = state.ascents[route.id];
+  if (myRank === 0 && myAsc?.status === 'top' && (me.isLinked || me.hasCustomName) && tops.length >= 50 && route.source === 'cloud') {
+    const myTs = toEpochMs(myAsc.toppedAt);
+    fetchUserRouteRank(route.id, myTs).then((exactRank) => {
+      if (exactRank && state.ascentsModalRouteId === route.id) {
+        state.routeMyRank.set(route.id, { rank: exactRank, total: totalCloudTops, atMs: myTs });
+        syncAscentsStickyFooter(route, { myRowEl: null, myRank: exactRank, totalTops: totalCloudTops, myAtMs: myTs });
+        if (state.appMode === 'climb' && state.activeRouteId === route.id) renderClimbView();
+      }
+    }).catch(() => {});
+  }
+
+  syncAscentsStickyFooter(route, { myRowEl, myRank, totalTops: totalCloudTops, myAtMs });
+}
+
+async function handleAscentsInlineClaim(e) {
+  e.preventDefault();
+  const route = state.routes.find((r) => r.id === state.ascentsModalRouteId);
+  const input = document.getElementById('ascents-claim-input');
+  const submitBtn = document.getElementById('ascents-claim-submit');
+  const cleanName = (input?.value || '').trim().slice(0, 32);
+  if (!route || !cleanName) {
+    input?.focus();
+    return;
+  }
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Claiming…';
+  try {
+    if (!state.cloudUser) {
+      state.guestProfile.name = cleanName;
+      saveGuestProfile();
+    }
+    const me = getCurrentIdentity();
+    if (state.authSession && isCloudReady()) {
+      await saveUserProfileToCloud({
+        displayName: me.name,
+        avatarColor: me.avatarColor,
+        avatarIcon: me.avatarIcon,
+        useGooglePhoto: me.useGooglePhoto,
+        stats: computeMyProfileStats(),
+      });
+      const res = await claimOpenPodiumAfterNaming(route, {
+        name: me.name,
+        photo: me.photo,
+        avatarColor: me.avatarColor,
+        avatarIcon: me.avatarIcon,
+        flash: isRouteFlashed(route.id),
+      });
+      if (res) {
+        route.firstAscents = res.firstAscents;
+        if (state.ascents[route.id]) {
+          state.ascents[route.id]._sendPublished = true;
+          saveLocalAscents();
+        }
+        const badge = res.claimedRank === 1 ? '★ First Ascent' : res.claimedRank === 2 ? '2nd Ascent' : res.claimedRank === 3 ? '3rd Ascent' : 'Leaderboard spot';
+        showToast(`${badge} claimed as ${me.name}!`, 2600, { allowOverModal: true });
+      }
+    }
+    renderAccountUI();
+    renderRouteLists();
+    if (state.appMode === 'climb') renderClimbView();
+    await openAscentsModal(route, { force: true });
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Claim Spot';
   }
 }
 
-async function openAscentsModal(route) {
+async function openAscentsModal(route, { focusClaim = false, force = false } = {}) {
   if (!route) return;
+  disconnectRankObserver();
   state.ascentsModalRouteId = route.id;
-  state.ascentsFilter = 'all';
-  state.ascentsList = [];
+  state.ascentsTab = 'tops';
+  state.ascentsTopsList = [];
+  state.ascentsZonesList = [];
+  state.ascentsZonesLoadedFor = null;
 
   const g = getGradeInfo(route.gradeIndex);
   const sw = document.getElementById('ascents-grade-swatch');
@@ -4134,66 +4770,58 @@ async function openAscentsModal(route) {
   sw.innerHTML = formatGradeHtml(g);
   document.getElementById('ascents-modal-title').textContent = route.name;
 
+  // Header Setter attribution chip (neutral, tappable for community setters)
+  const officialSetter = isOfficialSetterRoute(route);
+  const setterProf = officialSetter
+    ? { name: route.setterName === 'Wall Tape' ? 'Gym Circuit' : (route.setterName || 'Gym Circuit'), photo: '', avatarColor: '#57534E', avatarIcon: 'summit', useGooglePhoto: false }
+    : getEffectiveProfileFor(route.setterUid, {
+        name: route.setterName || 'Climber',
+        photo: route.setterPhoto || '',
+        avatarColor: route.setterAvatarColor || '',
+        avatarIcon: route.setterAvatarIcon || 'initials',
+      });
+  renderAvatarBadge(document.getElementById('ascents-setter-avatar'), setterProf);
+  document.getElementById('ascents-setter-name').textContent = officialSetter ? setterProf.name : `Set by ${setterProf.name}`;
+  document.getElementById('ascents-setter-btn').classList.toggle('is-static', officialSetter);
+
   const mySt = getAscentStatus(route.id);
   const topCount = Math.max(Number(route.topCount || 0), mySt === 'top' ? 1 : 0);
   const zoneTotal = Math.max(Number(route.zoneCount || 0), mySt !== 'none' ? 1 : 0);
   const zoneOnlyCount = Math.max(0, zoneTotal - topCount);
   document.getElementById('ascents-modal-sub').textContent =
-    `${topCount} Topped${zoneOnlyCount ? ` · ${zoneOnlyCount} Zoned` : ''}`;
+    `${topCount} Top${topCount === 1 ? '' : 's'}${zoneOnlyCount ? ` · ${zoneOnlyCount} Zone${zoneOnlyCount === 1 ? '' : 's'}` : ''}`;
 
-  // Podium strip
-  const podium = document.getElementById('ascents-podium');
-  const fas = (Array.isArray(route.firstAscents) ? route.firstAscents : []).filter((f) => f && f.name && f.name.toLowerCase() !== 'guest');
-  const medals = ['★ FA', '#2 Ascent', '#3 Ascent'];
-  podium.innerHTML = '';
-  if (fas.length) {
-    podium.hidden = false;
-    fas.slice(0, 3).forEach((f, i) => {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'podium-card';
-      const av = document.createElement('span');
-      av.className = 'avatar-dot is-sm';
-      renderAvatarBadge(av, { name: f.name, photo: f.photo || '', useGooglePhoto: Boolean(f.photo) });
-      card.innerHTML = `<span class="podium-rank">${medals[i]}</span>`;
-      card.appendChild(av);
-      const nm = document.createElement('span');
-      nm.className = 'podium-name';
-      nm.textContent = f.name;
-      card.appendChild(nm);
-      card.addEventListener('click', () => {
-        if (!f.uid) return;
-        closeModalAnimated(document.getElementById('ascents-modal'));
-        setTimeout(() => openClimberModal(f.uid, { name: f.name, photo: f.photo || '' }, { fromRouteId: route.id }), 170);
-      });
-      podium.appendChild(card);
-    });
-  } else {
-    podium.hidden = true;
-  }
+  const tabBar = document.getElementById('ascents-tab-bar');
+  tabBar.hidden = zoneOnlyCount === 0;
+  document.getElementById('atab-tops-count').textContent = String(topCount);
+  document.getElementById('atab-zones-count').textContent = String(zoneOnlyCount);
 
+  document.getElementById('ascents-zero-callout').hidden = true;
+  document.getElementById('ascents-podium').hidden = true;
+  document.getElementById('ascents-list-head').hidden = true;
+  document.getElementById('ascents-list').hidden = true;
+  document.getElementById('ascents-empty-note').hidden = true;
+  document.getElementById('ascents-sticky-foot').hidden = true;
   const loadingEl = document.getElementById('ascents-loading');
-  const listEl = document.getElementById('ascents-list');
-  const emptyEl = document.getElementById('ascents-empty-note');
-  listEl.hidden = true;
-  emptyEl.hidden = true;
   loadingEl.hidden = route.source !== 'cloud';
 
   const dlg = document.getElementById('ascents-modal');
   if (!dlg.open) dlg.showModal();
+  requestAnimationFrame(() => activateAscentsTab('tops', true));
 
-  let sends = [];
+  let topSends = [];
   if (route.source === 'cloud' && isCloudReady()) {
-    sends = await fetchRouteSends(route.id);
+    topSends = await fetchRouteSends(route.id, { status: 'top', force });
   }
+  if (state.ascentsModalRouteId !== route.id) return;
 
-  // Merge verified FAs & current named local send if not yet in sends subcollection
+  // Merge verified FAs & current named local top if not yet returned
   const byUid = new Map();
-  for (const s of sends) byUid.set(s.uid, s);
+  for (const s of topSends) byUid.set(s.uid, s);
 
   const me = getCurrentIdentity();
   const myAsc = state.ascents[route.id];
-  if (myAsc && (myAsc.status === 'top' || myAsc.status === 'zone') && (me.isLinked || me.hasCustomName) && !byUid.has(me.uid)) {
+  if (myAsc?.status === 'top' && (me.isLinked || me.hasCustomName) && !byUid.has(me.uid)) {
     byUid.set(me.uid, {
       uid: me.uid,
       routeId: route.id,
@@ -4201,20 +4829,20 @@ async function openAscentsModal(route) {
       photo: me.photo,
       avatarColor: me.avatarColor,
       avatarIcon: me.avatarIcon,
-      status: myAsc.status,
+      status: 'top',
       flash: Boolean(myAsc.flash),
-      atMs: toEpochMs(myAsc.status === 'top' ? myAsc.toppedAt : myAsc.zonedAt),
+      atMs: toEpochMs(myAsc.toppedAt),
     });
   }
-  for (const f of fas) {
-    if (f.uid && !byUid.has(f.uid)) {
+  for (const f of (Array.isArray(route.firstAscents) ? route.firstAscents : [])) {
+    if (f?.uid && !byUid.has(f.uid) && f.name && f.name.toLowerCase() !== 'guest') {
       byUid.set(f.uid, {
         uid: f.uid,
         routeId: route.id,
         name: f.name,
         photo: f.photo || '',
-        avatarColor: '',
-        avatarIcon: 'initials',
+        avatarColor: f.avatarColor || '',
+        avatarIcon: f.avatarIcon || 'initials',
         status: 'top',
         flash: false,
         atMs: toEpochMs(f.at),
@@ -4222,9 +4850,36 @@ async function openAscentsModal(route) {
     }
   }
 
-  state.ascentsList = [...byUid.values()].sort((a, b) => (b.atMs || 0) - (a.atMs || 0));
+  // Strictly chronological completion order: earliest toppedAt first (#1 FA, #2, #3, #4...)!
+  state.ascentsTopsList = [...byUid.values()].sort((a, b) => (a.atMs || Number.MAX_SAFE_INTEGER) - (b.atMs || Number.MAX_SAFE_INTEGER));
+
+  // Hydrate live /profiles/{uid} for setter + top finishers (10-min cached!)
+  if (route.source === 'cloud' && isCloudReady()) {
+    const uids = [route.setterUid, ...state.ascentsTopsList.slice(0, 25).map((x) => x.uid)].filter(Boolean);
+    const pMap = await hydratePublicProfiles(uids);
+    if (pMap?.size) {
+      for (const [u, prof] of pMap.entries()) state.profileCache.set(u, prof);
+    }
+    if (state.ascentsModalRouteId !== route.id) return;
+
+    // Self-healing podium reconcile if chronological sends differ from route.firstAscents
+    if (topSends.length > 0 && state.authSession) {
+      reconcileRouteFirstAscents(route.id, topSends, route.firstAscents).then((repaired) => {
+        if (repaired) {
+          route.firstAscents = repaired;
+          if (state.appMode === 'climb' && state.activeRouteId === route.id) renderClimbView();
+          renderRouteLists();
+        }
+      }).catch(() => {});
+    }
+  }
+
   loadingEl.hidden = true;
-  renderAscentsModalList();
+  renderAscentsTopsPane(route);
+
+  if (focusClaim && !document.getElementById('ascents-claim-form').hidden) {
+    requestAnimationFrame(() => document.getElementById('ascents-claim-input')?.focus());
+  }
 }
 
 function activateClimberTab(tabId, instant = false) {
@@ -4283,12 +4938,30 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
     (!uid && fallbackInfo.name && r.setterName === fallbackInfo.name)
   );
   const faCountLocal = uid
-    ? state.routes.filter((r) => r.firstAscents?.[0]?.uid === uid).length
+    ? state.routes.filter((r) => r.source === 'cloud' && r.firstAscents?.[0]?.uid === uid).length
+    : 0;
+  const secondCountLocal = uid
+    ? state.routes.filter((r) => r.source === 'cloud' && r.firstAscents?.[1]?.uid === uid).length
+    : 0;
+  const thirdCountLocal = uid
+    ? state.routes.filter((r) => r.source === 'cloud' && r.firstAscents?.[2]?.uid === uid).length
     : 0;
 
   document.getElementById('climber-sets').textContent = String(setRoutes.length);
   document.getElementById('climber-fas').textContent = String(faCountLocal);
   document.getElementById('climber-tops').textContent = isMe ? String(computeMyProfileStats().topCount) : '—';
+
+  const medalRibbon = document.getElementById('climber-medal-ribbon');
+  const renderClimberMedals = (flashes = 0) => {
+    if (!medalRibbon) return;
+    const pills = [];
+    if (secondCountLocal > 0) pills.push(`<span class="trophy-pill is-silver">2nd · ${secondCountLocal}</span>`);
+    if (thirdCountLocal > 0) pills.push(`<span class="trophy-pill is-bronze">3rd · ${thirdCountLocal}</span>`);
+    if (flashes > 0) pills.push(`<span class="trophy-pill is-flash">⚡ ${flashes} Flash${flashes === 1 ? '' : 'es'}</span>`);
+    medalRibbon.innerHTML = pills.join('');
+    medalRibbon.hidden = pills.length === 0;
+  };
+  renderClimberMedals(0);
 
   const setsList = document.getElementById('climber-sets-list');
   const setsEmpty = document.getElementById('climber-sets-empty');
@@ -4379,6 +5052,7 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
   }
 
   sendsLoading.hidden = true;
+  renderClimberMedals(recentSends.filter((s) => s.status === 'top' && s.flash).length);
   let shownSends = 0;
   for (const s of recentSends) {
     const r = state.routes.find((x) => x.id === s.routeId);
@@ -4390,8 +5064,13 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null } =
     b.type = 'button';
     b.className = 'route-row-btn';
     const when = formatRelativeTime(s.atMs);
-    const badgeCls = s.status === 'top' ? (s.flash ? 'is-flash' : 'is-top') : 'is-zone';
-    const badgeLbl = s.status === 'top' ? (s.flash ? '⚡ Flash' : 'Topped') : 'Zoned';
+    const pRank = s.status === 'top' && uid ? getUserPodiumRank(r, uid) : 0;
+    const badgeCls = pRank > 0
+      ? `is-medal-${pRank}`
+      : (s.status === 'top' ? (s.flash ? 'is-flash' : 'is-top') : 'is-zone');
+    const badgeLbl = pRank > 0
+      ? `${formatPodiumLabel(pRank, { short: true })}${s.flash ? ' · ⚡' : ''}`
+      : (s.status === 'top' ? (s.flash ? '⚡ Flash' : 'Topped') : 'Zoned');
     b.innerHTML = `
       <span class="route-row-main">
         <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
@@ -4424,7 +5103,9 @@ async function handleDeleteActiveRoute() {
   const idx = state.routes.findIndex((x) => x.id === r.id);
   if (idx !== -1) state.routes.splice(idx, 1);
   if (r.source === 'cloud' && state.authSession) {
-    try { await deleteCloudRoute(r.id); } catch (_) {}
+    try {
+      await deleteCloudRoute(r.id, { hasSends: (Number(r.topCount || 0) + Number(r.zoneCount || 0)) > 0 });
+    } catch (_) {}
   }
   saveLocalRoutes();
   showToast(`Deleted "${r.name}"`);
@@ -4529,6 +5210,25 @@ function syncSettingsSegmentedThumbs(instant = true) {
   );
 }
 
+function activateProgressMode(mode, instant = false) {
+  state.logbookProgressMode = mode === 'walls' ? 'walls' : 'grades';
+  const isWalls = state.logbookProgressMode === 'walls';
+  const gBtn = document.getElementById('pmode-grades');
+  const wBtn = document.getElementById('pmode-walls');
+  if (gBtn) gBtn.setAttribute('aria-selected', String(!isWalls));
+  if (wBtn) wBtn.setAttribute('aria-selected', String(isWalls));
+  const gPane = document.getElementById('pview-grades');
+  const wPane = document.getElementById('pview-walls');
+  if (gPane) gPane.hidden = isWalls;
+  if (wPane) wPane.hidden = !isWalls;
+  moveLiquidThumb(
+    document.getElementById('progress-mode-bar'),
+    document.getElementById('progress-mode-thumb'),
+    isWalls ? wBtn : gBtn,
+    { instant }
+  );
+}
+
 function openProfileModal(tabId = 'logbook', { focusName = false } = {}) {
   renderAccountUI();
   syncPreferencesUI();
@@ -4537,6 +5237,7 @@ function openProfileModal(tabId = 'logbook', { focusName = false } = {}) {
   if (!dlg.open) dlg.showModal();
   requestAnimationFrame(() => {
     activateProfileTab(state.profileTab, true);
+    activateProgressMode(state.logbookProgressMode, true);
     if (tabId === 'settings') {
       syncSettingsSegmentedThumbs(true);
       if (focusName && !isCoarsePointer()) document.getElementById('user-name-input')?.focus();
@@ -4617,7 +5318,12 @@ function applyBadgeChange({ avatarColor, avatarIcon, useGooglePhoto } = {}) {
   haptic(8);
   renderAccountUI();
   if (state.appMode === 'climb') renderClimbView();
-  syncMyPublicProfileQuietly();
+  // Debounce cloud writes (1.5s) while climber explores colors & icons!
+  clearTimeout(badgeSyncDebounceTimer);
+  badgeSyncDebounceTimer = setTimeout(() => {
+    badgeSyncDebounceTimer = null;
+    syncMyPublicProfileQuietly();
+  }, 1500);
 }
 
 function applyGradeScale(scale, persist = true) {
@@ -4683,14 +5389,12 @@ async function handleDisplayNameSubmit(e) {
     });
   }
 
-  // Propagate updated display name to owned routes AND backfill recent public sends!
-  const ownedToSync = [];
+  // Propagate updated display name to owned routes in ONE atomic writeBatch (0 retroactive send fanout!)
   for (const r of state.routes) {
     if (isRouteOwnedByMe(r)) {
       r.setterName = me.name;
-      if (r.source === 'cloud' && state.authSession && isCloudReady()) {
-        ownedToSync.push(r);
-      }
+      r.setterAvatarColor = me.avatarColor;
+      r.setterAvatarIcon = me.avatarIcon;
     }
   }
   saveLocalRoutes();
@@ -4707,16 +5411,19 @@ async function handleDisplayNameSubmit(e) {
   haptic(10);
   announce(`Display name saved as ${me.name}`);
 
-  for (const cr of ownedToSync) {
-    try { await saveCloudRoute(cr, me.name); } catch (_) {}
-  }
-
-  // Retroactively credit named public sends on cloud routes already sent by this climber
   if (state.authSession && isCloudReady() && (me.isLinked || me.hasCustomName)) {
-    const recentCloudSends = Object.entries(state.ascents)
-      .filter(([, a]) => a.status === 'top' || a.status === 'zone')
+    batchUpdateOwnedRoutesAuthor(state.routes, {
+      setterName: me.name,
+      setterPhoto: me.photo,
+      setterAvatarColor: me.avatarColor,
+      setterAvatarIcon: me.avatarIcon,
+    }).catch(() => {});
+
+    // Backfill ONLY unpublished anonymous sends (live /profiles/{uid} handles already-published renames!)
+    const unpublished = Object.entries(state.ascents)
+      .filter(([, a]) => (a.status === 'top' || a.status === 'zone') && !a._sendPublished)
       .slice(0, 12);
-    for (const [rid, a] of recentCloudSends) {
+    for (const [rid, a] of unpublished) {
       const r = state.routes.find((x) => x.id === rid);
       if (r && r.source === 'cloud') {
         upsertPublicSendDoc(rid, {
@@ -4726,6 +5433,11 @@ async function handleDisplayNameSubmit(e) {
           avatarColor: me.avatarColor,
           avatarIcon: me.avatarIcon,
           flash: Boolean(a.flash),
+        }).then((ok) => {
+          if (ok && state.ascents[rid]) {
+            state.ascents[rid]._sendPublished = true;
+            saveLocalAscents();
+          }
         }).catch(() => {});
       }
     }
@@ -4736,7 +5448,12 @@ async function triggerGoogleLinkFlow() {
   const preferredNickname = (state.guestProfile.name || '').trim();
   const prevUidSnapshot = state.authSession?.isAnonymous ? state.authSession.uid : null;
   const anonOwnedRoutes = prevUidSnapshot
-    ? state.routes.filter((r) => r.source === 'cloud' && r.setterUid === prevUidSnapshot).map((r) => ({ ...r }))
+    ? state.routes.filter((r) => r.source === 'cloud' && !r.isOfficial && r.setterUid === prevUidSnapshot).map((r) => ({ ...r }))
+    : [];
+  const anonAscentsSnapshot = prevUidSnapshot
+    ? Object.entries(state.ascents)
+        .filter(([, a]) => a && (a.status === 'top' || a.status === 'zone'))
+        .map(([rid, a]) => ({ rid, status: a.status, flash: Boolean(a.flash) }))
     : [];
 
   try {
@@ -4745,15 +5462,48 @@ async function triggerGoogleLinkFlow() {
       avatarColor: state.guestProfile.avatarColor,
       avatarIcon: state.guestProfile.avatarIcon,
       useGooglePhoto: state.guestProfile.useGooglePhoto,
+      // Pre-switch cleanup WHILE still authenticated as prevAnonUid so zero double-counts occur on returning Google login!
+      beforeMergedSwitch: async (anonUid) => {
+        for (const item of anonAscentsSnapshot) {
+          const r = state.routes.find((x) => x.id === item.rid && x.source === 'cloud');
+          if (r) {
+            try { await syncAscentToCloud(r, item.status, 'none'); } catch (_) {}
+          }
+        }
+        for (const ar of anonOwnedRoutes) {
+          if ((Number(ar.topCount || 0) + Number(ar.zoneCount || 0)) === 0) {
+            try { await deleteCloudRoute(ar.id, { hasSends: false }); } catch (_) {}
+          }
+        }
+        // Mark local ascents dirty so the upcoming Google session monotonically merges them cleanly!
+        for (const item of anonAscentsSnapshot) {
+          if (state.ascents[item.rid]) {
+            state.ascents[item.rid]._dirty = true;
+            state.ascents[item.rid]._syncedUid = '';
+            state.ascents[item.rid]._sendPublished = false;
+          }
+        }
+        if (state.ascentsSyncMeta.uid === anonUid) {
+          state.ascentsSyncMeta = { uid: '', lastSyncAtMs: 0 };
+        }
+        saveLocalAscents();
+      },
     });
     if (res?.user) {
       if (res.mode === 'merged' && anonOwnedRoutes.length > 0) {
         for (const ar of anonOwnedRoutes) {
           try {
-            const cloneDraft = { ...ar, source: 'local', setterUid: res.user.uid, setterName: res.user.displayName || preferredNickname || 'Climber' };
+            const cloneDraft = {
+              ...ar,
+              source: 'local',
+              setterUid: res.user.uid,
+              setterName: res.user.displayName || preferredNickname || 'Climber',
+              setterAvatarColor: res.user.avatarColor || state.guestProfile.avatarColor,
+              setterAvatarIcon: res.user.avatarIcon || state.guestProfile.avatarIcon,
+            };
             const newId = await saveCloudRoute(cloneDraft, cloneDraft.setterName);
             if (newId && state.ascents[ar.id]) {
-              state.ascents[newId] = state.ascents[ar.id];
+              state.ascents[newId] = { ...state.ascents[ar.id], routeId: newId, _dirty: true };
             }
           } catch (_) {}
         }
@@ -4794,7 +5544,7 @@ function renderAccountUI() {
   const signInBlock = document.getElementById('google-signin-block');
   const guestRefresh = document.getElementById('guest-refresh-btn');
 
-  document.getElementById('firebase-connect-fold').hidden = !isAdminMode();
+  document.getElementById('firebase-connect-fold').hidden = !(me.isAdmin || isAdminMode());
   syncSection.hidden = !configured;
 
   const badgeSpec = {
@@ -4812,7 +5562,7 @@ function renderAccountUI() {
     const firstWord = (me.name || 'Climber').split(' ')[0];
     topLabel.textContent = firstWord;
     modalName.textContent = me.name;
-    statusText.textContent = 'Google Synced';
+    statusText.textContent = me.isAdmin ? 'Google Synced · Admin' : 'Google Synced';
     statusText.classList.add('is-live');
 
     if (document.activeElement !== nameInput) {
@@ -4842,25 +5592,20 @@ function renderAccountUI() {
 }
 
 function renderGradePyramid(perGrade) {
-  const card = document.getElementById('grade-pyramid-card');
   const host = document.getElementById('grade-pyramid-bars');
-  const clearBtn = document.getElementById('pyramid-clear-btn');
-  if (!card || !host) return;
+  if (!host) return false;
 
   const activeGrades = [...perGrade.entries()]
     .filter(([, c]) => (c.top + c.zone) > 0)
     .sort((a, b) => b[0] - a[0]); // Hardest grade on top!
 
+  host.innerHTML = '';
   if (!activeGrades.length) {
-    card.hidden = true;
-    return;
+    host.innerHTML = `<p class="sub-meta" style="margin:0.2rem 0;text-align:center;">Top or zone climbs to build your grade pyramid.</p>`;
+    return false;
   }
 
-  card.hidden = false;
-  clearBtn.hidden = state.logbookGradeFilter === null;
   const maxTotal = Math.max(1, ...activeGrades.map(([, c]) => c.top + c.zone));
-  host.innerHTML = '';
-
   for (const [gi, counts] of activeGrades) {
     const g = getGradeInfo(gi);
     const total = counts.top + counts.zone;
@@ -4881,29 +5626,119 @@ function renderGradePyramid(perGrade) {
     `;
     btn.addEventListener('click', () => {
       state.logbookGradeFilter = state.logbookGradeFilter === gi ? null : gi;
+      haptic(6);
+      renderAccountModalStats();
+    });
+    host.appendChild(btn);
+  }
+  return true;
+}
+
+function renderWallCoverageGrid() {
+  const host = document.getElementById('wall-coverage-grid');
+  if (!host) return;
+  const sectors = [
+    { key: 'wall_A', letter: 'A' },
+    { key: 'wall_B', letter: 'B' },
+    { key: 'wall_C', letter: 'C' },
+    { key: 'wall_D', letter: 'D' },
+    { key: 'wall_E', letter: 'E' },
+    { key: 'wall_F', letter: 'F' },
+  ];
+  host.innerHTML = '';
+  for (const s of sectors) {
+    const wallRoutes = state.routes.filter((r) => routeMatchesWall(r, s.key));
+    const total = wallRoutes.length;
+    const topped = wallRoutes.filter((r) => getAscentStatus(r.id) === 'top').length;
+    const pct = total > 0 ? Math.min(100, Math.round((topped / total) * 100)) : 0;
+    const isComplete = total > 0 && topped >= total;
+    const isActive = state.logbookWallFilter === s.key;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `wall-cov-cell${isComplete ? ' is-complete' : ''}`;
+    btn.setAttribute('aria-pressed', String(isActive));
+    btn.setAttribute('aria-label', `Wall ${s.letter}: ${topped} of ${total} topped`);
+    btn.innerHTML = `
+      <span class="wall-cov-letter">${s.letter}</span>
+      <span class="wall-cov-bar"><span class="wall-cov-fill" style="width:${pct}%"></span></span>
+      <span class="wall-cov-ratio">${topped}/${total}${isComplete ? ' ✓' : ''}</span>
+    `;
+    btn.addEventListener('click', () => {
+      state.logbookWallFilter = state.logbookWallFilter === s.key ? null : s.key;
+      haptic(6);
       renderAccountModalStats();
     });
     host.appendChild(btn);
   }
 }
 
+function renderTrophyRibbon({ faCount, secondCount, thirdCount, flashCount }) {
+  const ribbon = document.getElementById('trophy-ribbon');
+  if (!ribbon) return;
+  const items = [
+    { id: 'fa',    count: faCount,     cls: 'is-gold',   label: `★ ${faCount} FA` },
+    { id: '2nd',   count: secondCount, cls: 'is-silver', label: `2nd · ${secondCount}` },
+    { id: '3rd',   count: thirdCount,  cls: 'is-bronze', label: `3rd · ${thirdCount}` },
+    { id: 'flash', count: flashCount,  cls: 'is-flash',  label: `⚡ ${flashCount} Flash${flashCount === 1 ? '' : 'es'}` },
+  ].filter((x) => x.count > 0);
+
+  ribbon.innerHTML = '';
+  ribbon.hidden = items.length === 0;
+  if (!items.length) {
+    if (state.logbookMedalFilter) state.logbookMedalFilter = null;
+    return;
+  }
+
+  for (const it of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `trophy-pill ${it.cls}`;
+    btn.setAttribute('aria-pressed', String(state.logbookMedalFilter === it.id));
+    btn.textContent = it.label;
+    btn.addEventListener('click', () => {
+      state.logbookMedalFilter = state.logbookMedalFilter === it.id ? null : it.id;
+      haptic(6);
+      renderAccountModalStats();
+    });
+    ribbon.appendChild(btn);
+  }
+}
+
 function renderAccountModalStats() {
-  let tops = 0, zones = 0, fas = 0, bestGradeIdx = -1;
+  let tops = 0, zones = 0, flashCount = 0, bestGradeIdx = -1;
+  let faCount = 0, secondCount = 0, thirdCount = 0;
   const sentEntries = [];
   const perGrade = new Map();
+  const me = getCurrentIdentity();
 
   for (const [rid, v] of Object.entries(state.ascents)) {
-    const route = state.routes.find((r) => r.id === rid);
+    if (!v || (v.status !== 'top' && v.status !== 'zone')) continue;
+    const route = state.routes.find((r) => r.id === rid) || null;
     const gi = route ? route.gradeIndex : (typeof v.gradeIndex === 'number' ? v.gradeIndex : null);
+    const pRank = route && v.status === 'top' ? getUserPodiumRank(route, me.uid) : 0;
+
     if (v.status === 'top') {
       tops++;
+      if (v.flash) flashCount++;
+      if (pRank === 1) faCount++;
+      else if (pRank === 2) secondCount++;
+      else if (pRank === 3) thirdCount++;
       if (gi !== null) {
         if (gi > bestGradeIdx) bestGradeIdx = gi;
         const c = perGrade.get(gi) || { top: 0, zone: 0 };
         c.top++;
         perGrade.set(gi, c);
       }
-      sentEntries.push({ rid, status: 'top', flash: Boolean(v.flash), at: toEpochMs(v.toppedAt || v.updatedAt) });
+      sentEntries.push({
+        rid,
+        route,
+        asc: v,
+        status: 'top',
+        flash: Boolean(v.flash),
+        podiumRank: pRank,
+        at: toEpochMs(v.toppedAt || v.updatedAt),
+      });
     } else if (v.status === 'zone') {
       zones++;
       if (gi !== null) {
@@ -4911,14 +5746,27 @@ function renderAccountModalStats() {
         c.zone++;
         perGrade.set(gi, c);
       }
-      sentEntries.push({ rid, status: 'zone', flash: false, at: toEpochMs(v.zonedAt || v.updatedAt) });
+      sentEntries.push({
+        rid,
+        route,
+        asc: v,
+        status: 'zone',
+        flash: false,
+        podiumRank: 0,
+        at: toEpochMs(v.zonedAt || v.updatedAt),
+      });
     }
   }
 
-  const me = getCurrentIdentity();
   const mySetRoutes = state.routes.filter((r) => isRouteOwnedByMe(r));
-  for (const r of state.routes) {
-    if (r.firstAscents?.[0]?.uid === me.uid) fas++;
+  const totalPodiums = faCount + secondCount + thirdCount;
+
+  // Resolve smart default filter ('top' once you have tops, 'all' when empty)
+  if (state.logbookFilter === 'auto') {
+    state.logbookFilter = tops > 0 ? 'top' : 'all';
+  }
+  if (state.logbookFilter === 'podium' && totalPodiums === 0) {
+    state.logbookFilter = tops > 0 ? 'top' : 'all';
   }
 
   document.getElementById('prof-tops').textContent = String(tops);
@@ -4928,15 +5776,52 @@ function renderAccountModalStats() {
 
   const faPill = document.getElementById('modal-fa-pill');
   if (faPill) {
-    faPill.hidden = fas === 0;
-    faPill.textContent = `★ ${fas} FA`;
+    faPill.hidden = faCount === 0;
+    faPill.textContent = `★ ${faCount} FA`;
   }
 
-  renderGradePyramid(perGrade);
+  // Progressive Earned Trophy Ribbon
+  renderTrophyRibbon({ faCount, secondCount, thirdCount, flashCount });
 
-  // Sync Logbook filter chips
+  // Unified Progress Card (Grades | Walls A–F)
+  const progressCard = document.getElementById('progress-card');
+  const hasAnyProgress = (tops + zones) > 0;
+  if (progressCard) {
+    progressCard.hidden = !hasAnyProgress;
+    if (hasAnyProgress) {
+      renderGradePyramid(perGrade);
+      renderWallCoverageGrid();
+    }
+  }
+
+  // Sync Collection filter chips & sort button
+  const podChip = document.getElementById('log-filter-podium-btn');
+  if (podChip) podChip.hidden = totalPodiums === 0;
   for (const b of document.querySelectorAll('#logbook-filter-bar [data-log-filter]')) {
     b.setAttribute('aria-pressed', String(b.dataset.logFilter === state.logbookFilter));
+  }
+  const sortLabels = { recent: 'Recent', hardest: 'Hardest', wall: 'Wall', podiums: 'Podiums' };
+  const sortLblEl = document.getElementById('collection-sort-label');
+  if (sortLblEl) sortLblEl.textContent = sortLabels[state.logbookSort] || 'Recent';
+
+  // Active Cross-Filter Banner (Grade / Wall / Trophy Pill)
+  const activeFilterParts = [];
+  if (state.logbookMedalFilter) {
+    const mMap = { fa: '★ First Ascents', '2nd': '2nd Ascents', '3rd': '3rd Ascents', flash: '⚡ Flashed' };
+    activeFilterParts.push(mMap[state.logbookMedalFilter] || state.logbookMedalFilter);
+  }
+  if (state.logbookGradeFilter !== null) {
+    activeFilterParts.push(formatGradeText(getGradeInfo(state.logbookGradeFilter)));
+  }
+  if (state.logbookWallFilter) {
+    activeFilterParts.push(WALL_LABELS[state.logbookWallFilter] || state.logbookWallFilter);
+  }
+  const activeBar = document.getElementById('collection-active-filter');
+  if (activeBar) {
+    activeBar.hidden = activeFilterParts.length === 0;
+    if (activeFilterParts.length) {
+      document.getElementById('collection-active-filter-text').textContent = `Filtered to ${activeFilterParts.join(' · ')}`;
+    }
   }
 
   // Earned quiet backup row
@@ -4962,9 +5847,11 @@ function renderAccountModalStats() {
     }
   }
 
-  // Build filtered rows based on All | Topped | Zoned | Set by Me + Pyramid grade + Search
+  // Build filtered & sorted collection rows (including Archived climb snapshots!)
   const logList = document.getElementById('logbook-list');
+  const emptyCard = document.getElementById('logbook-empty-card');
   const emptyNote = document.getElementById('logbook-empty-note');
+  const exploreBtn = document.getElementById('logbook-explore-btn');
   const q = (state.logbookSearch || '').trim().toLowerCase();
   const dlg = document.getElementById('account-modal');
 
@@ -4972,82 +5859,165 @@ function renderAccountModalStats() {
   if (state.logbookFilter === 'set') {
     rows = mySetRoutes.map((route) => ({
       route,
+      archived: false,
+      name: route.name,
+      gradeIndex: route.gradeIndex,
+      focus: route.focus || 'wall_D',
+      setterName: route.setterName || '',
       kind: 'set',
       flash: false,
+      podiumRank: 0,
       at: toEpochMs(route.createdAtMs || route.updatedAtMs),
     }));
   } else {
-    sentEntries.sort((a, b) => (b.at || 0) - (a.at || 0));
     for (const item of sentEntries) {
       if (state.logbookFilter === 'top' && item.status !== 'top') continue;
       if (state.logbookFilter === 'zone' && item.status !== 'zone') continue;
-      const route = state.routes.find((r) => r.id === item.rid);
-      if (route) rows.push({ route, kind: item.status, flash: item.flash, at: item.at });
+      if (state.logbookFilter === 'podium' && item.podiumRank === 0) continue;
+
+      if (item.route) {
+        rows.push({
+          route: item.route,
+          archived: false,
+          name: item.route.name,
+          gradeIndex: item.route.gradeIndex,
+          focus: item.route.focus || 'wall_D',
+          setterName: item.route.setterName || '',
+          kind: item.status,
+          flash: item.flash,
+          podiumRank: item.podiumRank,
+          at: item.at,
+        });
+      } else {
+        // Archived/deleted climb resilience via lightweight ascent snapshot!
+        rows.push({
+          route: null,
+          archived: true,
+          name: item.asc.routeName || 'Archived Climb',
+          gradeIndex: typeof item.asc.gradeIndex === 'number' ? item.asc.gradeIndex : 2,
+          focus: item.asc.routeFocus || 'wall_D',
+          setterName: item.asc.routeSetterName || '',
+          kind: item.status,
+          flash: item.flash,
+          podiumRank: 0,
+          at: item.at,
+        });
+      }
     }
   }
 
+  // Apply interactive cross-filters (Trophy Ribbon, Grade Pyramid, Wall Coverage, Search)
+  if (state.logbookMedalFilter === 'fa') rows = rows.filter((x) => x.podiumRank === 1);
+  else if (state.logbookMedalFilter === '2nd') rows = rows.filter((x) => x.podiumRank === 2);
+  else if (state.logbookMedalFilter === '3rd') rows = rows.filter((x) => x.podiumRank === 3);
+  else if (state.logbookMedalFilter === 'flash') rows = rows.filter((x) => x.flash);
+
   if (state.logbookGradeFilter !== null) {
-    rows = rows.filter((x) => x.route.gradeIndex === state.logbookGradeFilter);
+    rows = rows.filter((x) => x.gradeIndex === state.logbookGradeFilter);
+  }
+  if (state.logbookWallFilter) {
+    rows = rows.filter((x) => {
+      if (x.route) return routeMatchesWall(x.route, state.logbookWallFilter);
+      return x.focus === state.logbookWallFilter || PANEL_TO_SECTORS[x.focus]?.includes(state.logbookWallFilter);
+    });
   }
   if (q) {
     rows = rows.filter((x) => {
-      const wName = (WALL_LABELS[x.route.focus] || '').toLowerCase();
-      return x.route.name.toLowerCase().includes(q) || wName.includes(q) || x.route.grade.toLowerCase().includes(q);
+      const wName = (WALL_LABELS[x.focus] || '').toLowerCase();
+      const gTxt = getGradeInfo(x.gradeIndex).short.toLowerCase();
+      return x.name.toLowerCase().includes(q) || wName.includes(q) || gTxt.includes(q) || (x.setterName || '').toLowerCase().includes(q);
     });
   }
 
+  // Sort Collection (Recent | Hardest | Wall | Podiums)
+  rows.sort((a, b) => {
+    if (state.logbookSort === 'hardest') {
+      return (b.gradeIndex - a.gradeIndex) || ((b.at || 0) - (a.at || 0));
+    }
+    if (state.logbookSort === 'wall') {
+      const wa = WALL_LABELS[a.focus] || 'Z';
+      const wb = WALL_LABELS[b.focus] || 'Z';
+      return wa.localeCompare(wb) || (b.gradeIndex - a.gradeIndex);
+    }
+    if (state.logbookSort === 'podiums') {
+      const pa = a.podiumRank || 99;
+      const pb = b.podiumRank || 99;
+      return (pa - pb) || (Number(b.flash) - Number(a.flash)) || ((b.at || 0) - (a.at || 0));
+    }
+    return (b.at || 0) - (a.at || 0);
+  });
+
   logList.innerHTML = '';
   for (const item of rows) {
-    const { route } = item;
-    const g = getGradeInfo(route.gradeIndex);
+    const g = getGradeInfo(item.gradeIndex);
     const li = document.createElement('li');
     const wrap = document.createElement('div');
     wrap.className = 'route-row-wrap';
 
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'route-row-btn';
-    const when = formatRelativeTime(item.at);
-    const subParts = [WALL_LABELS[route.focus] || 'Gym'];
-    if (item.kind === 'set') subParts.push(`${route.topCount || 0} send${route.topCount === 1 ? '' : 's'}`);
-    else if (when) subParts.push(when);
+    b.className = `route-row-btn${item.archived ? ' is-archived-row' : ''}`;
+    if (item.archived) b.disabled = true;
 
-    const tagCls = item.kind === 'set'
-      ? 'is-set'
-      : item.kind === 'top'
-        ? (item.flash ? 'is-flash' : 'is-top')
-        : 'is-zone';
-    const tagLbl = item.kind === 'set'
-      ? 'Set'
-      : item.kind === 'top'
-        ? (item.flash ? '⚡ Flash' : 'Topped')
-        : 'Zoned';
+    const when = formatRelativeTime(item.at);
+    const subParts = [WALL_LABELS[item.focus] || 'Gym'];
+    if (item.kind === 'set' && item.route) {
+      subParts.push(`${item.route.topCount || 0} top${item.route.topCount === 1 ? '' : 's'}`);
+    } else {
+      if (item.setterName && item.setterName !== 'Home Gym' && item.setterName !== 'Wall Tape') {
+        subParts.push(item.setterName);
+      }
+      if (when) subParts.push(when);
+    }
+
+    let tagCls = 'is-zone';
+    let tagLbl = 'Zoned';
+    if (item.archived) {
+      tagCls = 'is-muted';
+      tagLbl = item.kind === 'top' ? 'Topped · Archived' : 'Archived';
+    } else if (item.kind === 'set') {
+      tagCls = 'is-set';
+      tagLbl = 'Set';
+    } else if (item.kind === 'top') {
+      if (item.podiumRank >= 1 && item.podiumRank <= 3) {
+        tagCls = `is-medal-${item.podiumRank}`;
+        tagLbl = `${formatPodiumLabel(item.podiumRank, { short: true })}${item.flash ? ' · ⚡' : ''}`;
+      } else if (item.flash) {
+        tagCls = 'is-flash';
+        tagLbl = '⚡ Flash';
+      } else {
+        tagCls = 'is-top';
+        tagLbl = 'Topped';
+      }
+    }
 
     b.innerHTML = `
       <span class="route-row-main">
         <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
         <span class="route-row-text">
-          <span class="route-row-name">${escapeHtml(route.name)}</span>
+          <span class="route-row-name">${escapeHtml(item.name)}</span>
           <span class="route-row-sub">${escapeHtml(subParts.join(' · '))}</span>
         </span>
       </span>
       <span class="row-status-tag ${tagCls}">${tagLbl}</span>
     `;
-    b.addEventListener('click', () => jumpToClimbFromModal(dlg, route));
+    if (item.route) {
+      b.addEventListener('click', () => jumpToClimbFromModal(dlg, item.route));
+    }
     wrap.appendChild(b);
 
     // Quick Share QR button right on your own set climbs!
-    if (item.kind === 'set') {
+    if (item.kind === 'set' && item.route) {
       const sh = document.createElement('button');
       sh.type = 'button';
       sh.className = 'row-share-btn';
-      sh.setAttribute('aria-label', `Share ${route.name} QR code`);
+      sh.setAttribute('aria-label', `Share ${item.route.name} QR code`);
       sh.title = 'Share QR';
       sh.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h6"/></svg>`;
       sh.addEventListener('click', (e) => {
         e.stopPropagation();
         closeModalAnimated(dlg);
-        setTimeout(() => openRouteShareModal(route), 170);
+        setTimeout(() => openRouteShareModal(item.route), 170);
       });
       wrap.appendChild(sh);
     }
@@ -5057,20 +6027,22 @@ function renderAccountModalStats() {
   }
 
   logList.hidden = rows.length === 0;
-  emptyNote.hidden = rows.length > 0;
+  emptyCard.hidden = rows.length > 0;
   if (rows.length === 0) {
+    const hasFilter = activeFilterParts.length > 0 || Boolean(q);
     emptyNote.textContent = state.logbookFilter === 'set'
       ? 'Tap + to set your first climb on any wall.'
-      : (state.logbookGradeFilter !== null || q)
-        ? 'No matching climbs in this filter.'
-        : 'Log a Zone or Top on any climb to build your logbook.';
+      : hasFilter
+        ? 'No climbs match your active filters.'
+        : 'Log a Zone or Top on any climb to start your personal collection.';
+    exploreBtn.hidden = hasFilter;
   }
 }
 
 function exportLogbookJson() {
   const payload = {
     app: 'Open Climb 3D',
-    version: 10,
+    version: 11,
     exportedAt: new Date().toISOString(),
     profile: state.guestProfile,
     prefs: state.prefs,
@@ -5095,7 +6067,12 @@ async function importLogbookJsonFile(file) {
       throw new Error('Not a valid Open Climb backup file.');
     }
     if (data.ascents && typeof data.ascents === 'object') {
-      state.ascents = { ...state.ascents, ...data.ascents };
+      const incoming = data.ascents.items && typeof data.ascents.items === 'object' ? data.ascents.items : data.ascents;
+      for (const [rid, val] of Object.entries(incoming)) {
+        if (val && (val.status === 'top' || val.status === 'zone')) {
+          state.ascents[rid] = { ...val, _dirty: true };
+        }
+      }
       saveLocalAscents();
     }
     if (Array.isArray(data.localRoutes)) {
@@ -5111,6 +6088,9 @@ async function importLogbookJsonFile(file) {
     renderRouteLists();
     renderAccountUI();
     if (state.appMode === 'climb') renderClimbView();
+    if (state.authSession && isCloudReady()) {
+      handleAuthSessionChange(state.authSession).catch(() => {});
+    }
     showToast('Logbook backup imported', 2400, { allowOverModal: true });
   } catch (err) {
     showToast('Import failed: ' + err.message, 3000, { allowOverModal: true });
@@ -5128,6 +6108,9 @@ async function handleResetLocalCache() {
   clearCloudSessionCaches();
   clearSetterDraftFromSession();
   state.ascents = {};
+  state.ascentsSyncMeta = { uid: '', lastSyncAtMs: 0 };
+  state.profileCache.clear();
+  state.routeMyRank.clear();
   state.guestProfile.name = '';
   state.guestProfile.avatarColor = '#C84D26';
   state.guestProfile.avatarIcon = 'initials';
@@ -5141,6 +6124,13 @@ async function handleResetLocalCache() {
   if (state.authSession && isCloudReady()) {
     const fresh = await fetchCloudRoutes({ force: true });
     mergeCloudRoutes(fresh);
+    // Re-hydrate Google account's personal collection from Firestore immediately!
+    if (state.cloudUser) {
+      const cloudAsc = await fetchUserAscents(state.cloudUser.uid, { sinceMs: 0 });
+      state.ascents = cloudAsc;
+      state.ascentsSyncMeta = { uid: state.cloudUser.uid, lastSyncAtMs: Date.now() };
+      saveLocalAscents();
+    }
   }
   renderRouteLists();
   renderAccountUI();
@@ -5152,11 +6142,17 @@ async function seedStarterRoutesToCloud() {
     showToast('Cloud sync not ready yet', 2200, { allowOverModal: true });
     return;
   }
+  if (!state.cloudUser?.isAdmin) {
+    showToast('Sign in with an Admin email listed in Firestore /admins to seed official climbs', 3400, { allowOverModal: true });
+    return;
+  }
+  const existingCloudIds = new Set(state.routes.filter((r) => r.source === 'cloud').map((r) => r.id));
   const seeds = buildSeedRoutes();
   let count = 0;
   for (const s of seeds) {
+    if (existingCloudIds.has(s.id)) continue;
     try {
-      await saveCloudRoute({ ...s, source: 'local' }, s.setterName, { customDocId: s.id });
+      await saveCloudRoute({ ...s, source: 'local' }, s.setterName, { customDocId: s.id, isOfficial: true });
       count++;
     } catch (err) {
       console.warn('Seed upload skipped:', s.id, err.message);
@@ -5164,10 +6160,24 @@ async function seedStarterRoutesToCloud() {
   }
   const fresh = await fetchCloudRoutes({ force: true });
   mergeCloudRoutes(fresh);
-  showToast(`Seeded ${count}/${seeds.length} starter climbs to Firestore`, 2800, { allowOverModal: true });
+  showToast(
+    count > 0 ? `Seeded ${count} new starter climb${count === 1 ? '' : 's'} to Firestore` : 'All starter climbs are already live in Firestore',
+    2800,
+    { allowOverModal: true }
+  );
 }
 
-async function handleAuthSessionChange(session) {
+const STATUS_RANK = { none: 0, zone: 1, top: 2 };
+
+function handleAuthSessionChange(session) {
+  // Single-flight mutex prevents concurrent onAuthStateChanged + linkOrSignIn races!
+  authSyncQueue = authSyncQueue.then(() => runAuthSessionChange(session)).catch((err) => {
+    console.warn('Auth sync queue warning:', err);
+  });
+  return authSyncQueue;
+}
+
+async function runAuthSessionChange(session) {
   state.authSession = session || null;
   state.cloudUser = session && !session.isAnonymous ? session : null;
   if (state.cloudUser) {
@@ -5193,7 +6203,7 @@ async function handleAuthSessionChange(session) {
             lr.setterUid = session.uid;
             if (!session.isAnonymous && session.displayName) lr.setterName = session.displayName;
             if (state.ascents[oldId]) {
-              state.ascents[newCloudId] = state.ascents[oldId];
+              state.ascents[newCloudId] = { ...state.ascents[oldId], routeId: newCloudId, _dirty: true };
               delete state.ascents[oldId];
             }
           }
@@ -5207,23 +6217,60 @@ async function handleAuthSessionChange(session) {
 
     if (session) {
       const me = getCurrentIdentity();
-      const cloudAscents = await fetchUserAscents(session.uid);
-      for (const [rid, localVal] of Object.entries(state.ascents)) {
-        if (!cloudAscents[rid] && localVal.status !== 'none') {
+      const sameUid = state.ascentsSyncMeta.uid === session.uid;
+      const sinceMs = sameUid ? Number(state.ascentsSyncMeta.lastSyncAtMs || 0) : 0;
+      const cloudAscents = await fetchUserAscents(session.uid, { sinceMs });
+
+      // Monotonic Progress Merge (top > zone > none, flash = L.flash || C.flash)
+      const merged = { ...state.ascents };
+      for (const [rid, cloudVal] of Object.entries(cloudAscents)) {
+        const localVal = merged[rid];
+        const lRank = STATUS_RANK[localVal?.status || 'none'] || 0;
+        const cRank = STATUS_RANK[cloudVal?.status || 'none'] || 0;
+        if (!localVal || !localVal._dirty || cRank >= lRank) {
+          merged[rid] = {
+            ...cloudVal,
+            flash: (cloudVal.status === 'top') ? Boolean(cloudVal.flash || (localVal?._dirty && localVal.flash)) : false,
+            _dirty: Boolean(localVal?._dirty && cloudVal.status === 'top' && localVal.flash && !cloudVal.flash),
+            _syncedUid: session.uid,
+          };
+        }
+      }
+
+      // Push strictly-better dirty/offline local sends to cloud once!
+      for (const [rid, localVal] of Object.entries(merged)) {
+        if (!localVal || localVal.status === 'none') continue;
+        const cloudVal = cloudAscents[rid];
+        const lRank = STATUS_RANK[localVal.status] || 0;
+        const cRank = STATUS_RANK[cloudVal?.status || 'none'] || 0;
+        const needsUpload = (localVal._dirty || localVal._syncedUid !== session.uid) &&
+          (lRank > cRank || (lRank === cRank && localVal.status === 'top' && localVal.flash && !cloudVal?.flash));
+
+        if (needsUpload) {
           const route = state.routes.find((r) => r.id === rid);
           if (route) {
-            await syncAscentToCloud(route, 'none', localVal.status, {
+            const res = await syncAscentToCloud(route, cloudVal?.status || 'none', localVal.status, {
               climberName: me.hasCustomName ? me.name : '',
               avatarColor: me.avatarColor,
               avatarIcon: me.avatarIcon,
               photo: me.photo,
               flash: Boolean(localVal.flash),
-              allowFaClaim: me.isLinked || me.hasCustomName,
+              allowFaClaim: route.source === 'cloud' && (me.isLinked || me.hasCustomName),
             });
+            merged[rid]._dirty = false;
+            merged[rid]._syncedUid = session.uid;
+            if (res) {
+              merged[rid]._sendPublished = Boolean(res.sendPublished);
+              route.topCount = res.topCount;
+              route.zoneCount = res.zoneCount;
+              route.firstAscents = res.firstAscents;
+            }
           }
         }
       }
-      state.ascents = { ...state.ascents, ...cloudAscents };
+
+      state.ascents = merged;
+      state.ascentsSyncMeta = { uid: session.uid, lastSyncAtMs: Date.now() };
       saveLocalAscents();
       renderRouteLists();
       if (state.appMode === 'climb') renderClimbView();
@@ -5322,19 +6369,34 @@ function openSaveModal() {
   setOpenAttr(document.getElementById('tape-fields-wrap'), isGymCb.checked);
 
   const me = getCurrentIdentity();
+  const isEdit = Boolean(state.editingRouteId);
+  const existingForEdit = isEdit ? state.routes.find((r) => r.id === state.editingRouteId) : null;
+  const isAdminEditingOther = Boolean(
+    isEdit && existingForEdit && me.isAdmin && existingForEdit.setterUid && existingForEdit.setterUid !== me.uid
+  );
+
   const nameWrap = document.getElementById('save-setter-name-wrap');
-  nameWrap.hidden = me.isLinked || me.hasCustomName;
+  nameWrap.hidden = isEdit || me.isLinked || me.hasCustomName;
   if (!nameWrap.hidden) document.getElementById('save-setter-name').value = '';
 
-  document.getElementById('setter-credit-preview').textContent = me.isLinked
-    ? `Publishing to cloud as ${me.name}`
-    : me.isAnonymous
-      ? `Publishing as ${me.name} · Link Google in Settings to sync across devices`
-      : me.hasCustomName
-        ? `Saving locally as ${me.name}`
-        : 'Saved on device · Shareable via QR immediately';
+  // Optional unchecked Self-FA switch for brand-new climbs by named/linked setters
+  const selfFaRow = document.getElementById('save-claim-self-fa-row');
+  const selfFaCb = document.getElementById('save-claim-self-fa');
+  if (selfFaRow && selfFaCb) {
+    selfFaCb.checked = false;
+    selfFaRow.hidden = isEdit || !(me.isLinked || me.hasCustomName);
+  }
 
-  const isEdit = Boolean(state.editingRouteId);
+  document.getElementById('setter-credit-preview').textContent = isAdminEditingOther
+    ? `Editing as Admin · Original author credit (${existingForEdit.setterName || 'Climber'}) preserved`
+    : me.isLinked
+      ? `Publishing to cloud as ${me.name}`
+      : me.isAnonymous
+        ? `Publishing as ${me.name} · Link Google in Settings to sync across devices`
+        : me.hasCustomName
+          ? `Saving locally as ${me.name}`
+          : 'Saved on device · Shareable via QR immediately';
+
   document.getElementById('save-modal-title').textContent = isEdit ? 'Update Climb' : 'Publish Climb';
   const btn = document.getElementById('save-confirm-btn');
   btn.disabled = false;
@@ -5413,17 +6475,67 @@ async function confirmSaveRoute() {
       state.routes.push(savedRoute);
     }
 
+    const claimSelfFa = isNew && Boolean(document.getElementById('save-claim-self-fa')?.checked) && (me.isLinked || me.hasCustomName);
+
     if (state.authSession && isCloudReady()) {
       try {
         const cloudId = await saveCloudRoute(savedRoute, me.name);
         if (cloudId) {
           savedRoute.id = cloudId;
           savedRoute.source = 'cloud';
-          savedRoute.setterUid = state.authSession.uid;
+          savedRoute.setterAvatarColor = me.avatarColor;
+          savedRoute.setterAvatarIcon = me.avatarIcon;
+          // Only stamp setterUid on brand-new routes so Admin edits never steal original ownership!
+          if (isNew || !savedRoute.setterUid) {
+            savedRoute.setterUid = state.authSession.uid;
+          }
         }
+
+        // Optional Self-FA on publish: honestly logs setter's Top via standard server-timestamped transaction!
+        if (claimSelfFa && savedRoute.source === 'cloud') {
+          const nowMs = Date.now();
+          state.ascents[savedRoute.id] = {
+            routeId: savedRoute.id,
+            status: 'top',
+            flash: false,
+            gradeIndex: savedRoute.gradeIndex,
+            grade: savedRoute.grade,
+            category: savedRoute.category,
+            zonedAt: nowMs,
+            toppedAt: nowMs,
+            updatedAt: nowMs,
+            routeName: savedRoute.name,
+            routeFocus: savedRoute.focus,
+            routeSetterName: savedRoute.setterName,
+            tapeColor: savedRoute.tapeColor || '',
+            tapeLabel: savedRoute.tapeLabel || '',
+            _dirty: false,
+            _syncedUid: state.authSession.uid,
+            _sendPublished: true,
+          };
+          saveLocalAscents();
+          const res = await syncAscentToCloud(savedRoute, 'none', 'top', {
+            climberName: me.name,
+            avatarColor: me.avatarColor,
+            avatarIcon: me.avatarIcon,
+            photo: me.photo,
+            flash: false,
+            allowFaClaim: true,
+          });
+          if (res) {
+            savedRoute.topCount = res.topCount;
+            savedRoute.zoneCount = res.zoneCount;
+            savedRoute.firstAscents = res.firstAscents;
+          }
+        }
+
         syncMyPublicProfileQuietly();
       } catch (err) {
         console.warn('Cloud publish failed, saved locally:', err);
+        if (!isNew) {
+          showToast('Permission denied — only the author or a backend Admin can edit this climb', 3400, { allowOverModal: true });
+          return;
+        }
       }
     }
 
@@ -5710,13 +6822,20 @@ async function boot() {
   // Interactive Social Actions in Mobile & Desktop Climb View
   const openActiveSetterProfile = () => {
     const r = getActiveRoute();
-    if (!r) return;
-    openClimberModal(r.setterUid || null, { name: r.setterName || 'Home Gym', photo: r.setterPhoto || '' });
+    if (!r || isOfficialSetterRoute(r)) return;
+    const p = getEffectiveProfileFor(r.setterUid, {
+      name: r.setterName || 'Climber',
+      photo: r.setterPhoto || '',
+      avatarColor: r.setterAvatarColor || '',
+      avatarIcon: r.setterAvatarIcon || 'initials',
+    });
+    openClimberModal(r.setterUid || null, p);
   };
   document.getElementById('mobile-setter-btn').addEventListener('click', openActiveSetterProfile);
   document.getElementById('desk-setter-btn').addEventListener('click', openActiveSetterProfile);
-  document.getElementById('mobile-ascents-btn').addEventListener('click', () => openAscentsModal(getActiveRoute()));
+  document.getElementById('mobile-leaderboard-bar').addEventListener('click', () => openAscentsModal(getActiveRoute()));
   document.getElementById('desk-ascents-open-btn').addEventListener('click', () => openAscentsModal(getActiveRoute()));
+  document.getElementById('desk-your-rank-btn').addEventListener('click', () => openAscentsModal(getActiveRoute()));
   document.getElementById('mobile-flash-btn').addEventListener('click', toggleFlash);
   document.getElementById('desk-flash-btn').addEventListener('click', toggleFlash);
 
@@ -5853,6 +6972,12 @@ async function boot() {
   document.getElementById('save-is-gym-tape').addEventListener('change', (e) => {
     setOpenAttr(document.getElementById('tape-fields-wrap'), e.target.checked);
   });
+  document.getElementById('save-setter-name').addEventListener('input', (e) => {
+    const row = document.getElementById('save-claim-self-fa-row');
+    if (row && !state.editingRouteId) {
+      row.hidden = e.target.value.trim().length === 0;
+    }
+  });
   document.getElementById('save-route-form').addEventListener('submit', (e) => {
     e.preventDefault();
     confirmSaveRoute();
@@ -5902,7 +7027,23 @@ async function boot() {
     triggerGoogleLinkFlow();
   });
 
-  // Logbook Filter Chips, Pyramid Reset & Search
+  // Personal Collection: Progress Toggle (Grades | Walls), Sort Cycle, Filters, Search & Empty CTA
+  const pmodeGrades = document.getElementById('pmode-grades');
+  const pmodeWalls = document.getElementById('pmode-walls');
+  pmodeGrades.addEventListener('click', () => { haptic(6); activateProgressMode('grades', false); });
+  pmodeWalls.addEventListener('click', () => { haptic(6); activateProgressMode('walls', false); });
+  wireTabKeyboardNav(document.getElementById('progress-mode-bar'), [pmodeGrades, pmodeWalls], (idx) =>
+    activateProgressMode(idx === 1 ? 'walls' : 'grades', false)
+  );
+
+  document.getElementById('collection-sort-btn').addEventListener('click', () => {
+    const order = ['recent', 'hardest', 'wall', 'podiums'];
+    const idx = order.indexOf(state.logbookSort);
+    state.logbookSort = order[(idx + 1) % order.length];
+    haptic(6);
+    renderAccountModalStats();
+  });
+
   for (const b of document.querySelectorAll('#logbook-filter-bar [data-log-filter]')) {
     b.addEventListener('click', () => {
       state.logbookFilter = b.dataset.logFilter;
@@ -5910,28 +7051,50 @@ async function boot() {
       renderAccountModalStats();
     });
   }
-  document.getElementById('pyramid-clear-btn').addEventListener('click', () => {
+  document.getElementById('collection-active-filter-clear').addEventListener('click', () => {
     state.logbookGradeFilter = null;
+    state.logbookWallFilter = null;
+    state.logbookMedalFilter = null;
+    haptic(6);
     renderAccountModalStats();
   });
   document.getElementById('logbook-search-input').addEventListener('input', (e) => {
     state.logbookSearch = e.target.value;
     renderAccountModalStats();
   });
-
-  // Route Ascents Sheet & Climber Mini-Profile Sheet
-  const ascentsModal = document.getElementById('ascents-modal');
-  document.getElementById('ascents-modal-close').addEventListener('click', () => closeModalAnimated(ascentsModal));
-  for (const b of document.querySelectorAll('#ascents-filter-bar [data-ascent-filter]')) {
-    b.addEventListener('click', () => {
-      state.ascentsFilter = b.dataset.ascentFilter;
-      renderAscentsModalList();
-    });
-  }
-  document.getElementById('ascents-add-name-btn').addEventListener('click', () => {
-    closeModalAnimated(ascentsModal);
-    setTimeout(() => openProfileModal('settings', { focusName: true }), 180);
+  document.getElementById('logbook-explore-btn').addEventListener('click', () => {
+    closeModalAnimated(accountModal);
+    enterBrowseMode({ flyToCurrentWall: false });
   });
+
+  // Chronological Leaderboard Sheet (Tops | Zones, Setter Header, Your Rank Jump, Inline Claim)
+  const ascentsModal = document.getElementById('ascents-modal');
+  const atabTops = document.getElementById('atab-tops');
+  const atabZones = document.getElementById('atab-zones');
+  document.getElementById('ascents-modal-close').addEventListener('click', () => closeModalAnimated(ascentsModal));
+  ascentsModal.addEventListener('close', disconnectRankObserver);
+  atabTops.addEventListener('click', () => activateAscentsTab('tops', false));
+  atabZones.addEventListener('click', () => activateAscentsTab('zones', false));
+  wireTabKeyboardNav(document.getElementById('ascents-tab-bar'), [atabTops, atabZones], (idx) =>
+    activateAscentsTab(idx === 1 ? 'zones' : 'tops', false)
+  );
+  document.getElementById('ascents-setter-btn').addEventListener('click', () => {
+    const r = state.routes.find((x) => x.id === state.ascentsModalRouteId);
+    if (!r || isOfficialSetterRoute(r)) return;
+    const p = getEffectiveProfileFor(r.setterUid, {
+      name: r.setterName || 'Climber',
+      photo: r.setterPhoto || '',
+      avatarColor: r.setterAvatarColor || '',
+      avatarIcon: r.setterAvatarIcon || 'initials',
+    });
+    closeModalAnimated(ascentsModal);
+    setTimeout(() => openClimberModal(r.setterUid || null, p, { fromRouteId: r.id }), 170);
+  });
+  document.getElementById('ascents-your-rank-bar').addEventListener('click', () => {
+    const row = document.getElementById('ascents-my-row');
+    if (row) row.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  });
+  document.getElementById('ascents-claim-form').addEventListener('submit', handleAscentsInlineClaim);
 
   const climberModal = document.getElementById('climber-modal');
   const ctabSets = document.getElementById('ctab-sets');
@@ -6004,6 +7167,9 @@ async function boot() {
     if (!ok) return;
     // Wipe cached ascents & guest name BEFORE signOutGoogle() so they never leak to a fresh anon UID!
     state.ascents = {};
+    state.ascentsSyncMeta = { uid: '', lastSyncAtMs: 0 };
+    state.routeMyRank.clear();
+    state.logbookFilter = 'auto';
     state.guestProfile.name = '';
     saveLocalAscents();
     saveGuestProfile();

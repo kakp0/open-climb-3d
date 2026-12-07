@@ -1,11 +1,10 @@
 /* ============================================================================
-   Open Climb 3D (v10) — "Apple Liquid Glass · Obsidian Dark First"
+   Open Climb 3D (v11) — "Apple Liquid Glass · Obsidian Dark First"
    - Dark-Mode-First warm obsidian studio (#181715 / #22201D) with full Light
      Mode (#F7F5F1 Warm Chalk) and System support via modern CSS light-dark()
-   - WCAG AA calibrated dark solid fills, elevated segmented thumbs, and rims
-   - 60fps mobile sheet physics (no !important, crisp dismiss curves, zero
-     invisible-dock pointer leaks, cross-browser <dialog>/popover transitions)
-   - Social Ascents sheet, Climber Mini-Profile, Grade Pyramid, Custom Badges
+   - Muted Apple Metallics (Champagne Gold FA, Platinum Silver 2nd, Burnished
+     Bronze 3rd), 1-tap Leaderboard strip, 0px post-top ⚡ Flash morph,
+     Chronological Leaderboards, and Single-Scroll Personal Collection
    ============================================================================ */
 
 :root {
@@ -84,6 +83,19 @@
 
   --status-fa-bg:     light-dark(rgba(180, 125, 10, 0.12), rgba(224, 174, 62, 0.18));
   --status-fa-ink:    light-dark(#7C5408, #F5D57C);
+
+  /* ---- Muted Apple Metallic Podium Tokens (WCAG AA in Obsidian & Chalk) ---- */
+  --medal-1-bg:       light-dark(rgba(184, 134, 24, 0.11), rgba(226, 184, 78, 0.14));
+  --medal-1-ring:     light-dark(rgba(184, 134, 24, 0.36), rgba(226, 184, 78, 0.44));
+  --medal-1-ink:      light-dark(#7C5408, #F4D57A);
+
+  --medal-2-bg:       light-dark(rgba(100, 108, 118, 0.10), rgba(188, 198, 210, 0.12));
+  --medal-2-ring:     light-dark(rgba(100, 108, 118, 0.30), rgba(188, 198, 210, 0.36));
+  --medal-2-ink:      light-dark(#475569, #D4DBE3);
+
+  --medal-3-bg:       light-dark(rgba(162, 92, 52, 0.10), rgba(205, 138, 92, 0.14));
+  --medal-3-ring:     light-dark(rgba(162, 92, 52, 0.30), rgba(205, 138, 92, 0.38));
+  --medal-3-ink:      light-dark(#834520, #E3A77D);
 
   --danger:           light-dark(#C9352B, #F06259);
   --danger-fill:      light-dark(#C9352B, #D03A32);
@@ -689,11 +701,21 @@ body[data-mode="create"] #top-bar-create > * {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
+.avatar-dot.is-xxs {
+  width: 17px;
+  height: 17px;
+  font-size: 0.56rem;
+}
+
 .avatar-dot.is-xs {
   width: 20px;
   height: 20px;
   font-size: 0.62rem;
 }
+
+.avatar-dot.is-ring-1 { box-shadow: 0 0 0 1.5px var(--surface-card), 0 0 0 3px var(--medal-1-ring); }
+.avatar-dot.is-ring-2 { box-shadow: 0 0 0 1.5px var(--surface-card), 0 0 0 3px var(--medal-2-ring); }
+.avatar-dot.is-ring-3 { box-shadow: 0 0 0 1.5px var(--surface-card), 0 0 0 3px var(--medal-3-ring); }
 
 .avatar-dot.is-sm {
   width: 26px;
@@ -1878,6 +1900,34 @@ body[data-mode="create"] .flat-zoom-bar {
   color: var(--accent);
 }
 
+.row-status-tag.is-medal-1 {
+  background: var(--medal-1-bg);
+  color: var(--medal-1-ink);
+  box-shadow: inset 0 0 0 0.5px var(--medal-1-ring);
+}
+
+.row-status-tag.is-medal-2 {
+  background: var(--medal-2-bg);
+  color: var(--medal-2-ink);
+  box-shadow: inset 0 0 0 0.5px var(--medal-2-ring);
+}
+
+.row-status-tag.is-medal-3 {
+  background: var(--medal-3-bg);
+  color: var(--medal-3-ink);
+  box-shadow: inset 0 0 0 0.5px var(--medal-3-ring);
+}
+
+.row-status-tag.is-muted {
+  background: var(--surface-subtle);
+  color: var(--text-tertiary);
+}
+
+.fa-open-cue {
+  color: var(--medal-1-ink);
+  font-weight: 600;
+}
+
 .empty-list-box {
   padding: 2rem 1.25rem;
   text-align: center;
@@ -1971,10 +2021,10 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   backdrop-filter: blur(26px) saturate(190%);
   -webkit-backdrop-filter: blur(26px) saturate(190%);
   box-shadow: var(--shadow-glass);
-  padding: 0.68rem 0.72rem 0.72rem;
+  padding: 0.62rem 0.68rem 0.68rem;
   display: flex;
   flex-direction: column;
-  gap: 0.62rem;
+  gap: 0.48rem;
 }
 
 /* Smooth Grid-Row Accordion Beta & Social Drawer */
@@ -1982,7 +2032,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  margin-bottom: -0.62rem;
+  margin-bottom: -0.48rem;
   transition: grid-template-rows 300ms var(--ease-out-quart), opacity 200ms ease-out, margin-bottom 300ms var(--ease-out-quart);
 }
 
@@ -2210,7 +2260,96 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   transition: transform 220ms var(--spring-snappy);
 }
 
-/* ---- Concentric Tactile Ascent Buttons + Origin-Aware Liquid Flood ---- */
+/* ---- Row 2: 1-Tap Podium & Leaderboard Strip (Cloud climbs only) ---- */
+.mobile-leaderboard-bar {
+  width: 100%;
+  min-height: 36px;
+  padding: 0.25rem 0.68rem;
+  border-radius: 12px;
+  background: light-dark(rgba(28, 25, 23, 0.045), rgba(255, 255, 255, 0.055));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  color: var(--text-primary);
+}
+
+.mobile-leaderboard-bar:hover {
+  background: light-dark(rgba(28, 25, 23, 0.075), rgba(255, 255, 255, 0.09));
+}
+
+.mobile-leaderboard-bar:active:not(:disabled) {
+  transform: none;
+  background: light-dark(rgba(28, 25, 23, 0.095), rgba(255, 255, 255, 0.12));
+}
+
+.mlb-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.44rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mlb-summary {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mlb-summary .mlb-dim {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.mlb-fa-open {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--medal-1-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mlb-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.mlb-count {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mlb-count.is-my-rank {
+  color: var(--accent);
+}
+
+.podium-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-left: 2px;
+}
+
+.podium-avatar-stack .avatar-dot {
+  position: relative;
+}
+
+.podium-avatar-stack .avatar-dot + .avatar-dot {
+  margin-left: -6px;
+}
+
+/* ---- Concentric Tactile Ascent Buttons + Origin-Aware Liquid Flood & Post-Top Morph ---- */
 .ascent-row {
   display: flex;
   gap: 0.5rem;
@@ -2220,6 +2359,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   position: relative;
   overflow: hidden;
   flex: 1 1 0;
+  min-width: 0;
   min-height: 48px;
   padding: 0 0.9rem;
   border-radius: 15px;
@@ -2231,6 +2371,61 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   gap: 0.45rem;
   font-size: 0.95rem;
   font-weight: 600;
+  transition: background-color 150ms ease-out, color 150ms ease-out, flex-basis 260ms var(--ease-out-quart), padding 220ms var(--ease-out-quart), transform 320ms var(--spring-snappy);
+}
+
+.ascent-btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ascent-row.is-topped-morph .ascent-btn.is-zone-btn {
+  flex: 0 0 48px;
+  width: 48px;
+  padding: 0;
+  gap: 0;
+}
+
+.ascent-row.is-topped-morph .ascent-btn.is-zone-btn .ascent-btn-label {
+  display: none;
+}
+
+.ascent-row.is-topped-morph .ascent-btn.is-top-btn {
+  flex: 1 1 auto;
+}
+
+.ascent-flash-btn {
+  flex: 0 0 48px;
+  width: 48px;
+  min-height: 48px;
+  border-radius: 15px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ascent-flash-btn:hover {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.ascent-flash-btn[aria-pressed="true"] {
+  background: var(--status-flash-bg);
+  color: var(--status-flash);
+  box-shadow: inset 0 0 0 1px light-dark(rgba(168, 91, 10, 0.28), rgba(245, 186, 71, 0.36));
+}
+
+.ascent-flash-btn[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+.top-rank-sub {
+  font-weight: 600;
+  opacity: 0.9;
 }
 
 .ascent-btn > * {
@@ -2402,6 +2597,38 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 
 .setter-link-btn:hover {
   background: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.setter-link-btn.is-static,
+.inline-setter-chip.is-static {
+  cursor: default;
+  pointer-events: none;
+}
+
+.desk-legend-sep {
+  height: 1px;
+  background: var(--rule);
+  margin: 0.1rem 0;
+}
+
+.desk-rank-strip {
+  width: 100%;
+  margin-top: 0.12rem;
+  padding: 0.42rem 0.62rem;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.desk-rank-strip:hover {
+  background: var(--surface-raised);
   color: var(--text-primary);
 }
 
@@ -2887,6 +3114,10 @@ dialog[data-closing]::backdrop {
 }
 
 .profile-tab-bar [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
   min-height: 34px;
   border-radius: 9px;
   font-size: 0.875rem;
@@ -2897,6 +3128,36 @@ dialog[data-closing]::backdrop {
 .profile-tab-bar [role="tab"][aria-selected="true"] {
   color: var(--text-primary);
   font-weight: 600;
+}
+
+/* Compact 2-Tab Mercury Switch inside Progress Card */
+.mini-seg-track {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px;
+  padding: 2.5px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.mini-seg-track [role="tab"] {
+  min-height: 26px;
+  padding: 0 0.62rem;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mini-seg-track [role="tab"][aria-selected="true"] {
+  color: var(--text-primary);
+}
+
+.mini-seg-track .liquid-thumb.is-tab-thumb {
+  top: 2.5px;
+  bottom: 2.5px;
+  border-radius: 8px;
 }
 
 .profile-modal-body {
@@ -2997,11 +3258,170 @@ dialog[data-closing]::backdrop {
   color: var(--text-secondary);
 }
 
-/* ---- Apple Fitness Dual-Tone Grade Pyramid ---- */
-.pyramid-card {
-  gap: 0.55rem;
+/* ---- Progressive Earned Trophy Ribbon ---- */
+.trophy-ribbon {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 1px 0;
 }
 
+.trophy-ribbon::-webkit-scrollbar {
+  display: none;
+}
+
+.trophy-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.26rem;
+  min-height: 30px;
+  padding: 0 0.64rem;
+  border-radius: var(--r-pill);
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.trophy-pill.is-gold {
+  background: var(--medal-1-bg);
+  color: var(--medal-1-ink);
+  border-color: var(--medal-1-ring);
+}
+
+.trophy-pill.is-silver {
+  background: var(--medal-2-bg);
+  color: var(--medal-2-ink);
+  border-color: var(--medal-2-ring);
+}
+
+.trophy-pill.is-bronze {
+  background: var(--medal-3-bg);
+  color: var(--medal-3-ink);
+  border-color: var(--medal-3-ring);
+}
+
+.trophy-pill.is-flash {
+  background: var(--status-flash-bg);
+  color: var(--status-flash);
+  border-color: light-dark(rgba(168, 91, 10, 0.25), rgba(245, 186, 71, 0.32));
+}
+
+.trophy-pill[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.trophy-ribbon.is-static-ribbon .trophy-pill {
+  cursor: default;
+  pointer-events: none;
+}
+
+/* ---- Unified Progress Card (Grades | Walls A–F) ---- */
+.progress-card {
+  gap: 0.58rem;
+}
+
+.wall-coverage-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.36rem;
+}
+
+.wall-cov-cell {
+  padding: 0.5rem 0.26rem 0.44rem;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.wall-cov-cell:hover {
+  background: var(--surface-raised);
+}
+
+.wall-cov-cell.is-complete {
+  background: var(--status-top-bg);
+  border-color: var(--status-top-ring);
+}
+
+.wall-cov-cell[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.wall-cov-letter {
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1;
+}
+
+.wall-cov-bar {
+  width: 82%;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: light-dark(rgba(28, 25, 23, 0.10), rgba(255, 255, 255, 0.12));
+  overflow: hidden;
+}
+
+.wall-cov-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--status-top-fill);
+  transition: width 300ms var(--ease-out-quart);
+}
+
+.wall-cov-ratio {
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wall-cov-cell.is-complete .wall-cov-ratio {
+  color: var(--status-top);
+}
+
+.collection-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.sort-chip-btn.is-sm-sort {
+  min-height: 28px;
+  padding: 0 0.56rem;
+  font-size: 0.74rem;
+}
+
+.active-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.34rem 0.7rem;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+
+.active-filter-bar .sub-meta {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* ---- Apple Fitness Dual-Tone Grade Pyramid ---- */
 .pyramid-bars {
   display: flex;
   flex-direction: column;
@@ -3075,15 +3495,68 @@ dialog[data-closing]::backdrop {
   font-size: 0.875rem;
 }
 
-.profile-log-list {
+/* Single-Scroll Collection & Leaderboard Lists (No nested 290px scroll trap!) */
+.collection-list {
   margin: 0;
-  max-height: 290px;
-  overflow-y: auto;
 }
 
-.profile-log-list .route-row-btn {
-  min-height: 54px;
-  padding: 0.56rem 0.86rem;
+.collection-list .route-row-btn {
+  min-height: 56px;
+  padding: 0.58rem 0.86rem;
+}
+
+.route-row-btn.is-archived-row {
+  cursor: default;
+  opacity: 0.82;
+}
+
+.route-row-btn.is-archived-row:hover {
+  background: transparent;
+}
+
+.empty-collection-card {
+  padding: 1.25rem 1rem;
+  border-radius: var(--r-card);
+  background: var(--surface-card);
+  border: 0.5px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.48rem;
+  text-align: center;
+}
+
+.empty-collection-card.is-fa-invite {
+  border-color: var(--medal-1-ring);
+  background: linear-gradient(180deg, var(--medal-1-bg), var(--surface-card));
+}
+
+.fa-star-emblem {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--medal-1-bg);
+  border: 1px solid var(--medal-1-ring);
+  color: var(--medal-1-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+}
+
+.empty-collection-title {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.empty-collection-sub {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  max-width: 28ch;
 }
 
 .empty-log-note {
@@ -3097,41 +3570,142 @@ dialog[data-closing]::backdrop {
   text-align: center;
 }
 
-/* ---- Route Ascents Podium & Person Rows ---- */
-.podium-strip {
+/* ---- Chronological Leaderboard & 3-Column Muted Metallic Podium ---- */
+.modal-head-climb-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  min-width: 0;
+}
+
+.ascents-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.inline-setter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.48rem 0.12rem 0.18rem;
+  border-radius: var(--r-pill);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  max-width: 11.5rem;
+}
+
+.inline-setter-chip span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-setter-chip:hover {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.ascents-modal-body {
+  padding-top: 0.2rem;
+}
+
+.zones-kicker {
+  margin: -0.15rem 0 -0.25rem;
+}
+
+.podium-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.45rem;
 }
 
 .podium-card {
-  padding: 0.62rem 0.68rem;
+  padding: 0.64rem 0.44rem;
   border-radius: 14px;
   background: var(--surface-card);
-  border: 0.5px solid var(--rule);
+  border: 1px solid var(--rule);
   box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.34rem;
+  justify-content: flex-start;
+  gap: 0.3rem;
   text-align: center;
+  min-width: 0;
 }
 
-.podium-card:hover {
+.podium-grid.is-desk-podium .podium-card {
+  padding: 0.54rem 0.36rem;
+  gap: 0.24rem;
+}
+
+.podium-card:hover:not(.is-open) {
   background: var(--surface-subtle);
 }
 
+.podium-card.is-gold {
+  border-color: var(--medal-1-ring);
+  background: linear-gradient(180deg, var(--medal-1-bg) 0%, var(--surface-card) 68%);
+}
+
+.podium-card.is-silver {
+  border-color: var(--medal-2-ring);
+  background: linear-gradient(180deg, var(--medal-2-bg) 0%, var(--surface-card) 68%);
+}
+
+.podium-card.is-bronze {
+  border-color: var(--medal-3-ring);
+  background: linear-gradient(180deg, var(--medal-3-bg) 0%, var(--surface-card) 68%);
+}
+
+.podium-card.is-open {
+  border: 1px dashed var(--rule-strong);
+  background: transparent;
+  box-shadow: none;
+  justify-content: center;
+  min-height: 92px;
+  cursor: default;
+}
+
+.podium-grid.is-desk-podium .podium-card.is-open {
+  min-height: 82px;
+}
+
 .podium-rank {
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  color: var(--status-fa-ink);
-  background: var(--status-fa-bg);
-  padding: 0.12rem 0.48rem;
+  padding: 0.1rem 0.44rem;
   border-radius: var(--r-pill);
+  white-space: nowrap;
+}
+
+.podium-card.is-gold .podium-rank {
+  background: var(--medal-1-bg);
+  color: var(--medal-1-ink);
+}
+
+.podium-card.is-silver .podium-rank {
+  background: var(--medal-2-bg);
+  color: var(--medal-2-ink);
+}
+
+.podium-card.is-bronze .podium-rank {
+  background: var(--medal-3-bg);
+  color: var(--medal-3-ink);
+}
+
+.podium-card.is-open .podium-rank {
+  background: var(--surface-subtle);
+  color: var(--text-tertiary);
 }
 
 .podium-name {
-  font-size: 0.82rem;
+  font-size: 0.79rem;
   font-weight: 600;
   color: var(--text-primary);
   max-width: 100%;
@@ -3140,14 +3714,35 @@ dialog[data-closing]::backdrop {
   white-space: nowrap;
 }
 
+.podium-card.is-open .podium-name {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.podium-sub-tag {
+  font-size: 0.66rem;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.podium-sub-tag.is-flash-sub {
+  color: var(--status-flash);
+  font-weight: 600;
+}
+
 .ascent-person-btn {
   width: 100%;
-  min-height: 54px;
-  padding: 0.56rem 0.88rem;
+  min-height: 52px;
+  padding: 0.54rem 0.86rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
+  gap: 0.6rem;
   text-align: left;
 }
 
@@ -3155,23 +3750,40 @@ dialog[data-closing]::backdrop {
   background: light-dark(rgba(28, 25, 23, 0.03), rgba(255, 255, 255, 0.04));
 }
 
+.ascent-person-btn.is-me {
+  background: light-dark(rgba(204, 82, 43, 0.06), rgba(229, 108, 68, 0.10));
+}
+
 .ascent-person-main {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.58rem;
   min-width: 0;
   flex: 1 1 auto;
+}
+
+.ascent-rank-num {
+  min-width: 1.95rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.ascent-person-btn.is-me .ascent-rank-num {
+  color: var(--accent);
 }
 
 .ascent-person-text {
   display: flex;
   flex-direction: column;
-  gap: 0.08rem;
+  gap: 0.06rem;
   min-width: 0;
 }
 
 .ascent-person-name {
-  font-size: 0.9rem;
+  font-size: 0.89rem;
   font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
@@ -3182,7 +3794,7 @@ dialog[data-closing]::backdrop {
 .ascent-person-trail {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.34rem;
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
@@ -3194,14 +3806,62 @@ dialog[data-closing]::backdrop {
   color: var(--text-secondary);
 }
 
-.ascents-guest-foot {
+.ascents-sticky-foot {
+  padding: 0.72rem 1.15rem;
+}
+
+.your-rank-bar {
+  width: 100%;
+  padding: 0.56rem 0.78rem;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  border: 1px solid light-dark(rgba(204, 82, 43, 0.22), rgba(229, 108, 68, 0.32));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.62rem 0.85rem;
-  border-radius: 14px;
-  background: var(--surface-subtle);
+}
+
+.your-rank-bar:hover {
+  filter: brightness(1.06);
+}
+
+.your-rank-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  min-width: 0;
+}
+
+.your-rank-num {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.your-rank-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.your-rank-trail {
+  color: var(--accent);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ascents-claim-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.52rem;
+}
+
+.ascents-claim-sub {
+  line-height: 1.38;
 }
 
 /* ---- Apple Settings Grouped Cards, Badge Picker & Native iOS Switches ---- */

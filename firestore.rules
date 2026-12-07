@@ -10,11 +10,18 @@ service cloud.firestore {
     // This security rules file assumes the following data structures
     // for Open Climb 3D (Spark free-tier community bouldering app):
     //
+    // Collection: /admins/{email}
+    // Document ID: Lowercase verified Google email address (e.g. 'owner@gmail.com')
+    // Access: Managed strictly out-of-band via Firebase Console or Admin SDK.
+    //         Signed-in users with a verified non-anonymous email may ONLY get
+    //         their own document to detect admin status (no listing, no client writes).
+    //
     // Collection: /routes/{routeId}
-    // Document ID: Firestore auto-generated ID (1..128 chars)
+    // Document ID: Firestore auto-generated ID (1..128 chars; 'seed_*' reserved for admins)
     // Access: Public read (explicitly requested for zero-login QR gym browsing;
-    //         contains NO private PII), authenticated create, strictly separated
-    //         owner metadata update vs. community ascent/FA update, owner delete.
+    //         contains NO private PII), authenticated create (non-admins restricted
+    //         to non-official, non-seed_* routes), strictly separated owner edit vs.
+    //         community ascent/FA update vs. verified admin edit, owner/admin delete.
     // Fields:
     //   - name: string (required, 1..60 chars) - Route title
     //   - grade: string (required, 1..20 chars) - Grade label (e.g. '6級', 'V4')
@@ -30,12 +37,17 @@ service cloud.firestore {
     //   - setterUid: string (required, immutable, 1..128 chars, == auth.uid on create)
     //   - setterName: string (required, 1..48 chars) - Public denormalized display name
     //   - setterPhoto: string | null (optional, 0..500 chars, http(s) URL if non-empty)
+    //   - setterAvatarColor: string | null (optional, 0..16 chars) - Setter custom badge color
+    //   - setterAvatarIcon: string | null (optional, 0..24 chars) - Setter custom badge icon
     //   - topCount: int (required, 0 on create, >= 0, bounded +/-1 per ascent update)
     //   - zoneCount: int (required, 0 on create, >= 0, bounded +/-1 per ascent update)
     //   - firstAscents: list (required, empty on create, max 3 maps:
     //                   { uid: string(1..128), name: string(1..48),
     //                     photo?: string|null(0..500, http(s) URL),
+    //                     avatarColor?: string|null(0..16),
+    //                     avatarIcon?: string|null(0..24),
     //                     at?: int(epoch ms >= 0) | timestamp })
+    //   - isOfficial: bool (optional; only verified admins may set/toggle true)
     //   - createdAt: timestamp (required, immutable, == request.time on create)
     //   - updatedAt: timestamp (required, == request.time on create & update)
     //
@@ -60,9 +72,14 @@ service cloud.firestore {
     //   - gradeIndex: int (required, 0..15)
     //   - grade: string (required, 1..20 chars)
     //   - category: string (required, in ['custom', 'gym'])
-    //   - flash: bool (optional) - Whether the climb was flashed
-    //   - zonedAt: timestamp | null (optional)
-    //   - toppedAt: timestamp | null (optional)
+    //   - flash: bool (optional; must not be true when status != 'top')
+    //   - routeName: string | null (optional, 0..60 chars) - Route snapshot title
+    //   - routeFocus: string | null (optional, 0..24 chars) - Route snapshot wall focus
+    //   - routeSetterName: string | null (optional, 0..48 chars) - Route snapshot setter
+    //   - tapeColor: string | null (optional, 0..32 chars) - Route snapshot tape color
+    //   - tapeLabel: string | null (optional, 0..24 chars) - Route snapshot tape label
+    //   - zonedAt: timestamp | null (optional; server-enforced request.time & immutable once set)
+    //   - toppedAt: timestamp | null (optional; server-enforced request.time & immutable once set)
     //   - updatedAt: timestamp (required, == request.time on create & update)
     //
     // Collection: /profiles/{userId}
@@ -84,8 +101,9 @@ service cloud.firestore {
     // Collection: /routes/{routeId}/sends/{userId}
     // Document ID: Firebase Auth UID of the climber
     // Access: Public get, bounded list (limit <= 50; collectionGroup list limit <= 20),
-    //         owner-only create/update/delete tied to parent route existence and
-    //         caller's /users/{uid}/ascents/{routeId} status.
+    //         owner-only create/update tied to parent route existence and server-verified
+    //         /users/{uid}/ascents/{routeId} status/toppedAt/zonedAt; narrow admin legacy
+    //         backfill; owner delete or atomic batch cascade cleanup on parent route delete.
     // Fields:
     //   - uid: string (required, immutable, == userId, 1..128 chars)
     //   - routeId: string (required, immutable, == routeId, 1..128 chars)
@@ -94,8 +112,10 @@ service cloud.firestore {
     //   - avatarColor: string | null (optional, 0..16 chars)
     //   - avatarIcon: string | null (optional, 0..24 chars)
     //   - status: string (required, in ['zone', 'top'])
-    //   - flash: bool (optional)
-    //   - at: timestamp (required, == request.time on create; == request.time or unchanged on update)
+    //   - flash: bool (optional; must not be true when status != 'top')
+    //   - at: timestamp (required; == toppedAt when 'top', == zonedAt when 'zone')
+    //   - toppedAt: timestamp | null (timestamp when 'top', null/absent when 'zone')
+    //   - zonedAt: timestamp (required; synced to ascent.zonedAt)
     //   - updatedAt: timestamp (required, == request.time on create & update)
     //
     // ===============================================================
@@ -117,6 +137,36 @@ service cloud.firestore {
     // Check if the authenticated caller is the original creator of the route doc
     function isRouteOwner() {
       return isAuthenticated() && request.auth.uid == resource.data.setterUid;
+    }
+
+    // Check if caller has a non-anonymous Firebase Auth token with a verified email
+    function hasVerifiedEmail() {
+      return isAuthenticated() &&
+             'firebase' in request.auth.token &&
+             'sign_in_provider' in request.auth.token.firebase &&
+             request.auth.token.firebase.sign_in_provider != 'anonymous' &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             request.auth.token.email.size() > 0 &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true;
+    }
+
+    // Check if caller's verified lowercase email is in the backend /admins allowlist.
+    // Always place LAST in || chains so normal owner/ascent ops incur 0 admin rule reads.
+    function isAdmin() {
+      return hasVerifiedEmail() &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+    }
+
+    // Check if any route document map is marked as an official gym/starter climb
+    function isOfficialDoc(data) {
+      return ('isOfficial' in data) && data.isOfficial == true;
+    }
+
+    // Check if the existing route document is marked as an official gym/starter climb
+    function isOfficialRoute() {
+      return isOfficialDoc(resource.data);
     }
 
     // Verify setterUid matches the authenticated caller on create
@@ -175,6 +225,16 @@ service cloud.firestore {
                (data[field].size() <= maxLen && isValidUrl(data[field]))));
     }
 
+    // Check if a field is absent or explicitly null
+    function isNullOrAbsent(data, field) {
+      return !(field in data) || data[field] == null;
+    }
+
+    // Check if a field is present and is a Firestore timestamp
+    function hasTimestamp(data, field) {
+      return (field in data) && data[field] is timestamp;
+    }
+
     // Validate optional timestamp field (absent, null, or timestamp)
     function isValidOptionalTimestamp(data, field) {
       return !(field in data) ||
@@ -208,18 +268,24 @@ service cloud.firestore {
              ]);
     }
 
-    // Validate a single First Ascent podium entry (max 3 entries per route)
-    function isValidFirstAscentEntry(entry) {
-      return entry is map &&
-             entry.keys().hasOnly(['uid', 'name', 'photo', 'at']) &&
-             entry.keys().hasAll(['uid', 'name']) &&
-             validStringLength(entry, 'uid', 1, 128) &&
-             validStringLength(entry, 'name', 1, 48) &&
-             isValidOptionalUrl(entry, 'photo', 500) &&
-             (!('at' in entry) ||
-              entry.at == null ||
-              entry.at is timestamp ||
-              (entry.at is int && entry.at >= 0 && entry.at <= 9999999999999));
+    // Validate a single First Ascent podium entry (max 3 entries per route; lean AST for 1,000-expr cap)
+    function isValidFirstAscentEntry(e) {
+      return e is map &&
+             e.keys().hasOnly(['uid', 'name', 'photo', 'avatarColor', 'avatarIcon', 'at']) &&
+             e.keys().hasAll(['uid', 'name']) &&
+             e.uid is string && e.uid.size() >= 1 && e.uid.size() <= 128 &&
+             e.name is string && e.name.size() >= 1 && e.name.size() <= 48 &&
+             (!('photo' in e) || e.photo == null ||
+              (e.photo is string &&
+               (e.photo.size() == 0 ||
+                (e.photo.size() <= 500 &&
+                 (e.photo.matches("^https://.*") || e.photo.matches("^http://.*")))))) &&
+             (!('avatarColor' in e) || e.avatarColor == null ||
+              (e.avatarColor is string && e.avatarColor.size() <= 16)) &&
+             (!('avatarIcon' in e) || e.avatarIcon == null ||
+              (e.avatarIcon is string && e.avatarIcon.size() <= 24)) &&
+             (!('at' in e) || e.at == null || e.at is timestamp ||
+              (e.at is int && e.at >= 0 && e.at <= 9999999999999));
     }
 
     // Deeply inspect all elements of firstAscents (list size 0..3)
@@ -236,18 +302,140 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(request.auth.uid)/ascents/$(routeId);
     }
 
+    // Resolve any climber's public send document path for a route
+    function routeSendPath(routeId, uid) {
+      return /databases/$(database)/documents/routes/$(routeId)/sends/$(uid);
+    }
+
+    // Check whether a First Ascent list (size 0..3) already contains a given UID
+    function listContainsUid(listData, uid) {
+      return (listData.size() >= 1 && listData[0].uid == uid) ||
+             (listData.size() >= 2 && listData[1].uid == uid) ||
+             (listData.size() >= 3 && listData[2].uid == uid);
+    }
+
+    // Check that all UIDs in a podium list (size 0..3) are distinct
+    function hasDistinctUids(listData) {
+      return (listData.size() < 2 || listData[0].uid != listData[1].uid) &&
+             (listData.size() < 3 ||
+              (listData[0].uid != listData[2].uid &&
+               listData[1].uid != listData[2].uid));
+    }
+
+    // Read server-proven top timestamp from a live 'top' send doc (supports v11 & legacy v10)
+    function sendToppedAt(s) {
+      return s.get('toppedAt', s.at);
+    }
+
+    // Verify a podium entry strictly matches its live 'top' send doc (which already passed
+    // isValidPublicSend) AND enforces exact key allowlist & types (ultra-lean AST for 3-slot repair)
+    function isMatchingTopSend(s, e) {
+      let ts = sendToppedAt(s);
+      return e is map &&
+             e.keys().hasOnly(['uid', 'name', 'photo', 'avatarColor', 'avatarIcon', 'at']) &&
+             e.keys().hasAll(['uid', 'name', 'at']) &&
+             s.status == 'top' &&
+             e.uid == s.uid &&
+             e.name == s.name &&
+             e.get('photo', '') == s.get('photo', '') &&
+             e.get('avatarColor', '') == s.get('avatarColor', '') &&
+             e.get('avatarIcon', '') == s.get('avatarIcon', '') &&
+             ((e.at is timestamp && e.at == ts) ||
+              (e.at is int && e.at == ts.toMillis()));
+    }
+
+    // Verify a single podium entry against the existing /routes/{routeId}/sends/{entry.uid} doc
+    // (1 exists + 1 get, passed by value so get() is never re-evaluated)
+    function isVerifiedSendPodiumEntry(routeId, entry) {
+      let sPath = routeSendPath(routeId, entry.uid);
+      return exists(sPath) &&
+             isMatchingTopSend(get(sPath).data, entry);
+    }
+
+    // Check whether an evicted oldList send doc is either non-'top' or strictly outranked by newLastTs
+    function isOldSendGhostOrOutranked(oldSendData, newSize, newLastTs) {
+      return oldSendData.status != 'top' ||
+             (newSize == 3 && newLastTs < sendToppedAt(oldSendData));
+    }
+
+    // Check an incumbent oldList entry after podium repair:
+    //   - retained in newList: 0 doc calls
+    //   - deleted ghost (!exists): 1 doc call
+    //   - existing send (downgraded to 'zone' or outranked by full 3-slot newList): 2 doc calls
+    function isOldSlotValidAfterRepair(routeId, oldEntry, newList, newLastTs) {
+      let oldPath = routeSendPath(routeId, oldEntry.uid);
+      return listContainsUid(newList, oldEntry.uid) ||
+             !exists(oldPath) ||
+             isOldSendGhostOrOutranked(get(oldPath).data, newList.size(), newLastTs);
+    }
+
+    function areAllOldSlotsValidAfterRepair(routeId, oldList, newList, newLastTs) {
+      return (oldList.size() < 1 || isOldSlotValidAfterRepair(routeId, oldList[0], newList, newLastTs)) &&
+             (oldList.size() < 2 || isOldSlotValidAfterRepair(routeId, oldList[1], newList, newLastTs)) &&
+             (oldList.size() < 3 || isOldSlotValidAfterRepair(routeId, oldList[2], newList, newLastTs));
+    }
+
+    // Podium repair evaluators by newList size (0..3): pass each send doc by parameter so
+    // every get() executes strictly ONCE (<= 6 params per function).
+    function isValidPodiumRepair0(routeId, oldList, newList) {
+      return areAllOldSlotsValidAfterRepair(routeId, oldList, newList, request.time);
+    }
+
+    function isValidPodiumRepair1WithSends(routeId, oldList, newList, s0) {
+      return isMatchingTopSend(s0, newList[0]) &&
+             areAllOldSlotsValidAfterRepair(routeId, oldList, newList, sendToppedAt(s0));
+    }
+
+    function isValidPodiumRepair1(routeId, oldList, newList) {
+      let p0 = routeSendPath(routeId, newList[0].uid);
+      return exists(p0) &&
+             isValidPodiumRepair1WithSends(routeId, oldList, newList, get(p0).data);
+    }
+
+    function isValidPodiumRepair2WithSends(routeId, oldList, newList, s0, s1) {
+      return sendToppedAt(s0) <= sendToppedAt(s1) &&
+             isMatchingTopSend(s0, newList[0]) &&
+             isMatchingTopSend(s1, newList[1]) &&
+             areAllOldSlotsValidAfterRepair(routeId, oldList, newList, sendToppedAt(s1));
+    }
+
+    function isValidPodiumRepair2(routeId, oldList, newList) {
+      let p0 = routeSendPath(routeId, newList[0].uid);
+      let p1 = routeSendPath(routeId, newList[1].uid);
+      return exists(p0) && exists(p1) &&
+             isValidPodiumRepair2WithSends(routeId, oldList, newList, get(p0).data, get(p1).data);
+    }
+
+    function isValidPodiumRepair3WithSends(routeId, oldList, newList, s0, s1, s2) {
+      return sendToppedAt(s0) <= sendToppedAt(s1) &&
+             sendToppedAt(s1) <= sendToppedAt(s2) &&
+             isMatchingTopSend(s0, newList[0]) &&
+             isMatchingTopSend(s1, newList[1]) &&
+             isMatchingTopSend(s2, newList[2]) &&
+             areAllOldSlotsValidAfterRepair(routeId, oldList, newList, sendToppedAt(s2));
+    }
+
+    function isValidPodiumRepair3(routeId, oldList, newList) {
+      let p0 = routeSendPath(routeId, newList[0].uid);
+      let p1 = routeSendPath(routeId, newList[1].uid);
+      let p2 = routeSendPath(routeId, newList[2].uid);
+      return exists(p0) && exists(p1) && exists(p2) &&
+             isValidPodiumRepair3WithSends(
+               routeId, oldList, newList,
+               get(p0).data, get(p1).data, get(p2).data
+             );
+    }
+
     // Read caller's pre-transaction ascent status ('none' if doc does not exist yet)
     function callerAscentStatusBefore(routeId) {
-      return exists(callerAscentPath(routeId))
-        ? get(callerAscentPath(routeId)).data.status
-        : 'none';
+      let aPath = callerAscentPath(routeId);
+      return exists(aPath) ? get(aPath).data.status : 'none';
     }
 
     // Read caller's post-transaction ascent status ('none' if deleted)
     function callerAscentStatusAfter(routeId) {
-      return existsAfter(callerAscentPath(routeId))
-        ? getAfter(callerAscentPath(routeId)).data.status
-        : 'none';
+      let aPath = callerAscentPath(routeId);
+      return existsAfter(aPath) ? getAfter(aPath).data.status : 'none';
     }
 
     // Compute exact expected counter after applying a delta (clamped >= 0)
@@ -255,12 +443,8 @@ service cloud.firestore {
       return (baseCount + delta) < 0 ? 0 : (baseCount + delta);
     }
 
-    // Replay-proof single-transaction counter verification on /routes/{routeId}:
-    // enforces exact conservation between caller's before/after ascent status and
-    // topCount / zoneCount (1-per-user IFSC cumulative semantics: Top implies Zone).
-    function isValidAscentCounterTransition(routeId) {
-      let oldStatus = callerAscentStatusBefore(routeId);
-      let newStatus = callerAscentStatusAfter(routeId);
+    // Pure counter transition check using pre-evaluated status parameters (0 doc calls)
+    function isValidAscentCounterWithStatuses(oldStatus, newStatus) {
       let dTop = (newStatus == 'top' ? 1 : 0) - (oldStatus == 'top' ? 1 : 0);
       let dZone = ((newStatus == 'zone' || newStatus == 'top') ? 1 : 0) -
                   ((oldStatus == 'zone' || oldStatus == 'top') ? 1 : 0);
@@ -270,10 +454,17 @@ service cloud.firestore {
              request.resource.data.zoneCount >= 0;
     }
 
+    // Helper taking rBefore and rAfter by value so get(rPath) and getAfter(rPath) execute ONCE each
+    function isRouteCountersMatchingDelta(rBefore, rAfter, dTop, dZone) {
+      return rAfter.topCount == applyCounterDelta(rBefore.topCount, dTop) &&
+             rAfter.zoneCount == applyCounterDelta(rBefore.zoneCount, dZone);
+    }
+
     // Bidirectional replay protection on /users/{userId}/ascents/{routeId}:
     // whenever a status transition changes Top/Zone state on an existing cloud route,
     // require the corresponding /routes/{routeId} counter delta in the same transaction
     // so an attacker cannot reset/delete their ascent doc alone to replay +1 increments.
+    // Max 4 calls (exists + existsAfter + get + getAfter); 0 calls when status unchanged.
     function isRouteCounterSyncedOnAscentWrite(routeId, oldStatus, newStatus) {
       let rPath = /databases/$(database)/documents/routes/$(routeId);
       let dTop = (newStatus == 'top' ? 1 : 0) - (oldStatus == 'top' ? 1 : 0);
@@ -282,12 +473,11 @@ service cloud.firestore {
       return (dTop == 0 && dZone == 0) ||
              !exists(rPath) ||
              !existsAfter(rPath) ||
-             (getAfter(rPath).data.topCount == applyCounterDelta(get(rPath).data.topCount, dTop) &&
-              getAfter(rPath).data.zoneCount == applyCounterDelta(get(rPath).data.zoneCount, dZone));
+             isRouteCountersMatchingDelta(get(rPath).data, getAfter(rPath).data, dTop, dZone);
     }
 
-    // Ensure First Ascent append preserves all existing entries, blocks duplicates,
-    // and only lets the authenticated caller append their own UID (max 3 slots)
+    // Ensure First Ascent append preserves all existing entries verbatim, blocks duplicates,
+    // validates ONLY the newly appended entry's schema, and requires caller's own UID (max 3 slots).
     function isValidFirstAscentAppend(oldList, newList) {
       return oldList.size() < 3 &&
              newList.size() == oldList.size() + 1 &&
@@ -299,39 +489,172 @@ service cloud.firestore {
              newList[oldList.size()].uid == request.auth.uid;
     }
 
+    // Helper taking caller's post-write send doc by value so getAfter() executes ONCE
+    function isMatchingOwnTopSend(sendData, entry) {
+      return sendData.status == 'top' && sendData.name == entry.name;
+    }
+
+    // Verify caller's own First Ascent append also matches their post-write public 'top' send
+    // (only 2 doc calls: 1 existsAfter + 1 getAfter)
+    function isVerifiedOwnFirstAscentAppend(routeId, oldList, newList) {
+      let mySendPath = routeSendPath(routeId, request.auth.uid);
+      return isValidFirstAscentAppend(oldList, newList) &&
+             existsAfter(mySendPath) &&
+             isMatchingOwnTopSend(getAfter(mySendPath).data, newList[oldList.size()]);
+    }
+
     // Ensure First Ascent removal deletes ONLY the caller's own single entry
     // from oldList (size 1..3), shifting subsequent entries left verbatim
     function isValidFirstAscentRemoval(oldList, newList) {
       return (oldList.size() == 1 &&
               oldList[0].uid == request.auth.uid &&
-              newList == []) ||
-             (oldList.size() == 2 && (
-               (oldList[0].uid == request.auth.uid && newList == [oldList[1]]) ||
-               (oldList[1].uid == request.auth.uid && newList == [oldList[0]])
+              newList.size() == 0) ||
+             (oldList.size() == 2 && newList.size() == 1 && (
+               (oldList[0].uid == request.auth.uid && newList[0] == oldList[1]) ||
+               (oldList[1].uid == request.auth.uid && newList[0] == oldList[0])
              )) ||
-             (oldList.size() == 3 && (
-               (oldList[0].uid == request.auth.uid && newList == [oldList[1], oldList[2]]) ||
-               (oldList[1].uid == request.auth.uid && newList == [oldList[0], oldList[2]]) ||
-               (oldList[2].uid == request.auth.uid && newList == [oldList[0], oldList[1]])
+             (oldList.size() == 3 && newList.size() == 2 && (
+               (oldList[0].uid == request.auth.uid &&
+                newList[0] == oldList[1] && newList[1] == oldList[2]) ||
+               (oldList[1].uid == request.auth.uid &&
+                newList[0] == oldList[0] && newList[1] == oldList[2]) ||
+               (oldList[2].uid == request.auth.uid &&
+                newList[0] == oldList[0] && newList[1] == oldList[1])
              ));
     }
 
+    // Ensure #4 promotion on Un-Top (when oldList.size() == 3) removes ONLY the caller's
+    // own single entry, preserves the other 2 entries verbatim in order, and appends one
+    // distinct, server-verified 'top' send entry into slot 2 (2 doc calls).
+    function isValidFirstAscentRemovalWithPromotion(routeId, oldList, newList) {
+      return oldList.size() == 3 &&
+             newList.size() == 3 &&
+             newList[2].uid != request.auth.uid &&
+             hasDistinctUids(newList) &&
+             (
+               (oldList[0].uid == request.auth.uid &&
+                newList[0] == oldList[1] && newList[1] == oldList[2]) ||
+               (oldList[1].uid == request.auth.uid &&
+                newList[0] == oldList[0] && newList[1] == oldList[2]) ||
+               (oldList[2].uid == request.auth.uid &&
+                newList[0] == oldList[0] && newList[1] == oldList[1])
+             ) &&
+             isVerifiedSendPodiumEntry(routeId, newList[2]);
+    }
+
     // Allow firstAscents to:
-    //   1) stay identical (no change),
-    //   2) append caller's own FA on a genuine new Top, OR
-    //   3) remove caller's own single FA on a genuine Un-Top
-    function isValidFirstAscentTransition(oldList, newList, routeId) {
-      let oldStatus = callerAscentStatusBefore(routeId);
-      let newStatus = callerAscentStatusAfter(routeId);
+    //   1) stay unchanged (EXCEPT on Un-Top when caller is in oldList — blocks Ghost-FA!),
+    //   2) append caller's own verified FA on a genuine new Top,
+    //   3) append caller's own verified FA for a post-Top unnamed guest claiming after naming, OR
+    //   4) remove caller's own single FA (with optional verified #4 promotion if full) on Un-Top.
+    // Uses faChanged (from MapDiff.affectedKeys) instead of list == list to avoid map-equality errors.
+    function isValidFirstAscentTransitionWithStatuses(oldList, newList, routeId, faChanged, oldStatus, newStatus) {
       let isNewTop = oldStatus != 'top' && newStatus == 'top';
+      let isAlreadyTop = oldStatus == 'top' && newStatus == 'top';
       let isUnTop = oldStatus == 'top' && newStatus != 'top';
-      return newList == oldList ||
+      return (!faChanged && !(isUnTop && listContainsUid(oldList, request.auth.uid))) ||
              (isNewTop &&
               request.resource.data.topCount == resource.data.topCount + 1 &&
-              isValidFirstAscentAppend(oldList, newList)) ||
+              isVerifiedOwnFirstAscentAppend(routeId, oldList, newList)) ||
+             (isAlreadyTop &&
+              request.resource.data.topCount == resource.data.topCount &&
+              isVerifiedOwnFirstAscentAppend(routeId, oldList, newList)) ||
              (isUnTop &&
               request.resource.data.topCount == applyCounterDelta(resource.data.topCount, -1) &&
-              isValidFirstAscentRemoval(oldList, newList));
+              (isValidFirstAscentRemoval(oldList, newList) ||
+               isValidFirstAscentRemovalWithPromotion(routeId, oldList, newList)));
+    }
+
+    // Combine counter + First Ascent verification sharing one single evaluation of
+    // callerAscentStatusBefore and callerAscentStatusAfter (max 4–6 doc calls total!).
+    function isValidRouteAscentWithStatuses(routeId, faChanged, oldStatus, newStatus) {
+      return isValidAscentCounterWithStatuses(oldStatus, newStatus) &&
+             isValidFirstAscentTransitionWithStatuses(
+               resource.data.firstAscents,
+               request.resource.data.firstAscents,
+               routeId,
+               faChanged,
+               oldStatus,
+               newStatus
+             );
+    }
+
+    // Check cascade send deletion authorization on an already-fetched parent route doc
+    function canDeleteCascadeSend(routeData) {
+      return (!isOfficialDoc(routeData) && routeData.setterUid == request.auth.uid) || isAdmin();
+    }
+
+    // Server-enforced timestamp invariants on /users/{userId}/ascents/{routeId} CREATE
+    function isValidAscentCreateTimestamps(data) {
+      return (data.status == 'top' &&
+              hasTimestamp(data, 'toppedAt') && data.toppedAt == request.time &&
+              hasTimestamp(data, 'zonedAt') && data.zonedAt == request.time) ||
+             (data.status == 'zone' &&
+              isNullOrAbsent(data, 'toppedAt') &&
+              hasTimestamp(data, 'zonedAt') && data.zonedAt == request.time &&
+              (!('flash' in data) || data.flash != true)) ||
+             (data.status == 'none' &&
+              isNullOrAbsent(data, 'toppedAt') &&
+              isNullOrAbsent(data, 'zonedAt') &&
+              (!('flash' in data) || data.flash != true));
+    }
+
+    // Server-enforced timestamp invariants on /users/{userId}/ascents/{routeId} UPDATE:
+    // prevents Zone-Monday -> Top-Wednesday backdating and locks completion timestamps once set
+    function isValidAscentUpdateTimestamps(oldData, newData) {
+      let validTop = (
+        (newData.status == 'top' &&
+         (
+           (oldData.status != 'top' &&
+            hasTimestamp(newData, 'toppedAt') && newData.toppedAt == request.time) ||
+           (oldData.status == 'top' &&
+            ((hasTimestamp(oldData, 'toppedAt') &&
+              hasTimestamp(newData, 'toppedAt') &&
+              newData.toppedAt == oldData.toppedAt) ||
+             (!hasTimestamp(oldData, 'toppedAt') &&
+              hasTimestamp(newData, 'toppedAt') &&
+              newData.toppedAt == request.time)))
+         )) ||
+        (newData.status != 'top' &&
+         isNullOrAbsent(newData, 'toppedAt') &&
+         (!('flash' in newData) || newData.flash != true))
+      );
+      let validZone = (
+        (newData.status == 'none' && isNullOrAbsent(newData, 'zonedAt')) ||
+        (oldData.status == 'none' && newData.status in ['zone', 'top'] &&
+         hasTimestamp(newData, 'zonedAt') && newData.zonedAt == request.time) ||
+        (oldData.status in ['zone', 'top'] && newData.status in ['zone', 'top'] &&
+         ((hasTimestamp(oldData, 'zonedAt') &&
+           hasTimestamp(newData, 'zonedAt') &&
+           newData.zonedAt == oldData.zonedAt) ||
+          (!hasTimestamp(oldData, 'zonedAt') &&
+           hasTimestamp(newData, 'zonedAt') &&
+           newData.zonedAt == request.time)))
+      );
+      return validTop && validZone;
+    }
+
+    // Verify a public send doc matches the caller's server-verified ascent status & timestamps
+    function isSendMatchingAscentData(asc, data) {
+      return asc.status == data.status &&
+             hasTimestamp(asc, 'zonedAt') &&
+             data.zonedAt == asc.zonedAt &&
+             (
+               (data.status == 'top' &&
+                hasTimestamp(asc, 'toppedAt') &&
+                data.toppedAt == asc.toppedAt &&
+                data.at == data.toppedAt) ||
+               (data.status == 'zone' &&
+                isNullOrAbsent(data, 'toppedAt') &&
+                (!('flash' in data) || data.flash != true) &&
+                data.at == data.zonedAt)
+             );
+    }
+
+    function isSendSyncedWithCallerAscent(routeId, data) {
+      let ascPath = callerAscentPath(routeId);
+      return existsAfter(ascPath) &&
+             isSendMatchingAscentData(getAfter(ascPath).data, data);
     }
 
     // ===============================================================
@@ -343,7 +666,8 @@ service cloud.firestore {
                'name', 'grade', 'gradeIndex', 'category',
                'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds',
                'setterUid', 'setterName', 'setterPhoto',
-               'topCount', 'zoneCount', 'firstAscents',
+               'setterAvatarColor', 'setterAvatarIcon',
+               'topCount', 'zoneCount', 'firstAscents', 'isOfficial',
                'createdAt', 'updatedAt'
              ]) &&
              hasRequiredFields([
@@ -365,47 +689,116 @@ service cloud.firestore {
              validStringLength(data, 'setterUid', 1, 128) &&
              validStringLength(data, 'setterName', 1, 48) &&
              isValidOptionalUrl(data, 'setterPhoto', 500) &&
+             isValidOptionalString(data, 'setterAvatarColor', 0, 16) &&
+             isValidOptionalString(data, 'setterAvatarIcon', 0, 24) &&
              data.topCount is int && data.topCount >= 0 && data.topCount <= 10000000 &&
              data.zoneCount is int && data.zoneCount >= 0 && data.zoneCount <= 10000000 &&
              isValidFirstAscentsList(data.firstAscents) &&
+             isValidOptionalBool(data, 'isOfficial') &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
     }
 
-    // Path A: Route creator edits route metadata/holds while preserving ownership,
-    // creation timestamp, and community ascent tallies / First Ascent credits
-    function isValidRouteOwnerEdit() {
-      return isRouteOwner() &&
-             uidNotModified() &&
-             areImmutableFieldsUnchanged([
-               'setterUid', 'createdAt', 'topCount', 'zoneCount', 'firstAscents'
-             ]) &&
-             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-               'name', 'grade', 'gradeIndex', 'category',
-               'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds',
-               'setterName', 'setterPhoto', 'updatedAt'
-             ]);
+    // Validate ONLY the mutable counter types/bounds on Path 2 (each new FA entry is validated
+    // on append/promotion; unchanged or preserved entries were already validated when inserted)
+    function isValidRouteAscentFields(data) {
+      return data.topCount is int && data.topCount >= 0 && data.topCount <= 10000000 &&
+             data.zoneCount is int && data.zoneCount >= 0 && data.zoneCount <= 10000000 &&
+             data.firstAscents is list && data.firstAscents.size() <= 3;
     }
 
-    // Path B: Any signed-in climber updates ONLY community ascent counters & First Ascents
-    // inside the same atomic transaction as /users/{uid}/ascents/{routeId}
-    function isValidRouteAscentUpdate(routeId) {
-      return isAuthenticated() &&
-             uidNotModified() &&
-             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-               'topCount', 'zoneCount', 'firstAscents', 'updatedAt'
-             ]) &&
-             areImmutableFieldsUnchanged([
+    // Path 1: Route creator edits their own non-official route metadata/holds while
+    // preserving ownership, creation timestamp, official flag, and community ascent tallies
+    function isValidRouteOwnerEdit(affected) {
+      return isRouteOwner() &&
+             !isOfficialRoute() &&
+             affected.hasOnly([
                'name', 'grade', 'gradeIndex', 'category',
                'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds',
-               'setterUid', 'setterName', 'setterPhoto', 'createdAt'
+               'setterName', 'setterPhoto', 'setterAvatarColor', 'setterAvatarIcon',
+               'updatedAt'
              ]) &&
-             isValidAscentCounterTransition(routeId) &&
-             isValidFirstAscentTransition(
-               resource.data.firstAscents,
-               request.resource.data.firstAscents,
-               routeId
+             isValidRoute(request.resource.data);
+    }
+
+    // Path 2: Any signed-in climber updates ONLY community ascent counters & First Ascents
+    // inside the same atomic transaction as /users/{uid}/ascents/{routeId} (or post-top claim).
+    // Fast pure-expression guard skips Path 2 BEFORE field/doc checks on non-self-append repairs!
+    function isValidRouteAscentUpdate(routeId, affected, faChanged, oldFa, newFa) {
+      return affected.hasOnly(['topCount', 'zoneCount', 'firstAscents', 'updatedAt']) &&
+             (request.resource.data.topCount != resource.data.topCount ||
+              request.resource.data.zoneCount != resource.data.zoneCount ||
+              !faChanged ||
+              (newFa is list && oldFa.size() < 3 &&
+               newFa.size() == oldFa.size() + 1 &&
+               newFa[oldFa.size()].uid == request.auth.uid)) &&
+             isValidRouteAscentFields(request.resource.data) &&
+             isValidRouteAscentWithStatuses(
+               routeId,
+               faChanged,
+               callerAscentStatusBefore(routeId),
+               callerAscentStatusAfter(routeId)
              );
+    }
+
+    // Path 3: Self-healing podium repair — any authenticated client may repair a stale,
+    // ghosted, or out-of-order firstAscents array strictly from server-verified 'top' sends.
+    function isValidPodiumRepair(routeId, affected, faChanged, oldList, newList) {
+      return faChanged &&
+             affected.hasOnly(['firstAscents', 'updatedAt']) &&
+             newList is list && newList.size() <= 3 &&
+             hasDistinctUids(newList) &&
+             (
+               (newList.size() == 0 && isValidPodiumRepair0(routeId, oldList, newList)) ||
+               (newList.size() == 1 && isValidPodiumRepair1(routeId, oldList, newList)) ||
+               (newList.size() == 2 && isValidPodiumRepair2(routeId, oldList, newList)) ||
+               (newList.size() == 3 && isValidPodiumRepair3(routeId, oldList, newList))
+             );
+    }
+
+    // Path 4: Verified backend admin moderates a route or maintains official gym climbs.
+    // Always keeps setterUid, createdAt, topCount, zoneCount, and firstAscents immutable;
+    // on non-official community routes, also preserves setterName/Photo/AvatarColor/Icon.
+    function isValidRouteAdminEdit(affected) {
+      return isAdmin() &&
+             (
+               (isOfficialRoute() &&
+                affected.hasOnly([
+                  'name', 'grade', 'gradeIndex', 'category',
+                  'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds',
+                  'setterName', 'setterPhoto', 'setterAvatarColor', 'setterAvatarIcon',
+                  'isOfficial', 'updatedAt'
+                ])) ||
+               (!isOfficialRoute() &&
+                affected.hasOnly([
+                  'name', 'grade', 'gradeIndex', 'category',
+                  'tapeColor', 'tapeLabel', 'notes', 'focus', 'holds',
+                  'isOfficial', 'updatedAt'
+                ]))
+             ) &&
+             isValidRoute(request.resource.data);
+    }
+
+    function isAuthorizedRouteAscentOrRepair(routeId, affected, faChanged, oldFa, newFa) {
+      return isValidRouteAscentUpdate(routeId, affected, faChanged, oldFa, newFa) ||
+             isValidPodiumRepair(routeId, affected, faChanged, oldFa, newFa);
+    }
+
+    // Disjoint bifurcation on affectedKeys:
+    //  - Ascent/podium writes (topCount/zoneCount/firstAscents touched) go ONLY to Path 2 / Path 3
+    //    (0 expressions spent on Path 1 or Path 4, and 0 admin reads!).
+    //  - Metadata edits go ONLY to Path 1 (owner) or Path 4 (admin, always LAST!).
+    function isAuthorizedRouteUpdate(routeId, affected) {
+      return affected.hasAny(['topCount', 'zoneCount', 'firstAscents'])
+        ? isAuthorizedRouteAscentOrRepair(
+            routeId,
+            affected,
+            affected.hasAny(['firstAscents']),
+            resource.data.firstAscents,
+            request.resource.data.firstAscents
+          )
+        : (isValidRouteOwnerEdit(affected) ||
+           isValidRouteAdminEdit(affected));
     }
 
     function isValidUserProfile(data) {
@@ -445,9 +838,11 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'uid', 'routeId', 'name', 'photo',
                'avatarColor', 'avatarIcon', 'status', 'flash',
-               'at', 'updatedAt'
+               'at', 'toppedAt', 'zonedAt', 'updatedAt'
              ]) &&
-             hasRequiredFields(['uid', 'routeId', 'name', 'status', 'at', 'updatedAt']) &&
+             hasRequiredFields([
+               'uid', 'routeId', 'name', 'status', 'at', 'zonedAt', 'updatedAt'
+             ]) &&
              data.uid is string &&
              data.uid == userId &&
              userId.size() >= 1 && userId.size() <= 128 &&
@@ -460,7 +855,12 @@ service cloud.firestore {
              isValidOptionalString(data, 'avatarIcon', 0, 24) &&
              data.status is string && data.status in ['zone', 'top'] &&
              isValidOptionalBool(data, 'flash') &&
+             (data.status == 'top' || !('flash' in data) || data.flash != true) &&
              data.at is timestamp &&
+             data.zonedAt is timestamp &&
+             isValidOptionalTimestamp(data, 'toppedAt') &&
+             ((data.status == 'top' && hasTimestamp(data, 'toppedAt')) ||
+              (data.status == 'zone' && isNullOrAbsent(data, 'toppedAt'))) &&
              data.updatedAt is timestamp;
     }
 
@@ -468,6 +868,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'routeId', 'status', 'attempts',
                'gradeIndex', 'grade', 'category', 'flash',
+               'routeName', 'routeFocus', 'routeSetterName',
+               'tapeColor', 'tapeLabel',
                'zonedAt', 'toppedAt', 'updatedAt'
              ]) &&
              hasRequiredFields([
@@ -483,6 +885,12 @@ service cloud.firestore {
              validStringLength(data, 'grade', 1, 20) &&
              data.category is string && data.category in ['custom', 'gym'] &&
              isValidOptionalBool(data, 'flash') &&
+             (data.status == 'top' || !('flash' in data) || data.flash != true) &&
+             isValidOptionalString(data, 'routeName', 0, 60) &&
+             isValidOptionalString(data, 'routeFocus', 0, 24) &&
+             isValidOptionalString(data, 'routeSetterName', 0, 48) &&
+             isValidOptionalString(data, 'tapeColor', 0, 32) &&
+             isValidOptionalString(data, 'tapeLabel', 0, 24) &&
              isValidOptionalTimestamp(data, 'zonedAt') &&
              isValidOptionalTimestamp(data, 'toppedAt') &&
              data.updatedAt is timestamp;
@@ -492,12 +900,20 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
+    // Backend Admin Email Allowlist (managed ONLY via Firebase Console or Admin SDK)
+    match /admins/{email} {
+      allow get: if hasVerifiedEmail() && request.auth.token.email.lower() == email;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
     // Public community & gym-tape bouldering routes (zero PII stored)
     match /routes/{routeId} {
       // Explicit public read so unauthenticated gym QR guests can browse routes
       allow read: if true;
 
-      // Signed-in climbers can publish new routes under their own UID
+      // Signed-in climbers can publish non-official, non-seed_* routes under their own UID;
+      // verified admins can also publish official gym routes and seed_* starter climbs.
       allow create: if isAuthenticated() &&
                        routeId.size() >= 1 && routeId.size() <= 128 &&
                        isValidRoute(request.resource.data) &&
@@ -506,16 +922,25 @@ service cloud.firestore {
                        request.resource.data.zoneCount == 0 &&
                        request.resource.data.firstAscents.size() == 0 &&
                        request.resource.data.createdAt == request.time &&
-                       request.resource.data.updatedAt == request.time;
-
-      // Strictly separated update paths, both guarded by full schema validation
-      allow update: if isAuthenticated() &&
-                       isValidRoute(request.resource.data) &&
                        request.resource.data.updatedAt == request.time &&
-                       (isValidRouteOwnerEdit() || isValidRouteAscentUpdate(routeId));
+                       (((!('isOfficial' in request.resource.data) ||
+                          request.resource.data.isOfficial == false) &&
+                         !routeId.matches('^seed_.*')) ||
+                        isAdmin());
 
-      // Only the route's original setter can delete it
-      allow delete: if isRouteOwner();
+      // Strictly separated update paths (single diff computation; isValidRoute scoped to
+      // metadata-editing Paths 1 & 4 so ascent/podium Paths 2 & 3 stay well under 1,000 exprs;
+      // admin check placed LAST so normal owner/ascent/repair ops incur 0 admin rule reads)
+      allow update: if isAuthenticated() &&
+                       uidNotModified() &&
+                       request.resource.data.updatedAt == request.time &&
+                       isAuthorizedRouteUpdate(
+                         routeId,
+                         request.resource.data.diff(resource.data).affectedKeys()
+                       );
+
+      // Non-official route owners may delete their own routes; admins may delete any route
+      allow delete: if (!isOfficialRoute() && isRouteOwner()) || isAdmin();
 
       // Public route sends subcollection (who topped / zoned this climb; zero PII)
       match /sends/{userId} {
@@ -525,22 +950,31 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidPublicSend(request.resource.data, routeId, userId) &&
                          exists(/databases/$(database)/documents/routes/$(routeId)) &&
-                         request.resource.data.at == request.time &&
                          request.resource.data.updatedAt == request.time &&
-                         callerAscentStatusAfter(routeId) == request.resource.data.status;
+                         isSendSyncedWithCallerAscent(routeId, request.resource.data);
 
-        allow update: if isOwner(userId) &&
+        allow update: if isAuthenticated() &&
                          isValidPublicSend(request.resource.data, routeId, userId) &&
                          areImmutableFieldsUnchanged(['uid', 'routeId']) &&
                          exists(/databases/$(database)/documents/routes/$(routeId)) &&
-                         (request.resource.data.at == request.time ||
-                          request.resource.data.at == resource.data.at) &&
                          request.resource.data.updatedAt == request.time &&
-                         callerAscentStatusAfter(routeId) == request.resource.data.status;
+                         (
+                           (isOwner(userId) &&
+                            isSendSyncedWithCallerAscent(routeId, request.resource.data)) ||
+                           (isAdmin() &&
+                            !('toppedAt' in resource.data) &&
+                            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                              'toppedAt', 'zonedAt', 'updatedAt'
+                            ]))
+                         );
 
-        allow delete: if isOwner(userId) &&
-                         (!exists(/databases/$(database)/documents/routes/$(routeId)) ||
-                          callerAscentStatusAfter(routeId) == 'none');
+        allow delete: if (isOwner(userId) &&
+                          (!exists(/databases/$(database)/documents/routes/$(routeId)) ||
+                           callerAscentStatusAfter(routeId) == 'none')) ||
+                         (isAuthenticated() &&
+                          exists(/databases/$(database)/documents/routes/$(routeId)) &&
+                          !existsAfter(/databases/$(database)/documents/routes/$(routeId)) &&
+                          canDeleteCascadeSend(get(/databases/$(database)/documents/routes/$(routeId)).data));
       }
     }
 
@@ -580,14 +1014,15 @@ service cloud.firestore {
 
       allow delete: if isOwner(userId);
 
-      // Personal Zone/Top ascent logbook (strictly owner-only + bidirectionally synced
-      // with /routes/{routeId} counters whenever the target cloud route exists)
+      // Personal Zone/Top ascent logbook (strictly owner-only + server-enforced timestamps
+      // + bidirectionally synced with /routes/{routeId} counters whenever cloud route exists)
       match /ascents/{routeId} {
         allow read: if isOwner(userId);
 
         allow create: if isOwner(userId) &&
                          routeId.size() >= 1 && routeId.size() <= 128 &&
                          isValidAscent(request.resource.data, routeId) &&
+                         isValidAscentCreateTimestamps(request.resource.data) &&
                          request.resource.data.updatedAt == request.time &&
                          isRouteCounterSyncedOnAscentWrite(
                            routeId,
@@ -597,6 +1032,7 @@ service cloud.firestore {
 
         allow update: if isOwner(userId) &&
                          isValidAscent(request.resource.data, routeId) &&
+                         isValidAscentUpdateTimestamps(resource.data, request.resource.data) &&
                          areImmutableFieldsUnchanged(['routeId']) &&
                          request.resource.data.updatedAt == request.time &&
                          isRouteCounterSyncedOnAscentWrite(
