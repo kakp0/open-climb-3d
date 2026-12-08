@@ -21,13 +21,13 @@
   <meta name="twitter:image" content="https://open-climb-gym-3d.web.app/og-card.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script src="./init-theme.js?v=24"></script>
+  <script src="./init-theme.js?v=26"></script>
   <title>B-River 3D — 日田 ボルダリングマップ</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg?v=23">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=24">
+  <link rel="stylesheet" href="./styles.css?v=26">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -429,109 +429,100 @@
          STATE 2 (MOBILE EXPANDABLE ROUTE TRAY) / DESKTOP 384px APPLE RAIL
          ==================================================================== -->
     <aside class="panel-shell" id="panel-shell" data-detent="browse" data-i18n-aria="tray.asideAria" aria-label="ボルダリング課題一覧">
-      <!-- Mobile Full-Header Drag Chrome + Inline Wall Scrubber -->
+      <!-- Mobile-only Grab Handle (preserves buttery drag-to-open/close physics) -->
       <div class="tray-mobile-chrome" id="tray-mobile-chrome">
         <div class="sheet-grab-area" id="sheet-grab-area" role="button" tabindex="0" data-i18n-aria="tray.grabAria" aria-label="ドラッグして課題トレイを開閉">
           <span class="sheet-grab-pill" aria-hidden="true"></span>
         </div>
-
-        <nav class="tray-wall-row" data-i18n-aria="tray.filterWallAria" aria-label="壁で課題を絞り込む">
-          <div class="liquid-seg-track tray-wall-track" id="tray-wall-bar">
-            <span class="liquid-thumb is-tray-wall-thumb" id="tray-wall-thumb" aria-hidden="true"></span>
-          </div>
-        </nav>
       </div>
 
       <div class="panel-views-stack">
-        <!-- VIEW A: CLEAN APPLE BROWSE CATALOG -->
-        <div class="panel-browse" id="panel-browse" data-active="true">
-          <div class="browse-head" id="browse-head">
-            <div class="tablist liquid-seg-track" id="category-tablist" role="tablist" data-i18n-aria="browse.categoriesAria" aria-label="課題カテゴリ">
-              <span class="liquid-thumb is-tab-thumb" id="category-tab-thumb" aria-hidden="true"></span>
-              <button type="button" role="tab" id="tab-custom" aria-selected="true" aria-controls="panel-custom">
-                <span data-i18n="browse.custom">カスタム</span>
-                <span class="tab-count tab-num" id="count-custom">0</span>
-              </button>
-              <button type="button" role="tab" id="tab-gym" aria-selected="false" aria-controls="panel-gym">
-                <span data-i18n="browse.gymTape">テープ課題</span>
-                <span class="tab-count tab-num" id="count-gym">0</span>
+        <!-- VIEW A: APPLE MAPS · LIQUID GLASS ISLAND CLIMBS HUB -->
+        <div class="panel-browse is-maps-hub" id="panel-browse" data-active="true">
+          <!-- 1. Editorial Location Anchor + Hairline Official|Custom Tabs + Circular + -->
+          <div class="browse-head is-maps-head" id="browse-head">
+            <div class="maps-head-top">
+              <div class="maps-head-title-col">
+                <h2 class="maps-location-title" id="browse-location-title" data-i18n="browse.allWalls">すべての壁</h2>
+                <div class="maps-meta-row">
+                  <span class="maps-summary-meta tab-num" id="browse-location-meta">0 課題 · 0 完登</span>
+                  <span class="maps-meta-sep" aria-hidden="true">|</span>
+                  <div class="maps-cat-tabs" id="category-tablist" role="tablist" data-i18n-aria="browse.categoriesAria" aria-label="課題カテゴリ">
+                    <span class="maps-cat-thumb" id="category-tab-thumb" aria-hidden="true"></span>
+                    <button type="button" role="tab" id="tab-gym" aria-selected="true" aria-controls="panel-gym">
+                      <span data-i18n="browse.gymTape">公式</span>
+                      <span class="tab-count tab-num" id="count-gym">0</span>
+                    </button>
+                    <button type="button" role="tab" id="tab-custom" aria-selected="false" aria-controls="panel-custom">
+                      <span data-i18n="browse.custom">カスタム</span>
+                      <span class="tab-count tab-num" id="count-custom">0</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <button type="button" id="create-route-btn" class="maps-set-orb liquid-press" data-i18n-aria="browse.setBtnAria" data-i18n-title="browse.setBtn" aria-label="新しい課題を作成" title="作成">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
               </button>
             </div>
 
-            <div class="browse-head-actions">
-              <button type="button" id="create-route-btn" class="btn-primary btn-set liquid-press">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
-                  <line x1="12" y1="5" x2="12" y2="19"/>
-                  <line x1="5" y1="12" x2="19" y2="12"/>
-                </svg>
-                <span data-i18n="browse.setBtn">作成</span>
-              </button>
+            <!-- 2. Hairline Wall Micro-Index with Subliminal Completion Dots (Zero Pill Track!) -->
+            <nav class="maps-wall-rail" id="tray-wall-bar" data-i18n-aria="tray.filterWallAria" aria-label="壁で課題を絞り込む"></nav>
+
+            <!-- Active Filter Summary Strip (0px when unfiltered) -->
+            <div class="maps-active-filters" id="catalog-active-filters" hidden></div>
+          </div>
+
+          <!-- 3. Grade-Grouped Editorial Climb List (scroll-fades cleanly behind Floating Island!) -->
+          <div class="panel-scroll is-maps-scroll" id="browse-scroll">
+            <div role="tabpanel" id="panel-gym" aria-labelledby="tab-gym">
+              <div class="maps-list-host" id="route-list-gym" data-i18n-aria="browse.listGymAria" aria-label="公式課題一覧"></div>
+            </div>
+
+            <div role="tabpanel" id="panel-custom" aria-labelledby="tab-custom" hidden="until-found">
+              <div class="maps-list-host" id="route-list-custom" data-i18n-aria="browse.listCustomAria" aria-label="カスタム課題一覧"></div>
             </div>
           </div>
 
-          <!-- Quiet Single-Row Browse Utilities (Search · Explore · Sort) — zero clipping on 360px/384px/390px! -->
-          <div class="browse-util-row">
-            <div class="browse-util-left">
-              <button type="button" id="catalog-search-toggle" class="sort-chip-btn" aria-expanded="false" data-i18n-aria="browse.searchToggleAria" data-i18n-title="browse.searchToggleAria" aria-label="課題を検索" title="課題を検索">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <span data-i18n="browse.searchShort">検索</span>
+          <!-- 4. Floating Bottom Liquid Glass Island (iOS 26 Thumb-Zone Dock!) -->
+          <div class="maps-glass-island" id="browse-glass-island">
+            <div class="maps-search-capsule">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="catalog-search-input" class="maps-search-input" type="search" data-i18n-placeholder="browse.searchPlaceholder" data-i18n-aria="browse.searchToggleAria" placeholder="課題名・セッター・テープで検索…" aria-label="課題を検索">
+              <button type="button" id="catalog-search-clear" class="maps-search-clear" hidden data-i18n-aria="browse.clearSearchAria" aria-label="検索をクリア">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
               </button>
-              <button type="button" id="catalog-explore-btn" class="sort-chip-btn" popovertarget="catalog-explore-popover" data-i18n-aria="explore.menuAria" data-i18n-title="explore.menuAria" aria-label="アップ提案・おまかせ課題" title="アップ提案・おまかせ課題">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                <span data-i18n="explore.chipShort">提案</span>
-              </button>
-              <div id="catalog-explore-popover" popover="auto" class="action-popover">
-                <button type="button" id="explore-warmup-btn" class="popover-item">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                  <span data-i18n="explore.warmupBtn">アップ提案</span>
-                </button>
-                <button type="button" id="explore-random-btn" class="popover-item">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
-                  <span data-i18n="explore.randomBtn">おまかせ未完登</span>
-                </button>
-              </div>
             </div>
-            <button type="button" id="catalog-sort-btn" class="sort-chip-btn" data-i18n-aria="browse.sortAria" data-i18n-title="browse.sortTitle" aria-label="課題の並び順を変更" title="並び替え">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5h10M11 9h7M11 13h4M3 17l3 3 3-3M6 18V4"/></svg>
-              <span id="catalog-sort-label" data-i18n="browse.sort.grade">グレード</span>
+
+            <button type="button" id="catalog-filter-btn" class="maps-glass-orb is-filter-orb liquid-press" popovertarget="catalog-filter-popover" data-i18n-aria="browse.filterBtnAria" data-i18n-title="browse.filterTitle" aria-label="絞り込みと並び替え" title="絞り込み・並び替え">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg>
+              <span class="maps-filter-badge tab-num" id="catalog-filter-badge" hidden>0</span>
+            </button>
+
+            <button type="button" id="catalog-explore-btn" class="maps-glass-orb is-sparkle-orb liquid-press" popovertarget="catalog-explore-popover" data-i18n-aria="explore.menuAria" data-i18n-title="explore.menuAria" aria-label="アップ提案・おまかせ課題" title="アップ提案・おまかせ課題">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/></svg>
             </button>
           </div>
 
-          <!-- Progressive-Disclosure Inline Search Bar (0px height when closed!) -->
-          <div class="accordion-wrap catalog-search-wrap" id="catalog-search-wrap" data-open="false" inert>
-            <div class="accordion-inner">
-              <div class="catalog-search-box">
-                <input id="catalog-search-input" class="text-input search-input" type="search" data-i18n-placeholder="browse.searchPlaceholder" data-i18n-aria="browse.searchToggleAria" placeholder="課題名・セッター・テープで検索…" aria-label="課題を検索">
-              </div>
+          <!-- Liquid Glass Filter & Sort Sheet (top-layer popover anchored above the island!) -->
+          <div id="catalog-filter-popover" popover="auto" class="action-popover is-island-popover is-filter-sheet">
+            <div class="island-pop-head">
+              <span class="island-pop-title" data-i18n="browse.filterTitle">絞り込み・並び替え</span>
+              <button type="button" id="catalog-filter-reset" class="quiet-link-btn is-xs-link" data-i18n="browse.clearAllShort" hidden>リセット</button>
             </div>
+            <div class="island-pop-body" id="catalog-filter-body"></div>
           </div>
 
-          <!-- Smooth Desktop-Only Wall Filter Banner -->
-          <div class="wall-filter-banner-wrap" id="wall-filter-banner" data-open="false" inert>
-            <div class="wall-filter-banner-inner">
-              <div class="wall-filter-banner">
-                <span class="sub-meta" id="wall-filter-text">C壁で絞り込み中</span>
-                <button type="button" id="wall-filter-clear" class="quiet-link-btn" data-i18n="browse.allWalls">すべての壁</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel-scroll" id="browse-scroll">
-            <div role="tabpanel" id="panel-custom" aria-labelledby="tab-custom">
-              <div class="filter-strip" id="filter-custom" role="group" data-i18n-aria="browse.filterCustomAria" aria-label="カスタム課題をグレードで絞り込む"></div>
-              <div class="accordion-wrap exact-filter-wrap" id="exact-filter-custom-wrap" data-open="false" inert>
-                <div class="accordion-inner"><div class="filter-strip is-sub-strip" id="exact-filter-custom"></div></div>
-              </div>
-              <ul class="grouped-list" id="route-list-custom" data-i18n-aria="browse.listCustomAria" aria-label="カスタム課題一覧"></ul>
-            </div>
-
-            <div role="tabpanel" id="panel-gym" aria-labelledby="tab-gym" hidden="until-found">
-              <div class="filter-strip" id="filter-gym" role="group" data-i18n-aria="browse.filterGymAria" aria-label="テープ課題をグレードで絞り込む"></div>
-              <div class="accordion-wrap exact-filter-wrap" id="exact-filter-gym-wrap" data-open="false" inert>
-                <div class="accordion-inner"><div class="filter-strip is-sub-strip" id="exact-filter-gym"></div></div>
-              </div>
-              <ul class="grouped-list" id="route-list-gym" data-i18n-aria="browse.listGymAria" aria-label="テープ課題一覧"></ul>
-            </div>
+          <!-- Liquid Glass Explore Sheet (Warm-Up Ladder & Random Unsent) -->
+          <div id="catalog-explore-popover" popover="auto" class="action-popover is-island-popover is-explore-sheet">
+            <button type="button" id="explore-warmup-btn" class="popover-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+              <span data-i18n="explore.warmupBtn">アップ提案</span>
+            </button>
+            <button type="button" id="explore-random-btn" class="popover-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="M16 8h.01"/><path d="M8 8h.01"/><path d="M8 16h.01"/><path d="M16 16h.01"/><path d="M12 12h.01"/></svg>
+              <span data-i18n="explore.randomBtn">おまかせ未完登</span>
+            </button>
           </div>
         </div>
 
@@ -721,7 +712,7 @@
         </label>
 
         <label class="toggle-row is-card-toggle" id="save-gym-tape-row" hidden>
-          <span data-i18n="save.gymTapeToggle">ジムのテープ課題として登録</span>
+          <span data-i18n="save.gymTapeToggle">ジムの公式課題として登録</span>
           <input type="checkbox" switch class="ios-switch" id="save-is-gym-tape">
         </label>
 
@@ -1687,6 +1678,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=24"></script>
+  <script type="module" src="./app.js?v=26"></script>
 </body>
 </html>

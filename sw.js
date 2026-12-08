@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'b-river-v16-2';
+const CACHE_VERSION = 'b-river-v16-4';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -22,13 +22,13 @@ const NET_TIMEOUT_MS = 3500;
 const SHELL_URLS = [
   './',
   './index.html',
-  './init-theme.js?v=24',
-  './styles.css?v=24',
-  './app.js?v=24',
-  './icons.js?v=24',
-  './i18n.js?v=24',
-  './cloud.js?v=24',
-  './qr.js?v=24',
+  './init-theme.js?v=26',
+  './styles.css?v=26',
+  './app.js?v=26',
+  './icons.js?v=26',
+  './i18n.js?v=26',
+  './cloud.js?v=26',
+  './qr.js?v=26',
   './firebase-config.js?v=10',
   './manifest.webmanifest',
 ];

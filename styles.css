@@ -1181,6 +1181,7 @@ body[data-mode="create"] .setter-wall-strip .wall-track {
   flex-direction: column;
   gap: 2px;
   opacity: 1;
+  pointer-events: auto;
   transform: translate3d(0, 0, 0) scale(1);
 }
 
@@ -1575,10 +1576,12 @@ body[data-mode="create"] .flat-zoom-bar {
 
   body[data-mode="browse"] .panel-shell[data-detent="browse"] {
     --sheet-y: 26%;
+    --sheet-cut: calc((100dvh - env(safe-area-inset-top, 0px) - 4.35rem) * 0.26);
   }
 
   body[data-mode="browse"] .panel-shell[data-detent="full"] {
     --sheet-y: 0%;
+    --sheet-cut: 0px;
   }
 
   .panel-shell.is-dragging {
@@ -1616,8 +1619,7 @@ body[data-mode="create"] .flat-zoom-bar {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  padding: 0 1rem 0.55rem;
+  padding: 0 1rem 0.08rem;
   touch-action: none;
 }
 
@@ -2140,16 +2142,37 @@ body[data-mode="create"] .flat-zoom-bar {
   font-size: 0.9rem;
 }
 
-.grade-8q     { background: light-dark(#FCE8F1, #3D1F2D); color: light-dark(#A62B63, #F5A3C7); }
-.grade-7q     { background: light-dark(#FBF0D1, #3B2E12); color: light-dark(#8C6008, #F4D27A); }
-.grade-6q     { background: light-dark(#E2F4E9, #183625); color: light-dark(#16683C, #7FE0A8); }
-.grade-5q     { background: light-dark(#E2EFFC, #192E47); color: light-dark(#1A5AA8, #8BC0FA); }
-.grade-4q     { background: light-dark(#FDEBD9, #402614); color: light-dark(#B54708, #F7AE78); }
-.grade-3q     { background: light-dark(#FCE4E2, #401C1A); color: light-dark(#B42318, #F89B96); }
-.grade-2q     { background: light-dark(#EEEAFB, #2B2147); color: light-dark(#5B36B8, #C2B0FA); }
-.grade-1q     { background: light-dark(#E8E5DF, #32302C); color: light-dark(#292524, #F0EDE7); }
-.grade-shodan { background: light-dark(#1F1C18, #2F2A22); color: #F5D57C; box-shadow: inset 0 0 0 1px rgba(245, 213, 124, 0.42); }
-.grade-dan    { background: light-dark(#1F1C18, #2F2A22); color: #FCA584; box-shadow: inset 0 0 0 1px rgba(252, 165, 132, 0.42); }
+/* Individual Japanese Kyū / Dan Color Tokens (12 distinct colors — 8級 through 四段!) */
+.grade-8q     { --grade-rail: light-dark(#D63878, #F472B6); --grade-ink: light-dark(#A62B63, #F5A3C7); --grade-bg: light-dark(#FCE8F1, #3D1F2D); }
+.grade-7q     { --grade-rail: light-dark(#D9940B, #FBBF24); --grade-ink: light-dark(#8C6008, #F4D27A); --grade-bg: light-dark(#FBF0D1, #3B2E12); }
+.grade-6q     { --grade-rail: light-dark(#16A34A, #4ADE80); --grade-ink: light-dark(#16683C, #7FE0A8); --grade-bg: light-dark(#E2F4E9, #183625); }
+.grade-5q     { --grade-rail: light-dark(#2563EB, #60A5FA); --grade-ink: light-dark(#1A5AA8, #8BC0FA); --grade-bg: light-dark(#E2EFFC, #192E47); }
+.grade-4q     { --grade-rail: light-dark(#EA580C, #FB923C); --grade-ink: light-dark(#B54708, #F7AE78); --grade-bg: light-dark(#FDEBD9, #402614); }
+.grade-3q     { --grade-rail: light-dark(#DC2626, #F87171); --grade-ink: light-dark(#B42318, #F89B96); --grade-bg: light-dark(#FCE4E2, #401C1A); }
+.grade-2q     { --grade-rail: light-dark(#7C3AED, #A78BFA); --grade-ink: light-dark(#5B36B8, #C2B0FA); --grade-bg: light-dark(#EEEAFB, #2B2147); }
+.grade-1q     { --grade-rail: light-dark(#57534E, #E7E5E4); --grade-ink: light-dark(#292524, #F0EDE7); --grade-bg: light-dark(#E8E5DF, #32302C); }
+.grade-shodan { --grade-rail: light-dark(#CA8A04, #FACC15); --grade-ink: light-dark(#A16207, #F5D57C); --grade-bg: light-dark(#1F1C18, #2F2A22); }
+.grade-2dan   { --grade-rail: light-dark(#EA580C, #FB923C); --grade-ink: light-dark(#C2410C, #FCA584); --grade-bg: light-dark(#1F1C18, #2F2420); }
+.grade-3dan   { --grade-rail: light-dark(#E11D48, #FB7185); --grade-ink: light-dark(#BE123C, #FDA4AF); --grade-bg: light-dark(#1F1C18, #321E24); }
+.grade-4dan   { --grade-rail: light-dark(#0891B2, #22D3EE); --grade-ink: light-dark(#0E7490, #67E8F9); --grade-bg: light-dark(#1F1C18, #1A2C32); }
+.grade-dan    { --grade-rail: light-dark(#EA580C, #FB923C); --grade-ink: light-dark(#C2410C, #FCA584); --grade-bg: light-dark(#1F1C18, #2F2420); }
+
+.grade-swatch.grade-8q,
+.grade-swatch.grade-7q,
+.grade-swatch.grade-6q,
+.grade-swatch.grade-5q,
+.grade-swatch.grade-4q,
+.grade-swatch.grade-3q,
+.grade-swatch.grade-2q,
+.grade-swatch.grade-1q {
+  background: var(--grade-bg);
+  color: var(--grade-ink);
+}
+.grade-swatch.grade-shodan { background: var(--grade-bg); color: #F5D57C; box-shadow: inset 0 0 0 1px rgba(245, 213, 124, 0.42); }
+.grade-swatch.grade-2dan,
+.grade-swatch.grade-dan    { background: var(--grade-bg); color: #FCA584; box-shadow: inset 0 0 0 1px rgba(252, 165, 132, 0.42); }
+.grade-swatch.grade-3dan   { background: var(--grade-bg); color: #FDA4AF; box-shadow: inset 0 0 0 1px rgba(253, 164, 175, 0.42); }
+.grade-swatch.grade-4dan   { background: var(--grade-bg); color: #67E8F9; box-shadow: inset 0 0 0 1px rgba(103, 232, 249, 0.42); }
 
 /* ============================================================================
    STATE 3 (MOBILE): CONCENTRIC LIQUID GLASS CLIMB DECK
@@ -6321,32 +6344,825 @@ dialog[data-closing]::backdrop {
   dialog::backdrop { background: rgba(0, 0, 0, 0.66); }
   .google-btn { background: #131314; color: #E3E3E3; border: 1px solid rgba(255, 255, 255, 0.22); }
   .today-session-card { background: var(--surface-card); border: 0.5px solid rgba(77, 163, 255, 0.28); }
-  .grade-8q { background: #3D1F2D; color: #F5A3C7; }
-  .grade-7q { background: #3B2E12; color: #F4D27A; }
-  .grade-6q { background: #183625; color: #7FE0A8; }
-  .grade-5q { background: #192E47; color: #8BC0FA; }
-  .grade-4q { background: #402614; color: #F7AE78; }
-  .grade-3q { background: #401C1A; color: #F89B96; }
-  .grade-2q { background: #2B2147; color: #C2B0FA; }
-  .grade-1q { background: #32302C; color: #F0EDE7; }
-  .grade-shodan { background: #2F2A22; color: #F5D57C; }
-  .grade-dan { background: #2F2A22; color: #FCA584; }
+  .grade-8q { --grade-rail: #F472B6; --grade-ink: #F5A3C7; --grade-bg: #3D1F2D; }
+  .grade-7q { --grade-rail: #FBBF24; --grade-ink: #F4D27A; --grade-bg: #3B2E12; }
+  .grade-6q { --grade-rail: #4ADE80; --grade-ink: #7FE0A8; --grade-bg: #183625; }
+  .grade-5q { --grade-rail: #60A5FA; --grade-ink: #8BC0FA; --grade-bg: #192E47; }
+  .grade-4q { --grade-rail: #FB923C; --grade-ink: #F7AE78; --grade-bg: #402614; }
+  .grade-3q { --grade-rail: #F87171; --grade-ink: #F89B96; --grade-bg: #401C1A; }
+  .grade-2q { --grade-rail: #A78BFA; --grade-ink: #C2B0FA; --grade-bg: #2B2147; }
+  .grade-1q { --grade-rail: #E7E5E4; --grade-ink: #F0EDE7; --grade-bg: #32302C; }
+  .grade-shodan { --grade-rail: #FACC15; --grade-ink: #F5D57C; --grade-bg: #2F2A22; }
+  .grade-2dan, .grade-dan { --grade-rail: #FB923C; --grade-ink: #FCA584; --grade-bg: #2F2420; }
+  .grade-3dan { --grade-rail: #FB7185; --grade-ink: #FDA4AF; --grade-bg: #321E24; }
+  .grade-4dan { --grade-rail: #22D3EE; --grade-ink: #67E8F9; --grade-bg: #1A2C32; }
 
   html[data-theme="light"] .toast-pill { background: rgba(28, 25, 23, 0.94); border-color: rgba(28, 25, 23, 0.08); }
   html[data-theme="light"] .climb-deck { background: rgba(255, 255, 255, 0.92); }
   html[data-theme="light"] .setter-dock { background: rgba(255, 255, 255, 0.94); }
   html[data-theme="light"] dialog::backdrop { background: rgba(20, 18, 16, 0.44); }
   html[data-theme="light"] .google-btn { background: #FFFFFF; color: #1F1F1F; border-color: rgba(28, 25, 23, 0.16); }
-  html[data-theme="light"] .grade-8q { background: #FCE8F1; color: #A62B63; }
-  html[data-theme="light"] .grade-7q { background: #FBF0D1; color: #8C6008; }
-  html[data-theme="light"] .grade-6q { background: #E2F4E9; color: #16683C; }
-  html[data-theme="light"] .grade-5q { background: #E2EFFC; color: #1A5AA8; }
-  html[data-theme="light"] .grade-4q { background: #FDEBD9; color: #B54708; }
-  html[data-theme="light"] .grade-3q { background: #FCE4E2; color: #B42318; }
-  html[data-theme="light"] .grade-2q { background: #EEEAFB; color: #5B36B8; }
-  html[data-theme="light"] .grade-1q { background: #E8E5DF; color: #292524; }
-  html[data-theme="light"] .grade-shodan { background: #1F1C18; color: #F5D57C; }
-  html[data-theme="light"] .grade-dan { background: #1F1C18; color: #FCA584; }
+  html[data-theme="light"] .grade-8q { --grade-rail: #D63878; --grade-ink: #A62B63; --grade-bg: #FCE8F1; }
+  html[data-theme="light"] .grade-7q { --grade-rail: #D9940B; --grade-ink: #8C6008; --grade-bg: #FBF0D1; }
+  html[data-theme="light"] .grade-6q { --grade-rail: #16A34A; --grade-ink: #16683C; --grade-bg: #E2F4E9; }
+  html[data-theme="light"] .grade-5q { --grade-rail: #2563EB; --grade-ink: #1A5AA8; --grade-bg: #E2EFFC; }
+  html[data-theme="light"] .grade-4q { --grade-rail: #EA580C; --grade-ink: #B54708; --grade-bg: #FDEBD9; }
+  html[data-theme="light"] .grade-3q { --grade-rail: #DC2626; --grade-ink: #B42318; --grade-bg: #FCE4E2; }
+  html[data-theme="light"] .grade-2q { --grade-rail: #7C3AED; --grade-ink: #5B36B8; --grade-bg: #EEEAFB; }
+  html[data-theme="light"] .grade-1q { --grade-rail: #57534E; --grade-ink: #292524; --grade-bg: #E8E5DF; }
+  html[data-theme="light"] .grade-shodan { --grade-rail: #CA8A04; --grade-ink: #A16207; --grade-bg: #1F1C18; }
+  html[data-theme="light"] .grade-2dan, html[data-theme="light"] .grade-dan { --grade-rail: #EA580C; --grade-ink: #C2410C; --grade-bg: #1F1C18; }
+  html[data-theme="light"] .grade-3dan { --grade-rail: #E11D48; --grade-ink: #BE123C; --grade-bg: #1F1C18; }
+  html[data-theme="light"] .grade-4dan { --grade-rail: #0891B2; --grade-ink: #0E7490; --grade-bg: #1F1C18; }
+}
+
+/* ============================================================================
+   APPLE MAPS · LIQUID GLASS ISLAND CLIMBS HUB (v17)
+   ============================================================================ */
+.panel-browse.is-maps-hub {
+  position: relative;
+}
+
+.browse-head.is-maps-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.56rem;
+  padding: 0.16rem 1rem 0;
+}
+
+@media (min-width: 960px) {
+  .browse-head.is-maps-head {
+    padding: 0.96rem 1.08rem 0;
+  }
+}
+
+.maps-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.maps-head-title-col {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.maps-location-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.24rem;
+  font-weight: 750;
+  letter-spacing: -0.028em;
+  line-height: 1.18;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.maps-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  margin-top: 0.22rem;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.maps-summary-meta {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.maps-meta-sep {
+  color: var(--rule-strong);
+  font-size: 0.72rem;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+/* Hairline Underline Official | Custom Tabs (Zero pill box!) */
+.maps-cat-tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.78rem;
+  min-width: 0;
+}
+
+.maps-cat-tabs [role="tab"] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.14rem 0.06rem 0.24rem;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  transition: color 160ms ease;
+}
+
+.maps-cat-tabs [role="tab"]:hover {
+  color: var(--text-secondary);
+}
+
+.maps-cat-tabs [role="tab"][aria-selected="true"] {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.maps-cat-tabs .tab-count {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.maps-cat-tabs [role="tab"][aria-selected="true"] .tab-count {
+  color: var(--text-secondary);
+}
+
+.maps-cat-thumb {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  transition: transform 280ms var(--spring-detent), width 260ms var(--spring-detent), opacity 140ms ease;
+}
+
+.maps-cat-thumb.is-instant {
+  transition: none !important;
+}
+
+/* Crisp Circular + Set Orb */
+.maps-set-orb {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  background: linear-gradient(155deg, #3A99FF, var(--accent-fill));
+  color: #FFFFFF;
+  display: inline-grid;
+  place-items: center;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 36%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.maps-set-orb:hover {
+  filter: brightness(1.06);
+}
+
+/* Hairline Wall Micro-Index with Subliminal Completion Dots */
+.maps-wall-rail {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  padding-bottom: 0.42rem;
+  border-bottom: 0.5px solid var(--rule);
+  touch-action: none;
+}
+
+.maps-wall-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0.16rem 0.1rem;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  color: var(--text-tertiary);
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.maps-wall-btn:hover {
+  color: var(--text-secondary);
+  background: light-dark(rgba(28, 25, 23, 0.035), rgba(255, 255, 255, 0.045));
+}
+
+.maps-wall-btn[aria-pressed="true"] {
+  color: var(--text-primary);
+}
+
+.maps-wall-lbl {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+
+.maps-wall-btn[aria-pressed="true"] .maps-wall-lbl {
+  font-weight: 750;
+}
+
+.maps-wall-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: transparent;
+  transition: width 240ms var(--spring-detent), height 200ms ease, background-color 180ms ease;
+}
+
+.maps-wall-btn.is-wall-started .maps-wall-dot {
+  background: var(--status-flash);
+}
+
+.maps-wall-btn.is-wall-done .maps-wall-dot {
+  background: var(--status-top-fill);
+}
+
+.maps-wall-btn[aria-pressed="true"] .maps-wall-dot {
+  width: 18px;
+  height: 2.5px;
+  background: var(--accent);
+}
+
+/* Active Filter Summary Strip (0px when unfiltered!) */
+.maps-active-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.34rem 0.1rem 0.24rem;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.maps-active-filters[hidden] {
+  display: none !important;
+}
+
+.maps-active-tags {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.maps-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+  font-size: 0.7rem;
+}
+
+/* Scrollable Editorial List with Bottom Fade-Out Behind Floating Glass Island */
+.panel-scroll.is-maps-scroll {
+  padding: 0.34rem 1rem calc(5.4rem + env(safe-area-inset-bottom, 0px) + var(--sheet-cut, 0px));
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 76px - var(--sheet-cut, 0px)), rgba(0, 0, 0, 0.22) calc(100% - 26px - var(--sheet-cut, 0px)), transparent calc(100% - var(--sheet-cut, 0px)));
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 76px - var(--sheet-cut, 0px)), rgba(0, 0, 0, 0.22) calc(100% - 26px - var(--sheet-cut, 0px)), transparent calc(100% - var(--sheet-cut, 0px)));
+}
+
+@media (min-width: 960px) {
+  .panel-scroll.is-maps-scroll {
+    padding: 0.38rem 1.08rem 5.4rem;
+  }
+}
+
+.maps-list-host {
+  display: flex;
+  flex-direction: column;
+  gap: 0.92rem;
+}
+
+.maps-tier-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.maps-tier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.22rem 0.1rem 0.34rem;
+}
+
+.maps-tier-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.maps-tier-count {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.maps-tier-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.maps-tier-list > li + li {
+  border-top: 0.5px solid var(--rule);
+}
+
+/* Apple Maps Quiet Editorial Climb Row with Individual-Kyu 3.5px Color Rail */
+.maps-route-row {
+  width: 100%;
+  min-height: 56px;
+  padding: 0.56rem 0.18rem;
+  display: flex;
+  align-items: center;
+  gap: 0.68rem;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  transition: background-color 140ms ease;
+}
+
+.maps-route-row:hover {
+  background: light-dark(rgba(28, 25, 23, 0.035), rgba(255, 255, 255, 0.045));
+}
+
+.maps-route-row:active:not(:disabled) {
+  transform: none;
+  background: light-dark(rgba(28, 25, 23, 0.06), rgba(255, 255, 255, 0.08));
+}
+
+.maps-grade-rail {
+  width: 3.5px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--grade-rail);
+  flex: 0 0 auto;
+  transition: opacity 160ms ease, background-color 160ms ease;
+}
+
+.maps-route-row.is-row-sent .maps-grade-rail {
+  opacity: 0.55;
+}
+
+.maps-grade-num {
+  flex: 0 0 auto;
+  min-width: 2.35rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  font-family: var(--font-jp);
+  font-size: 0.84rem;
+  font-weight: 750;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--grade-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.maps-grade-num .v-sub {
+  font-family: var(--font-ui);
+  font-size: 0.63rem;
+  font-weight: 600;
+  opacity: 0.72;
+  margin-top: 1px;
+}
+
+.maps-route-row.is-row-sent .maps-grade-num {
+  opacity: 0.68;
+}
+
+.maps-route-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.maps-route-title {
+  display: flex;
+  align-items: center;
+  gap: 0.36rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.maps-route-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.maps-route-row.is-row-sent .maps-route-title {
+  color: var(--text-secondary);
+}
+
+.maps-route-sub {
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-size: 0.73rem;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.maps-route-trail {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  color: var(--text-tertiary);
+}
+
+.maps-micro-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.71rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.maps-micro-status.is-top   { color: var(--status-top); }
+.maps-micro-status.is-flash { color: var(--status-flash); }
+.maps-micro-status.is-zone  { color: var(--status-zone); }
+.maps-micro-status.is-fa    { color: var(--medal-1-ink); }
+.maps-micro-status.is-medal-1 { color: var(--medal-1-ink); }
+.maps-micro-status.is-medal-2 { color: var(--medal-2-ink); }
+.maps-micro-status.is-medal-3 { color: var(--medal-3-ink); }
+
+.maps-row-chev {
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+   FLOATING BOTTOM LIQUID GLASS ISLAND (iOS 26 Thumb-Zone Search/Filter/Sparkles)
+   ============================================================================ */
+.maps-glass-island {
+  position: absolute;
+  left: 0.85rem;
+  right: 0.85rem;
+  bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: none;
+  transform: translate3d(0, calc(-1 * var(--sheet-cut, 0px)), 0);
+  transition: transform 420ms var(--spring-detent);
+  will-change: transform;
+}
+
+.panel-shell.is-dragging .maps-glass-island {
+  transition: none !important;
+}
+
+.maps-search-capsule,
+.maps-glass-orb {
+  pointer-events: auto;
+  background: light-dark(rgba(255, 255, 255, 0.82), rgba(32, 34, 40, 0.76));
+  backdrop-filter: blur(26px) saturate(195%);
+  -webkit-backdrop-filter: blur(26px) saturate(195%);
+  border: 0.75px solid light-dark(rgba(28, 25, 23, 0.11), rgba(255, 255, 255, 0.16));
+  box-shadow:
+    light-dark(0 10px 28px rgba(28, 25, 23, 0.14), 0 12px 34px rgba(0, 0, 0, 0.52)),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.24));
+}
+
+.maps-search-capsule {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  border-radius: 999px;
+  padding: 0 0.75rem 0 0.88rem;
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  color: var(--text-secondary);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.maps-search-capsule:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  box-shadow:
+    light-dark(0 10px 28px rgba(28, 25, 23, 0.16), 0 12px 34px rgba(0, 0, 0, 0.55)),
+    0 0 0 2px var(--accent-soft),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.28));
+}
+
+.maps-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  font-weight: 500;
+  outline: none;
+}
+
+.maps-search-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.maps-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.maps-search-clear {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+}
+
+.maps-search-clear[hidden] {
+  display: none !important;
+}
+
+.maps-glass-orb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--text-primary);
+  display: inline-grid;
+  place-items: center;
+}
+
+.maps-glass-orb.is-filter-orb {
+  anchor-name: --island-filter-btn;
+}
+
+.maps-glass-orb.is-filter-orb.has-active-filters {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.maps-glass-orb.is-sparkle-orb {
+  anchor-name: --island-explore-btn;
+  color: var(--medal-1-ink);
+}
+
+.maps-filter-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: #FFFFFF;
+  font-size: 0.65rem;
+  font-weight: 750;
+  display: inline-grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+}
+
+.maps-filter-badge[hidden] {
+  display: none !important;
+}
+
+/* Upward-Rising Liquid Glass Island Popovers */
+.action-popover.is-island-popover {
+  background: light-dark(rgba(255, 255, 255, 0.92), rgba(28, 30, 36, 0.92));
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border: 0.75px solid light-dark(rgba(28, 25, 23, 0.12), rgba(255, 255, 255, 0.16));
+  box-shadow:
+    0 20px 52px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.22));
+  border-radius: 20px;
+  transform-origin: bottom right;
+}
+
+.action-popover.is-filter-sheet {
+  width: min(334px, calc(100vw - 26px));
+  padding: 0.85rem 0.9rem 0.9rem;
+  gap: 0.65rem;
+  max-height: min(72dvh, 460px);
+  overflow-y: auto;
+}
+
+.action-popover.is-explore-sheet {
+  min-width: 210px;
+  padding: 0.42rem;
+}
+
+@supports (position-area: block-start) {
+  .action-popover.is-filter-sheet {
+    position-anchor: --island-filter-btn;
+    position-area: block-start span-inline-start;
+    margin: 0 0 0.6rem 0;
+    position-try-fallbacks: flip-inline, flip-block;
+  }
+  @media (max-width: 480px) {
+    .action-popover.is-filter-sheet {
+      left: 13px;
+      right: 13px;
+      width: auto;
+      position-area: none;
+      bottom: calc(anchor(--island-filter-btn top) + 0.6rem);
+      margin: 0;
+    }
+  }
+  .action-popover.is-explore-sheet {
+    position-anchor: --island-explore-btn;
+    position-area: block-start span-inline-start;
+    margin: 0 0 0.6rem 0;
+    position-try-fallbacks: flip-inline, flip-block;
+  }
+}
+
+@starting-style {
+  .action-popover.is-island-popover:is(:popover-open, .\:popover-open) {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.95);
+  }
+}
+
+.action-popover.is-island-popover[data-closing] {
+  opacity: 0 !important;
+  transform: translate3d(0, 8px, 0) scale(0.96) !important;
+}
+
+.island-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.island-pop-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.island-pop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+}
+
+.island-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+}
+
+.island-sec-lbl {
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.island-band-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.28rem;
+}
+
+.island-chip {
+  min-height: 30px;
+  padding: 0 0.42rem;
+  border-radius: 9px;
+  border: 0.5px solid var(--rule);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.24rem;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.island-chip[aria-pressed="true"] {
+  background: var(--ink-pill-bg);
+  color: var(--ink-pill-ink);
+  border-color: transparent;
+}
+
+/* Individual-Color Exact Kyū / Dan Grid inside Filter Popover */
+.island-kyu-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.28rem;
+}
+
+.island-kyu-btn {
+  min-height: 30px;
+  padding: 0 0.2rem;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--grade-rail) 42%, transparent);
+  background: var(--grade-bg);
+  color: var(--grade-ink);
+  font-family: var(--font-jp);
+  font-size: 0.73rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  display: inline-grid;
+  place-items: center;
+  transition: transform 160ms var(--spring-snappy), box-shadow 140ms ease;
+}
+
+.island-kyu-btn[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--grade-rail);
+  transform: scale(1.04);
+}
+
+/* Luminous high-contrast metallic ink for obsidian Dan buttons in both Light & Dark mode */
+.island-kyu-btn.grade-shodan { color: #F5D57C; }
+.island-kyu-btn.grade-2dan,
+.island-kyu-btn.grade-dan    { color: #FCA584; }
+.island-kyu-btn.grade-3dan   { color: #FDA4AF; }
+.island-kyu-btn.grade-4dan   { color: #67E8F9; }
+
+.island-intent-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.34rem;
+}
+
+.island-intent-row .island-chip {
+  padding: 0 0.65rem;
+  border-radius: 999px;
+}
+
+.island-intent-row .island-chip.is-fa-intent[aria-pressed="true"] {
+  background: var(--status-fa-bg);
+  color: var(--status-fa-ink);
+  border-color: color-mix(in srgb, var(--medal-1-ink) 45%, transparent);
+}
+
+.island-sort-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.26rem;
+}
+
+.island-tape-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.36rem;
+}
+
+.island-tape-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid light-dark(rgba(28, 25, 23, 0.16), rgba(255, 255, 255, 0.24));
+  transition: transform 160ms var(--spring-snappy), box-shadow 140ms ease;
+}
+
+.island-tape-dot[aria-pressed="true"] {
+  transform: scale(1.14);
+  box-shadow: 0 0 0 2px var(--surface-card), 0 0 0 3.5px var(--accent);
 }
 
 /* ============================================================================

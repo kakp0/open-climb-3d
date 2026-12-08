@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
-import { generateQrSvg, generateQrMatrix } from './qr.js?v=24';
+import { generateQrSvg, generateQrMatrix } from './qr.js?v=26';
 import {
   BADGE_ICONS,
   BADGE_ICON_BY_ID,
   resolveCanonicalBadgeIconId,
   uiIcon,
   drawCanvasStampIcon,
-} from './icons.js?v=24';
+} from './icons.js?v=26';
 import {
   LANG_KEY,
   hasStoredLang,
@@ -30,7 +30,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=24';
+} from './i18n.js?v=26';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -86,7 +86,7 @@ import {
   adminBanUser,
   adminUnbanUser,
   fetchBannedUsers,
-} from './cloud.js?v=24';
+} from './cloud.js?v=26';
 
 // Zero-dependency Popover fallback for Safari 16 / older WebViews (zero third-party CDN!)
 const SUPPORTS_NATIVE_POPOVER =
@@ -141,9 +141,9 @@ const GRADES = [
   { idx: 6,  short: '2級',  vScale: 'V5',  label: '2級 · 2-Kyu',   cls: 'grade-2q',     band: 'adv' },
   { idx: 7,  short: '1級',  vScale: 'V6',  label: '1級 · 1-Kyu',   cls: 'grade-1q',     band: 'adv' },
   { idx: 8,  short: '初段', vScale: 'V7',  label: '初段 · Shodan', cls: 'grade-shodan', band: 'dan' },
-  { idx: 9,  short: '二段', vScale: 'V8',  label: '二段 · 2-Dan',  cls: 'grade-dan',    band: 'dan' },
-  { idx: 10, short: '三段', vScale: 'V9',  label: '三段 · 3-Dan',  cls: 'grade-dan',    band: 'dan' },
-  { idx: 11, short: '四段', vScale: 'V10', label: '四段 · 4-Dan',  cls: 'grade-dan',    band: 'dan' },
+  { idx: 9,  short: '二段', vScale: 'V8',  label: '二段 · 2-Dan',  cls: 'grade-2dan',   band: 'dan' },
+  { idx: 10, short: '三段', vScale: 'V9',  label: '三段 · 3-Dan',  cls: 'grade-3dan',   band: 'dan' },
+  { idx: 11, short: '四段', vScale: 'V10', label: '四段 · 4-Dan',  cls: 'grade-4dan',   band: 'dan' },
 ];
 const GRADE_BY_IDX = Object.fromEntries(GRADES.map((g) => [g.idx, g]));
 
@@ -314,7 +314,7 @@ const state = {
   data: null,
   appMode: isDesktopLayout() ? 'browse' : 'spatial', // 'spatial' | 'browse' | 'climb' | 'create'
   viewMode: '3d',      // '3d' | 'flat'
-  activeTab: 'custom', // 'custom' | 'gym'
+  activeTab: 'gym',    // 'gym' (Official, first) | 'custom' (Custom, second)
   profileTab: 'logbook', // 'logbook' | 'settings'
   gradeFilters: { custom: 'all', gym: 'all' },
   exactGradeFilter: { custom: null, gym: null },
@@ -852,12 +852,10 @@ function moveLiquidThumb(trackEl, thumbEl, targetBtn, { instant = false } = {}) 
 function syncAllLiquidThumbs(instant = true) {
   const pairs = [
     ['wall-jump-bar', 'browse-wall-thumb', browseWallBtns[state.wallFilter]],
-    ['tray-wall-bar', 'tray-wall-thumb', trayWallBtns[state.wallFilter]],
     ['setter-wall-bar', 'setter-wall-thumb', setterWallBtns[state.focusedKey]],
     ['climb-seg-track', 'climb-seg-thumb', document.getElementById(state.viewMode === 'flat' ? 'view-flat-btn' : 'view-3d-btn')],
     ['setter-seg-track', 'setter-seg-thumb', document.getElementById(state.viewMode === 'flat' ? 'setter-2d-btn' : 'setter-3d-btn')],
     ['setter-tools-track', 'setter-tool-thumb', getActiveSetterToolBtn()],
-    ['category-tablist', 'category-tab-thumb', document.getElementById(state.activeTab === 'gym' ? 'tab-gym' : 'tab-custom')],
     ['profile-tab-bar', 'profile-tab-thumb', document.getElementById(state.profileTab === 'settings' ? 'ptab-settings' : 'ptab-logbook')],
     ['ascents-tab-bar', 'ascents-tab-thumb', document.getElementById(state.ascentsTab === 'zones' ? 'atab-zones' : 'atab-tops')],
     ['climber-tab-bar', 'climber-tab-thumb', document.getElementById(state.climberTab === 'sends' ? 'ctab-sends' : 'ctab-sets')],
@@ -869,6 +867,7 @@ function syncAllLiquidThumbs(instant = true) {
   for (const [trackId, thumbId, btn] of pairs) {
     moveLiquidThumb(document.getElementById(trackId), document.getElementById(thumbId), btn, { instant });
   }
+  positionCategoryTabThumb(instant);
   positionProgressModeThumb(instant);
 }
 
@@ -3139,6 +3138,7 @@ function setAppMode(mode) {
   document.body.dataset.mode = resolved;
 
   closeClimbMorePopover();
+  closePopoverAnimated(document.getElementById('catalog-filter-popover'));
   closePopoverAnimated(document.getElementById('catalog-explore-popover'));
 
   const isNavMode = resolved === 'spatial' || resolved === 'browse';
@@ -3475,6 +3475,7 @@ function initBottomSheetGestures() {
     const nextOff = rawOff < 0 ? rawOff * 0.22 : Math.min(sheetH * 1.08, rawOff);
     activeDrag.curOff = nextOff;
     sheet.style.setProperty('--sheet-y', `${nextOff}px`);
+    sheet.style.setProperty('--sheet-cut', `${Math.max(0, Math.min(sheetH * 0.42, nextOff))}px`);
 
     // Zero-layout live camera offset tracking while thumb drags!
     liveDragSheetOffsetPx = Math.max(0, Math.min(sheetH, nextOff));
@@ -3517,6 +3518,7 @@ function initBottomSheetGestures() {
     const projected = curOff + vel * 145;
 
     liveDragSheetOffsetPx = null;
+    sheet.style.removeProperty('--sheet-cut');
 
     if (drag.mode === 'pullup') {
       const shouldOpen = curOff < sheetH * 0.78 || vel < -0.45;
@@ -3560,7 +3562,7 @@ function initBottomSheetGestures() {
     el.addEventListener('pointerdown', (e) => {
       if (isDesktopLayout() || state.appMode !== 'browse') return;
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (e.target.closest('#tray-wall-bar')) return;
+      if (e.target.closest('#tray-wall-bar, #catalog-active-filters button')) return;
       startLiveDrag('header', e, el, null);
     });
     el.addEventListener('pointermove', updateLiveDrag);
@@ -3637,6 +3639,7 @@ function initBottomSheetGestures() {
       const vel = (performance.now() - st.lastT) > 100 ? 0 : st.velocity;
       const projected = st.curOff + vel * 145;
       liveDragSheetOffsetPx = null;
+    sheet.style.removeProperty('--sheet-cut');
 
       if (projected > sheetH * 0.54 || vel > 0.52) {
         const remaining = Math.max(40, sheetH * 1.08 - st.curOff);
@@ -3724,19 +3727,6 @@ function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
     browseWallBtns[state.wallFilter],
     { instant: instantThumb }
   );
-  moveLiquidThumb(
-    document.getElementById('tray-wall-bar'),
-    document.getElementById('tray-wall-thumb'),
-    trayWallBtns[state.wallFilter],
-    { instant: instantThumb }
-  );
-
-  const banner = document.getElementById('wall-filter-banner');
-  const isFiltered = state.wallFilter !== 'overview';
-  setOpenAttr(banner, isFiltered);
-  if (isFiltered) {
-    document.getElementById('wall-filter-text').textContent = t('browse.filteredTo', { wall: getWallLabel(state.wallFilter) });
-  }
 
   renderRouteLists();
   updateSpatialDockMorphLabel();
@@ -3846,26 +3836,33 @@ function buildWallCapsules() {
   }
   attachThumbScrub(browseBar, browseWallBtns, (k) => setWallFilter(k, { fly: true }));
 
-  // 2. Consolidated Inline Wall Scrubber inside Expanded Mobile Route Tray
+  // 2. Hairline Wall Micro-Index with Subliminal Completion Dots inside Apple Maps Climbs Hub
   const trayBar = document.getElementById('tray-wall-bar');
-  const trayThumb = document.getElementById('tray-wall-thumb');
-  trayBar.innerHTML = '';
-  trayBar.appendChild(trayThumb);
-
-  for (const [k, lbl] of mainWalls) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'wall-seg';
-    b.textContent = lbl;
-    b.setAttribute('aria-pressed', String(state.wallFilter === k));
-    b.addEventListener('click', () => {
-      haptic(8);
-      setWallFilter(k, { fly: true });
-    });
-    trayBar.appendChild(b);
-    trayWallBtns[k] = b;
+  if (trayBar) {
+    trayBar.innerHTML = '';
+    const railWalls = [
+      ['overview', t('browse.allShort')],
+      ['wall_A', 'A'], ['wall_B', 'B'], ['wall_C', 'C'],
+      ['wall_D', 'D'], ['wall_E', 'E'], ['wall_F', 'F'],
+    ];
+    for (const [k, lbl] of railWalls) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'maps-wall-btn';
+      b.dataset.wallKey = k;
+      b.setAttribute('aria-pressed', String(state.wallFilter === k));
+      b.setAttribute('aria-label', k === 'overview' ? t('browse.allWalls') : getWallLabel(k));
+      b.innerHTML = `<span class="maps-wall-lbl">${escapeHtml(lbl)}</span><span class="maps-wall-dot" aria-hidden="true"></span>`;
+      b.addEventListener('click', () => {
+        haptic(8);
+        setWallFilter(k, { fly: true });
+      });
+      trayBar.appendChild(b);
+      trayWallBtns[k] = b;
+    }
+    attachThumbScrub(trayBar, trayWallBtns, (k) => setWallFilter(k, { fly: true }));
+    updateTrayWallCompletionDots();
   }
-  attachThumbScrub(trayBar, trayWallBtns, (k) => setWallFilter(k, { fly: true }));
 
   // 3. Complete Setter Wall Bar (includes Cheek angles ONLY while setting!)
   const setterBar = document.getElementById('setter-wall-bar');
@@ -5679,147 +5676,363 @@ async function toggleFlash() {
 }
 
 // ============================================================================
-// UI RENDERING: CATALOG, INDEPENDENT UNSENT + SORT, CLIMB VIEW & SOCIAL SHEETS
+// UI RENDERING: APPLE MAPS LIQUID GLASS ISLAND CATALOG & SOCIAL SHEETS
 // ============================================================================
-function renderFilterChipsForTab(category, containerId) {
-  const el = document.getElementById(containerId);
-  const activeFilter = state.gradeFilters[category] || 'all';
+function updateTrayWallCompletionDots() {
+  const isAdm = getCurrentIdentity().isAdmin;
+  const cat = state.activeTab || 'gym';
+  for (const [k, btn] of Object.entries(trayWallBtns)) {
+    if (!btn) continue;
+    const pool = state.routes.filter((r) => (!r.isHidden || isAdm) && r.category === cat && routeMatchesWall(r, k));
+    const total = pool.length;
+    const sent = pool.filter((r) => getAscentStatus(r.id) === 'top').length;
+    btn.classList.toggle('is-wall-done', total > 0 && sent >= total);
+    btn.classList.toggle('is-wall-started', total > 0 && sent > 0 && sent < total);
+  }
+}
+
+function resetCatalogFiltersFor(category, { clearSearch = false } = {}) {
+  state.gradeFilters[category] = 'all';
+  state.exactGradeFilter[category] = null;
+  state.unsentOnly[category] = false;
+  state.faOpenOnly[category] = false;
+  state.projectsOnly[category] = false;
+  if (category === 'gym') state.tapeColorFilter = '';
+  if (clearSearch) {
+    state.catalogSearch = '';
+    const si = document.getElementById('catalog-search-input');
+    if (si) si.value = '';
+    const sc = document.getElementById('catalog-search-clear');
+    if (sc) sc.hidden = true;
+  }
+}
+
+function getActiveCatalogFilterCount(category) {
+  let n = 0;
+  if (state.exactGradeFilter[category] !== null && state.exactGradeFilter[category] !== undefined) n++;
+  else if ((state.gradeFilters[category] || 'all') !== 'all') n++;
+  if (state.unsentOnly[category]) n++;
+  if (state.faOpenOnly[category]) n++;
+  if (state.projectsOnly[category]) n++;
+  if (category === 'gym' && state.tapeColorFilter) n++;
+  if (state.sortBy !== 'grade') n++;
+  return n;
+}
+
+function renderCatalogFilterPopover() {
+  const body = document.getElementById('catalog-filter-body');
+  const badge = document.getElementById('catalog-filter-badge');
+  const btn = document.getElementById('catalog-filter-btn');
+  const resetBtn = document.getElementById('catalog-filter-reset');
+  const category = state.activeTab || 'gym';
+  const activeCount = getActiveCatalogFilterCount(category);
+
+  if (badge) {
+    badge.textContent = String(activeCount);
+    badge.hidden = activeCount === 0;
+  }
+  if (btn) btn.classList.toggle('has-active-filters', activeCount > 0);
+  if (resetBtn) resetBtn.hidden = activeCount === 0;
+  if (!body) return;
+
+  const activeBand = state.gradeFilters[category] || 'all';
   const exactG = state.exactGradeFilter[category];
   const unsentOn = Boolean(state.unsentOnly[category]);
   const faOn = Boolean(state.faOpenOnly[category]);
   const projOn = Boolean(state.projectsOnly[category]);
   const isV = state.prefs.gradeScale === 'jp_v';
-  const filters = [
+
+  body.innerHTML = '';
+
+  // 1. Difficulty Tier Row
+  const secBand = document.createElement('div');
+  secBand.className = 'island-sec';
+  secBand.innerHTML = `<span class="island-sec-lbl">${escapeHtml(t('browse.gradeBandLabel'))}</span>`;
+  const bandGrid = document.createElement('div');
+  bandGrid.className = 'island-band-grid';
+  const bands = [
     { id: 'all', label: t('browse.filterAny') },
-    { id: 'beg', label: isV ? '8–6級 (VB–V1)' : '8–6級' },
-    { id: 'mid', label: isV ? '5–3級 (V2–V4)' : '5–3級' },
-    { id: 'adv', label: isV ? '2–1級 (V5–V6)' : '2–1級' },
-    { id: 'dan', label: isV ? '初段+ (V7+)' : '初段+' },
+    { id: 'beg', label: '8–6級' },
+    { id: 'mid', label: '5–3級' },
+    { id: 'adv', label: '2–1級' },
+    { id: 'dan', label: '初段+' },
   ];
-  el.innerHTML = '';
-  const allClear = exactG === null && activeFilter === 'all' && !unsentOn && !faOn && !projOn && !(category === 'gym' && state.tapeColorFilter);
-  for (const f of filters) {
+  for (const f of bands) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'filter-chip';
+    b.className = 'island-chip';
     b.textContent = f.label;
-    b.setAttribute('aria-pressed', String(f.id === 'all' ? allClear : (exactG === null && activeFilter === f.id)));
+    b.setAttribute('aria-pressed', String(exactG === null && activeBand === f.id));
     b.addEventListener('click', () => {
+      haptic(6);
       state.exactGradeFilter[category] = null;
       state.gradeFilters[category] = f.id;
-      if (f.id === 'all') {
-        state.exactFilterOpen[category] = false;
-        state.unsentOnly[category] = false;
-        state.faOpenOnly[category] = false;
-        state.projectsOnly[category] = false;
-        if (category === 'gym') state.tapeColorFilter = '';
-      }
       renderRouteLists();
     });
-    el.appendChild(b);
+    bandGrid.appendChild(b);
+  }
+  secBand.appendChild(bandGrid);
+  body.appendChild(secBand);
+
+  // 2. Individual-Color Exact Kyū / Dan Grid (All 12 unique Kyu/Dan colors!)
+  const secKyu = document.createElement('div');
+  secKyu.className = 'island-sec';
+  secKyu.innerHTML = `<span class="island-sec-lbl">${escapeHtml(t('browse.exactGradeLabel'))}</span>`;
+  const kyuGrid = document.createElement('div');
+  kyuGrid.className = 'island-kyu-grid';
+  for (const g of GRADES) {
+    const gb = document.createElement('button');
+    gb.type = 'button';
+    gb.className = `island-kyu-btn ${g.cls}`;
+    gb.textContent = g.short;
+    gb.title = isV ? `${g.short} (${g.vScale})` : g.label;
+    gb.setAttribute('aria-pressed', String(exactG === g.idx));
+    gb.addEventListener('click', () => {
+      haptic(6);
+      state.exactGradeFilter[category] = (state.exactGradeFilter[category] === g.idx) ? null : g.idx;
+      if (state.exactGradeFilter[category] !== null) state.gradeFilters[category] = 'all';
+      renderRouteLists();
+    });
+    kyuGrid.appendChild(gb);
+  }
+  secKyu.appendChild(kyuGrid);
+  body.appendChild(secKyu);
+
+  // 3. Official Physical Tape Color Filter (shown on Official tab only!)
+  if (category === 'gym') {
+    const secTape = document.createElement('div');
+    secTape.className = 'island-sec';
+    secTape.innerHTML = `<span class="island-sec-lbl">${escapeHtml(t('browse.tapeColorLabel'))}</span>`;
+    const tapeRow = document.createElement('div');
+    tapeRow.className = 'island-tape-row';
+    const curTape = (state.tapeColorFilter || '').toLowerCase();
+    for (const tc of TAPE_COLORS) {
+      const tb = document.createElement('button');
+      tb.type = 'button';
+      tb.className = 'island-tape-dot';
+      tb.style.background = tc.hex;
+      tb.title = getTapeColorName(tc.id);
+      tb.setAttribute('aria-label', getTapeColorName(tc.id));
+      tb.setAttribute('aria-pressed', String(curTape === tc.hex.toLowerCase()));
+      tb.addEventListener('click', () => {
+        haptic(6);
+        state.tapeColorFilter = (curTape === tc.hex.toLowerCase()) ? '' : tc.hex;
+        renderRouteLists();
+      });
+      tapeRow.appendChild(tb);
+    }
+    secTape.appendChild(tapeRow);
+    body.appendChild(secTape);
   }
 
-  // Progressive Exact-Grade / Tape Color toggle chip (0px extra row until tapped! IDEA-4)
-  const exBtn = document.createElement('button');
-  exBtn.type = 'button';
-  exBtn.className = 'filter-chip';
-  exBtn.textContent = exactG !== null && exactG !== undefined
-    ? formatGradeText(getGradeInfo(exactG))
-    : t('browse.filterExactBtn');
-  exBtn.setAttribute('aria-pressed', String(Boolean(state.exactFilterOpen[category] || exactG !== null || (category === 'gym' && state.tapeColorFilter))));
-  exBtn.addEventListener('click', () => {
-    state.exactFilterOpen[category] = !state.exactFilterOpen[category];
-    renderRouteLists();
-  });
-  el.appendChild(exBtn);
-
-  const sep = document.createElement('span');
-  sep.className = 'filter-sep';
-  sep.setAttribute('aria-hidden', 'true');
-  el.appendChild(sep);
+  // 4. Quick Intent Toggles (Unsent, ★ FA Open, Projects)
+  const secIntent = document.createElement('div');
+  secIntent.className = 'island-sec';
+  secIntent.innerHTML = `<span class="island-sec-lbl">${escapeHtml(t('browse.quickFilterLabel'))}</span>`;
+  const intentRow = document.createElement('div');
+  intentRow.className = 'island-intent-row';
 
   const uBtn = document.createElement('button');
   uBtn.type = 'button';
-  uBtn.className = 'filter-chip';
+  uBtn.className = 'island-chip';
   uBtn.textContent = t('browse.filterUnsent');
   uBtn.setAttribute('aria-pressed', String(unsentOn));
-  uBtn.addEventListener('click', () => {
-    state.unsentOnly[category] = !state.unsentOnly[category];
-    renderRouteLists();
-  });
-  el.appendChild(uBtn);
+  uBtn.addEventListener('click', () => { haptic(6); state.unsentOnly[category] = !state.unsentOnly[category]; renderRouteLists(); });
+  intentRow.appendChild(uBtn);
 
-  // FA Open quick filter with crisp 2D star SVG (IDEA-4)
   const faBtn = document.createElement('button');
   faBtn.type = 'button';
-  faBtn.className = 'filter-chip is-fa-chip fa-chip-inline';
+  faBtn.className = 'island-chip is-fa-intent';
   faBtn.innerHTML = `${uiIcon('star', 11)}<span>${escapeHtml(t('browse.filterFaOpen'))}</span>`;
   faBtn.setAttribute('aria-pressed', String(faOn));
-  faBtn.addEventListener('click', () => {
-    state.faOpenOnly[category] = !state.faOpenOnly[category];
-    renderRouteLists();
-  });
-  el.appendChild(faBtn);
+  faBtn.addEventListener('click', () => { haptic(6); state.faOpenOnly[category] = !state.faOpenOnly[category]; renderRouteLists(); });
+  intentRow.appendChild(faBtn);
 
-  // 宿題 (Projects) quick filter — shown whenever user has >=1 project or active! (IDEA-5)
   if (state.projects.length > 0 || projOn) {
     const pBtn = document.createElement('button');
     pBtn.type = 'button';
-    pBtn.className = 'filter-chip is-proj-chip';
-    pBtn.textContent = t('browse.filterProjects');
+    pBtn.className = 'island-chip';
+    pBtn.innerHTML = `${uiIcon('bookmark', 10)}<span>${escapeHtml(t('browse.filterProjects'))}</span>`;
     pBtn.setAttribute('aria-pressed', String(projOn));
-    pBtn.addEventListener('click', () => {
-      state.projectsOnly[category] = !state.projectsOnly[category];
+    pBtn.addEventListener('click', () => { haptic(6); state.projectsOnly[category] = !state.projectsOnly[category]; renderRouteLists(); });
+    intentRow.appendChild(pBtn);
+  }
+  secIntent.appendChild(intentRow);
+  body.appendChild(secIntent);
+
+  // 5. Sort Segmented Row
+  const secSort = document.createElement('div');
+  secSort.className = 'island-sec';
+  secSort.innerHTML = `<span class="island-sec-lbl">${escapeHtml(t('browse.sortLabel'))}</span>`;
+  const sortGrid = document.createElement('div');
+  sortGrid.className = 'island-sort-grid';
+  const sorts = [
+    { id: 'grade',   label: t('browse.sort.grade') },
+    { id: 'newest',  label: t('browse.sort.newest') },
+    { id: 'popular', label: t('browse.sort.popular') },
+    { id: 'rated',   label: t('browse.sort.rated') },
+  ];
+  for (const sf of sorts) {
+    const sb = document.createElement('button');
+    sb.type = 'button';
+    sb.className = 'island-chip';
+    sb.textContent = sf.label;
+    sb.setAttribute('aria-pressed', String(state.sortBy === sf.id));
+    sb.addEventListener('click', () => {
+      haptic(6);
+      state.sortBy = sf.id;
       renderRouteLists();
     });
-    el.appendChild(pBtn);
+    sortGrid.appendChild(sb);
   }
-
-  // Render progressive Exact-Grade / Tape Color sub-strip ONLY when open!
-  const subWrap = document.getElementById(category === 'custom' ? 'exact-filter-custom-wrap' : 'exact-filter-gym-wrap');
-  const subEl = document.getElementById(category === 'custom' ? 'exact-filter-custom' : 'exact-filter-gym');
-  const subOpen = Boolean(state.exactFilterOpen[category]);
-  setOpenAttr(subWrap, subOpen);
-  if (subEl && subOpen) {
-    subEl.innerHTML = '';
-    for (const g of GRADES) {
-      const gb = document.createElement('button');
-      gb.type = 'button';
-      gb.className = 'filter-chip';
-      gb.textContent = isV ? `${g.short} ${g.vScale}` : g.short;
-      gb.setAttribute('aria-pressed', String(exactG === g.idx));
-      gb.addEventListener('click', () => {
-        state.exactGradeFilter[category] = (state.exactGradeFilter[category] === g.idx) ? null : g.idx;
-        renderRouteLists();
-      });
-      subEl.appendChild(gb);
-    }
-    if (category === 'gym') {
-      const tSep = document.createElement('span');
-      tSep.className = 'filter-sep';
-      tSep.setAttribute('aria-hidden', 'true');
-      subEl.appendChild(tSep);
-      for (const tc of TAPE_COLORS) {
-        const tb = document.createElement('button');
-        tb.type = 'button';
-        tb.className = 'filter-chip is-tape-chip';
-        const curTape = (state.tapeColorFilter || '').toLowerCase();
-        tb.setAttribute('aria-pressed', String(curTape === tc.hex.toLowerCase()));
-        tb.innerHTML = `<span class="tape-dot" style="background:${tc.hex}" aria-hidden="true"></span><span>${escapeHtml(getTapeColorName(tc.id))}</span>`;
-        tb.addEventListener('click', () => {
-          state.tapeColorFilter = ((state.tapeColorFilter || '').toLowerCase() === tc.hex.toLowerCase()) ? '' : tc.hex;
-          renderRouteLists();
-        });
-        subEl.appendChild(tb);
-      }
-    }
-  }
+  secSort.appendChild(sortGrid);
+  body.appendChild(secSort);
 }
 
-function renderSingleRouteList(category, listElId, filterElId) {
-  renderFilterChipsForTab(category, filterElId);
-  const ul = document.getElementById(listElId);
-  ul.innerHTML = '';
+function renderActiveFilterStrip() {
+  const host = document.getElementById('catalog-active-filters');
+  if (!host) return;
+  const cat = state.activeTab || 'gym';
+  const tags = [];
+  const exactG = state.exactGradeFilter[cat];
+  const band = state.gradeFilters[cat] || 'all';
+  if (exactG !== null && exactG !== undefined) {
+    tags.push(formatGradeText(getGradeInfo(exactG)));
+  } else if (band !== 'all') {
+    const bMap = { beg: '8–6級', mid: '5–3級', adv: '2–1級', dan: '初段+' };
+    if (bMap[band]) tags.push(bMap[band]);
+  }
+  if (cat === 'gym' && state.tapeColorFilter) {
+    const tc = TAPE_COLORS.find((x) => x.hex.toLowerCase() === state.tapeColorFilter.toLowerCase());
+    if (tc) tags.push(getTapeColorName(tc.id));
+  }
+  if (state.unsentOnly[cat]) tags.push(t('browse.filterUnsent'));
+  if (state.faOpenOnly[cat]) tags.push(t('browse.filterFaOpen'));
+  if (state.projectsOnly[cat]) tags.push(t('browse.filterProjects'));
+  if (state.sortBy !== 'grade') {
+    const sortNames = { newest: t('browse.sort.newest'), popular: t('browse.sort.popular'), rated: t('browse.sort.rated') };
+    if (sortNames[state.sortBy]) tags.push(sortNames[state.sortBy]);
+  }
+
+  if (!tags.length) {
+    host.hidden = true;
+    host.innerHTML = '';
+    return;
+  }
+
+  host.hidden = false;
+  host.innerHTML = `
+    <div class="maps-active-tags">${tags.map((lbl) => `<span class="maps-active-pill">${escapeHtml(lbl)}</span>`).join('')}</div>
+    <button type="button" class="quiet-link-btn is-xs-link" id="maps-active-clear-btn">${escapeHtml(t('browse.clearAllShort'))}</button>
+  `;
+  host.querySelector('#maps-active-clear-btn')?.addEventListener('click', () => {
+    haptic(6);
+    resetCatalogFiltersFor(cat, { clearSearch: false });
+    state.sortBy = 'grade';
+    renderRouteLists();
+  });
+}
+
+function updateBrowseHeaderSummary() {
+  const titleEl = document.getElementById('browse-location-title');
+  const metaEl = document.getElementById('browse-location-meta');
+  const cat = state.activeTab || 'gym';
+  const isAdm = getCurrentIdentity().isAdmin;
+  const scoped = state.routes.filter((r) => (!r.isHidden || isAdm) && r.category === cat && routeMatchesWall(r, state.wallFilter));
+  const sent = scoped.filter((r) => getAscentStatus(r.id) === 'top').length;
+
+  if (titleEl) {
+    titleEl.textContent = state.wallFilter === 'overview'
+      ? t('browse.allWalls')
+      : getWallLabel(state.wallFilter);
+  }
+  if (metaEl) {
+    metaEl.textContent = t('browse.wallSummary', { total: scoped.length, sent });
+  }
+  updateTrayWallCompletionDots();
+  renderCatalogFilterPopover();
+  renderActiveFilterStrip();
+}
+
+function buildMapsRouteRow(r, me) {
+  const g = getGradeInfo(r.gradeIndex);
+  const st = getAscentStatus(r.id);
+  const flashed = isRouteFlashed(r.id);
+  const isSent = st === 'top';
+  const wallTxt = getWallLabel(r.focus);
+  const holdN = Object.keys(r.holds || {}).length;
+  const isFaOpen = r.source === 'cloud' && Number(r.topCount || 0) === 0;
+  const recPart = Number(r.recommendCount || 0) > 0
+    ? ` · <span class="fa-chip-inline">${uiIcon('star', 10)}<span>${Number(r.recommendCount)}</span></span>`
+    : '';
+  const sendsHtml = r.topCount > 0
+    ? `${escapeHtml(formatTopCount(r.topCount, { lower: true }))}${recPart}`
+    : escapeHtml(formatHoldCount(holdN));
+
+  const cleanTapeHex = sanitizeHexColor(r.tapeColor);
+  const tapeDot = r.category === 'gym' && cleanTapeHex
+    ? `<span class="tape-dot" style="background:${cleanTapeHex}" aria-hidden="true"></span>`
+    : '';
+
+  const myPodium = isSent ? getUserPodiumRank(r, me.uid) : 0;
+  let statusHtml = '';
+  if (isSent) {
+    if (myPodium >= 1 && myPodium <= 3) {
+      const mLabel = formatPodiumLabel(myPodium, { short: true });
+      const medalLead = myPodium === 1 ? uiIcon('star', 10) : '';
+      const flashTrail = flashed ? uiIcon('bolt', 10) : '';
+      statusHtml = `<span class="maps-micro-status is-medal-${myPodium}">${medalLead}<span>${escapeHtml(mLabel)}</span>${flashTrail}</span>`;
+    } else if (flashed) {
+      statusHtml = `<span class="maps-micro-status is-flash" title="${escapeHtml(t('ascent.flashPill'))}">${uiIcon('bolt', 12)}</span>`;
+    } else {
+      statusHtml = `<span class="maps-micro-status is-top" title="${escapeHtml(t('ascent.topped'))}">${uiIcon('check', 13)}</span>`;
+    }
+  } else if (st === 'zone') {
+    statusHtml = `<span class="maps-micro-status is-zone" title="${escapeHtml(t('ascent.zoned'))}">${uiIcon('diamond', 9)}</span>`;
+  } else if (isFaOpen) {
+    statusHtml = `<span class="maps-micro-status is-fa" title="${escapeHtml(t('browse.faOpen'))}">${uiIcon('star', 10)}<span>FA</span></span>`;
+  } else if (isRouteBookmarked(r.id)) {
+    statusHtml = `<span class="maps-micro-status" title="${escapeHtml(t('browse.filterProjects'))}">${uiIcon('bookmark', 11)}</span>`;
+  }
+
+  const subTokens = [];
+  if (state.wallFilter === 'overview') subTokens.push(escapeHtml(wallTxt));
+  if (r.category === 'gym' && r.tapeLabel) subTokens.push(escapeHtml(r.tapeLabel));
+  if (!isOfficialSetterRoute(r) && r.setterName) subTokens.push(escapeHtml(r.setterName));
+  subTokens.push(sendsHtml);
+
+  const hiddenTag = r.isHidden
+    ? `<span class="soft-tag is-hidden-tag">${escapeHtml(t('admin.hiddenTag'))}</span>`
+    : '';
+
+  const li = document.createElement('li');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `maps-route-row ${g.cls}${isSent ? ' is-row-sent' : ''}`;
+  btn.innerHTML = `
+    <span class="maps-grade-rail" aria-hidden="true"></span>
+    <span class="maps-grade-num">${formatGradeHtml(g)}</span>
+    <span class="maps-route-body">
+      <span class="maps-route-title">${tapeDot}<span class="maps-route-title-text">${escapeHtml(r.name)}</span>${hiddenTag}</span>
+      <span class="maps-route-sub">${subTokens.join(' · ')}</span>
+    </span>
+    <span class="maps-route-trail">
+      ${statusHtml}
+      <svg class="maps-row-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+    </span>
+  `;
+  btn.addEventListener('click', () => {
+    haptic(8);
+    enterClimbMode(r, { fly: true });
+  });
+  li.appendChild(btn);
+  return li;
+}
+
+function renderSingleRouteList(category, listElId) {
+  const host = document.getElementById(listElId);
+  if (!host) return;
+  host.innerHTML = '';
 
   const filtered = getFilteredRoutesForTab(category);
   const isAdm = getCurrentIdentity().isAdmin;
@@ -5828,40 +6041,26 @@ function renderSingleRouteList(category, listElId, filterElId) {
   if (countEl) countEl.textContent = String(wallScopedCount);
 
   if (!filtered.length) {
-    const li = document.createElement('li');
-    li.className = 'empty-list-box';
+    const empty = document.createElement('div');
+    empty.className = 'empty-list-box';
     const hasWall = state.wallFilter !== 'overview';
-    const hasSubFilter = (state.gradeFilters[category] || 'all') !== 'all'
-      || state.exactGradeFilter[category] !== null
-      || state.unsentOnly[category]
-      || state.faOpenOnly[category]
-      || state.projectsOnly[category]
-      || Boolean(state.catalogSearch.trim())
-      || (category === 'gym' && Boolean(state.tapeColorFilter));
+    const hasSubFilter = getActiveCatalogFilterCount(category) > 0 || Boolean(state.catalogSearch.trim());
     const catLabel = category === 'gym' ? t('browse.catGym') : t('browse.catCustom');
     const msg = hasWall
       ? t('browse.emptyWall', { cat: catLabel, wall: getWallLabel(state.wallFilter) })
       : t('browse.emptyFilter', { cat: catLabel });
-    li.innerHTML = `<span>${escapeHtml(msg)}</span>`;
+    empty.innerHTML = `<span>${escapeHtml(msg)}</span>`;
     if (hasWall || hasSubFilter) {
       const ctaRow = document.createElement('div');
       ctaRow.className = 'empty-cta-row';
-      // FIX-9: Always offer Reset Filters when grade/search/unsent filter is active, alongside Show All Walls!
       if (hasSubFilter) {
         const resetF = document.createElement('button');
         resetF.type = 'button';
         resetF.className = 'btn-tonal';
         resetF.textContent = t('browse.resetFilters');
         resetF.addEventListener('click', () => {
-          state.gradeFilters[category] = 'all';
-          state.exactGradeFilter[category] = null;
-          state.unsentOnly[category] = false;
-          state.faOpenOnly[category] = false;
-          state.projectsOnly[category] = false;
-          state.tapeColorFilter = '';
-          state.catalogSearch = '';
-          const si = document.getElementById('catalog-search-input');
-          if (si) si.value = '';
+          resetCatalogFiltersFor(category, { clearSearch: true });
+          state.sortBy = 'grade';
           renderRouteLists();
         });
         ctaRow.appendChild(resetF);
@@ -5871,105 +6070,54 @@ function renderSingleRouteList(category, listElId, filterElId) {
         allW.type = 'button';
         allW.className = 'btn-tonal';
         allW.textContent = t('browse.showAllWalls');
-        allW.addEventListener('click', () => {
-          setWallFilter('overview', { fly: true });
-        });
+        allW.addEventListener('click', () => setWallFilter('overview', { fly: true }));
         ctaRow.appendChild(allW);
       }
-      li.appendChild(ctaRow);
+      empty.appendChild(ctaRow);
     }
-    ul.appendChild(li);
+    host.appendChild(empty);
     return;
   }
 
   const me = getCurrentIdentity();
-  for (const r of filtered) {
-    const g = getGradeInfo(r.gradeIndex);
-    const st = getAscentStatus(r.id);
-    const flashed = isRouteFlashed(r.id);
-    const wallTxt = getWallLabel(r.focus);
-    const holdN = Object.keys(r.holds || {}).length;
-    const isFaOpen = r.source === 'cloud' && Number(r.topCount || 0) === 0;
-    const recPart = Number(r.recommendCount || 0) > 0
-      ? ` · <span class="fa-chip-inline">${uiIcon('star', 11)}<span>${Number(r.recommendCount)}</span></span>`
-      : '';
-    const sendsHtml = r.topCount > 0
-      ? `${escapeHtml(formatTopCount(r.topCount, { lower: true }))}${recPart}`
-      : isFaOpen
-        ? `<span class="fa-open-cue fa-chip-inline">${uiIcon('star', 11)}<span>${escapeHtml(t('browse.faOpen'))}</span></span>`
-        : escapeHtml(formatHoldCount(holdN));
 
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'route-row-btn';
-
-    const cleanTapeHex = sanitizeHexColor(r.tapeColor);
-    const tapeDot = r.category === 'gym' && cleanTapeHex
-      ? `<span class="tape-dot" style="background:${cleanTapeHex}" aria-hidden="true"></span>`
-      : '';
-
-    const myPodium = st === 'top' ? getUserPodiumRank(r, me.uid) : 0;
-    let statusHtml = '';
-    if (st === 'top') {
-      if (myPodium >= 1 && myPodium <= 3) {
-        const mLabel = formatPodiumLabel(myPodium, { short: true });
-        const medalLead = myPodium === 1 ? uiIcon('star', 11) : '';
-        const flashTrail = flashed ? ` · ${uiIcon('bolt', 11)}` : '';
-        statusHtml = `<span class="row-status-tag row-inline-tag is-medal-${myPodium}">${medalLead}<span>${escapeHtml(mLabel)}</span>${flashTrail}</span>`;
-      } else if (flashed) {
-        statusHtml = `<span class="row-status-tag row-inline-tag is-flash">${uiIcon('bolt', 11)}<span>${escapeHtml(t('ascent.flashPill'))}</span></span>`;
-      } else {
-        statusHtml = `<span class="row-status-tag row-inline-tag is-top">${uiIcon('check', 11)}<span>${escapeHtml(t('ascent.topped'))}</span></span>`;
-      }
-    } else if (st === 'zone') {
-      statusHtml = `<span class="row-status-tag row-inline-tag is-zone">${uiIcon('diamond', 9)}<span>${escapeHtml(t('ascent.zoned'))}</span></span>`;
-    } else if (isRouteBookmarked(r.id)) {
-      statusHtml = `<span class="row-status-tag row-inline-tag">${uiIcon('bookmark', 10)}<span>${escapeHtml(t('browse.filterProjects'))}</span></span>`;
+  // Group under quiet Apple Maps difficulty bands when sorted by Grade!
+  if (state.sortBy === 'grade') {
+    const tiers = [
+      { id: 'beg', label: t('browse.tierBeg') },
+      { id: 'mid', label: t('browse.tierMid') },
+      { id: 'adv', label: t('browse.tierAdv') },
+      { id: 'dan', label: t('browse.tierDan') },
+    ];
+    for (const tier of tiers) {
+      const items = filtered.filter((r) => getGradeInfo(r.gradeIndex).band === tier.id);
+      if (!items.length) continue;
+      const group = document.createElement('section');
+      group.className = 'maps-tier-group';
+      group.innerHTML = `
+        <div class="maps-tier-head">
+          <span class="maps-tier-label">${escapeHtml(tier.label)}</span>
+          <span class="maps-tier-count tab-num">${items.length}</span>
+        </div>
+      `;
+      const ul = document.createElement('ul');
+      ul.className = 'maps-tier-list';
+      for (const r of items) ul.appendChild(buildMapsRouteRow(r, me));
+      group.appendChild(ul);
+      host.appendChild(group);
     }
-
-    const setterPart = (!isOfficialSetterRoute(r) && r.setterName)
-      ? ` · ${escapeHtml(r.setterName)}`
-      : (r.isOfficial ? ` · ${escapeHtml(t('climb.officialBadge'))}` : '');
-    const tapePart = r.category === 'gym' && r.tapeLabel ? ` · ${escapeHtml(r.tapeLabel)}` : '';
-    const hiddenTag = r.isHidden
-      ? `<span class="soft-tag is-hidden-tag">${escapeHtml(t('admin.hiddenTag'))}</span>`
-      : '';
-
-    btn.innerHTML = `
-      <span class="route-row-main">
-        <span class="grade-swatch ${g.cls}">${formatGradeHtml(g)}</span>
-        <span class="route-row-text">
-          <span class="route-row-name">${escapeHtml(r.name)}${hiddenTag ? ` ${hiddenTag}` : ''}</span>
-          <span class="route-row-sub">${tapeDot}${escapeHtml(wallTxt)}${tapePart}${setterPart} · ${sendsHtml}</span>
-        </span>
-      </span>
-      <span class="route-row-trail">
-        ${statusHtml}
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-      </span>
-    `;
-    btn.addEventListener('click', () => {
-      haptic(8);
-      enterClimbMode(r, { fly: true });
-    });
-    li.appendChild(btn);
-    ul.appendChild(li);
+  } else {
+    const ul = document.createElement('ul');
+    ul.className = 'maps-tier-list';
+    for (const r of filtered) ul.appendChild(buildMapsRouteRow(r, me));
+    host.appendChild(ul);
   }
 }
 
 function renderRouteLists() {
-  const sortNames = {
-    grade: t('browse.sort.grade'),
-    newest: t('browse.sort.newest'),
-    popular: t('browse.sort.popular'),
-    rated: t('browse.sort.rated'),
-  };
-  const sortLbl = document.getElementById('catalog-sort-label');
-  if (sortLbl) sortLbl.textContent = sortNames[state.sortBy] || t('browse.sort.grade');
-
-  renderSingleRouteList('custom', 'route-list-custom', 'filter-custom');
-  renderSingleRouteList('gym', 'route-list-gym', 'filter-gym');
+  renderSingleRouteList('gym', 'route-list-gym');
+  renderSingleRouteList('custom', 'route-list-custom');
+  updateBrowseHeaderSummary();
   updateSpatialDockMorphLabel();
 }
 
@@ -7654,46 +7802,62 @@ function wireTabKeyboardNav(tablistEl, tabEls, onActivate) {
   });
 }
 
+function positionCategoryTabThumb(instant = false) {
+  const bar = document.getElementById('category-tablist');
+  const thumb = document.getElementById('category-tab-thumb');
+  const target = document.getElementById(state.activeTab === 'custom' ? 'tab-custom' : 'tab-gym');
+  if (!bar || !thumb) return;
+  if (!target || target.offsetWidth <= 0) {
+    thumb.style.opacity = '0';
+    return;
+  }
+  thumb.classList.toggle('is-instant', Boolean(instant || prefersReducedMotion()));
+  thumb.style.opacity = '1';
+  thumb.style.width = `${target.offsetWidth}px`;
+  thumb.style.transform = `translate3d(${target.offsetLeft}px, 0, 0)`;
+  if (instant) {
+    requestAnimationFrame(() => thumb.classList.remove('is-instant'));
+  }
+}
+
 function activateCategoryTab(targetId, instant = false) {
+  const valid = targetId === 'custom' ? 'custom' : 'gym';
   const prev = state.activeTab;
-  state.activeTab = targetId;
+  state.activeTab = valid;
+  // Official (gym) FIRST, Custom SECOND!
   const pairs = [
-    ['custom', document.getElementById('tab-custom'), document.getElementById('panel-custom')],
     ['gym',    document.getElementById('tab-gym'),    document.getElementById('panel-gym')],
+    ['custom', document.getElementById('tab-custom'), document.getElementById('panel-custom')],
   ];
-  let activeBtn = null;
   let activePanel = null;
   for (const [id, tab, panel] of pairs) {
-    const selected = id === targetId;
+    const selected = id === valid;
     tab?.setAttribute('aria-selected', String(selected));
     if (selected) {
-      activeBtn = tab;
       activePanel = panel;
       panel?.removeAttribute('hidden');
     } else {
       panel?.setAttribute('hidden', 'until-found');
     }
   }
-  if (!instant && prev !== targetId && activePanel) {
-    animatePaneSwap(activePanel, targetId === 'gym' ? 'next' : 'prev');
+  if (!instant && prev !== valid && activePanel) {
+    animatePaneSwap(activePanel, valid === 'custom' ? 'next' : 'prev');
   }
-  moveLiquidThumb(
-    document.getElementById('category-tablist'),
-    document.getElementById('category-tab-thumb'),
-    activeBtn,
-    { instant }
-  );
+  updateBrowseHeaderSummary();
+  positionCategoryTabThumb(instant);
+  requestAnimationFrame(() => positionCategoryTabThumb(true));
 }
 
 function initCategoryTabs() {
   const tablist = document.getElementById('category-tablist');
+  // Official (gym) FIRST, Custom SECOND!
   const items = [
-    { id: 'custom', tab: document.getElementById('tab-custom'), panel: document.getElementById('panel-custom') },
     { id: 'gym',    tab: document.getElementById('tab-gym'),    panel: document.getElementById('panel-gym') },
+    { id: 'custom', tab: document.getElementById('tab-custom'), panel: document.getElementById('panel-custom') },
   ];
   for (const item of items) {
-    item.tab.addEventListener('click', () => activateCategoryTab(item.id, false));
-    item.panel.addEventListener('beforematch', () => activateCategoryTab(item.id, true));
+    item.tab?.addEventListener('click', () => { haptic(6); activateCategoryTab(item.id, false); });
+    item.panel?.addEventListener('beforematch', () => activateCategoryTab(item.id, true));
   }
   wireTabKeyboardNav(tablist, items.map((i) => i.tab), (idx) => activateCategoryTab(items[idx].id, false));
 }
@@ -10280,14 +10444,21 @@ function initDialogAnimatedDismiss() {
 
 function initPopoverAnchorFallback() {
   const pairs = [
-    ['climb-more-btn', 'climb-more-popover', 'right'],
-    ['catalog-explore-btn', 'catalog-explore-popover', 'right'],
-    ['logbook-filter-trigger', 'logbook-filter-popover', 'left'],
+    ['climb-more-btn', 'climb-more-popover', 'right', 'down'],
+    ['catalog-filter-btn', 'catalog-filter-popover', 'right', 'up'],
+    ['catalog-explore-btn', 'catalog-explore-popover', 'right', 'up'],
+    ['logbook-filter-trigger', 'logbook-filter-popover', 'left', 'down'],
   ];
 
-  const positionFallback = (trigger, pop, align) => {
+  const positionFallback = (trigger, pop, align, dir = 'down') => {
     const tr = trigger.getBoundingClientRect();
-    pop.style.top = `${Math.min(window.innerHeight - 230, tr.bottom + 8)}px`;
+    if (dir === 'up') {
+      pop.style.bottom = `${Math.max(12, window.innerHeight - tr.top + 10)}px`;
+      pop.style.top = 'auto';
+    } else {
+      pop.style.top = `${Math.min(window.innerHeight - 230, tr.bottom + 8)}px`;
+      pop.style.bottom = 'auto';
+    }
     if (align === 'left') {
       pop.style.left = `${Math.max(12, tr.left)}px`;
       pop.style.right = 'auto';
@@ -10299,7 +10470,7 @@ function initPopoverAnchorFallback() {
 
   if (!SUPPORTS_NATIVE_POPOVER) {
     // Zero-dependency Safari 16 fallback (replaces external CDN polyfill — CLI-H1)
-    for (const [trigId, popId, align] of pairs) {
+    for (const [trigId, popId, align, dir] of pairs) {
       const trigger = document.getElementById(trigId);
       const pop = document.getElementById(popId);
       if (!trigger || !pop) continue;
@@ -10311,7 +10482,7 @@ function initPopoverAnchorFallback() {
           for (const [, otherId] of pairs) {
             if (otherId !== popId) hidePopoverSafe(document.getElementById(otherId));
           }
-          positionFallback(trigger, pop, align);
+          positionFallback(trigger, pop, align, dir);
           showPopoverSafe(pop);
         }
       });
@@ -10334,13 +10505,13 @@ function initPopoverAnchorFallback() {
   }
 
   if (CSS.supports('position-area: block-end')) return;
-  for (const [trigId, popId, align] of pairs) {
+  for (const [trigId, popId, align, dir] of pairs) {
     const trigger = document.getElementById(trigId);
     const pop = document.getElementById(popId);
     if (!trigger || !pop) continue;
     pop.addEventListener('beforetoggle', (e) => {
       if (e.newState !== 'open') return;
-      positionFallback(trigger, pop, align);
+      positionFallback(trigger, pop, align, dir);
     });
   }
 }
@@ -10650,7 +10821,7 @@ async function boot() {
   document.getElementById('toast-close-btn').addEventListener('click', hideToast);
 
   document.getElementById('fit-cam-btn').addEventListener('click', () => flyCameraTo(state.wallFilter || 'overview'));
-  document.getElementById('wall-filter-clear').addEventListener('click', () => setWallFilter('overview', { fly: true }));
+  document.getElementById('wall-filter-clear')?.addEventListener('click', () => setWallFilter('overview', { fly: true }));
 
   // Gym Pulse (IDEA-15) & Hold Reverse-Lookup dismiss (IDEA-1)
   document.getElementById('gym-pulse-btn')?.addEventListener('click', () => {
@@ -10666,38 +10837,34 @@ async function boot() {
   });
   document.getElementById('hold-lookup-close')?.addEventListener('click', dismissHoldLookup);
 
-  // Catalog collapsible search (IDEA-4) + Sort cycle (Grade -> Newest -> Popular -> Recommended) + Explore Popover (IDEA-7)
-  const catSearchToggle = document.getElementById('catalog-search-toggle');
-  const catSearchWrap = document.getElementById('catalog-search-wrap');
+  // Floating Bottom Liquid Glass Island: Live Search + Clear + Filter Popover Reset
   const catSearchInput = document.getElementById('catalog-search-input');
-  catSearchToggle?.addEventListener('click', () => {
-    state.catalogSearchOpen = !state.catalogSearchOpen;
-    setOpenAttr(catSearchWrap, state.catalogSearchOpen);
-    catSearchToggle.setAttribute('aria-expanded', String(state.catalogSearchOpen));
-    haptic(6);
-    if (state.catalogSearchOpen) {
-      requestAnimationFrame(() => catSearchInput?.focus());
-    } else if (state.catalogSearch) {
-      state.catalogSearch = '';
-      if (catSearchInput) catSearchInput.value = '';
-      renderRouteLists();
-    }
-  });
+  const catSearchClear = document.getElementById('catalog-search-clear');
   let catSearchDebounce = null;
   catSearchInput?.addEventListener('input', (e) => {
     const val = e.target.value;
+    if (catSearchClear) catSearchClear.hidden = !val;
     clearTimeout(catSearchDebounce);
     catSearchDebounce = setTimeout(() => {
       state.catalogSearch = val;
       renderRouteLists();
     }, 150);
   });
-
-  document.getElementById('catalog-sort-btn').addEventListener('click', () => {
-    const order = ['grade', 'newest', 'popular', 'rated'];
-    const idx = order.indexOf(state.sortBy);
-    state.sortBy = order[(idx + 1) % order.length];
+  catSearchClear?.addEventListener('click', () => {
     haptic(6);
+    state.catalogSearch = '';
+    if (catSearchInput) {
+      catSearchInput.value = '';
+      catSearchInput.focus();
+    }
+    catSearchClear.hidden = true;
+    renderRouteLists();
+  });
+
+  document.getElementById('catalog-filter-reset')?.addEventListener('click', () => {
+    haptic(6);
+    resetCatalogFiltersFor(state.activeTab || 'gym', { clearSearch: false });
+    state.sortBy = 'grade';
     renderRouteLists();
   });
 
