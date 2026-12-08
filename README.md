@@ -1,12 +1,16 @@
-# Open Climb — Interactive 3D Bouldering Wall & Route Setter
+# Open Climb 3D — Interactive Bouldering Wall & Route Setter
 
-Scan a QR code at the gym wall, browse routes sorted by Japanese **Kyū / Dan** (`8級` → `1級` → `初段` → `四段`) across **Custom** and **Gym Tape** tabs, log **Zone** & **Top** sends, claim **First Ascent (`FA`)** credit, and create new boulders in seconds — with **100% optional Google Sign-In** (Firebase Spark free tier) and full offline Guest mode.
+Scan a QR code at the gym wall to browse official **Gym Tape** (`テープ課題`) and **Custom** (`オリジナル課題`) boulders in interactive 3D or unfolded 2D, sorted by Japanese **Kyū / Dan** (`8級` → `1級` → `初段` → `四段`) with full Japanese & English localization.
 
-## Features
+## Highlights
 
-- **QR-Scan-First Mobile UX:** Lands straight into an Apple/Material-inspired 3-detent bottom sheet (`Peek` / `Half` / `Full`) showing the live 3D climbing wall above and the route list right under your thumb. Built-in QR generator creates both a printable **Gym Entrance QR** and per-route scannable QR links (`#r=...`).
-- **Two Route Tabs:**
-  - **Custom** (default) — Community & personal boulders ranked from `8級` (`8-Kyu`) → `1級` (`1-Kyu`) → `初段` (`Shodan`) → `二段` (`2-Dan`) → `三段` (`3-Dan`) → `四段` (`4-Dan`).
-  - **Gym Tape** — Established wall sets denoted by physical colored tape (`Green #6`, `Blue #5`, `Red #3`, etc.).
-- **Simplified Route Builder (`Hold · Start ▾ · Top · More ▾`):** Default tap marks holds as Hand & Foot OK (`Hold`), with quick Start variants (`Regular S`, `Left L`, `Right R`, `Match S2`), `Top (G)`, and progressive-disclosure options (`Zone Z`, `Foot Only F`, `Hand Only H`, `Erase`, `Hide Ghost`), plus **Lock Cam** and **Undo**.
-- **Optional Google Cloud Integration (\$0 Spark Free Tier):** Works completely as a **Guest** (saved in browser cache with custom nickname, Zones, Tops, setter & FA credits). Add your free Firebase Spark config to `firebase-config.js` (see [FIREBASE_SETUP.md](./FIREBASE_SETUP.md)) to enable optional Google Sign-In, cross-device logbook sync, and mathematically replay-proof Firestore First Ascent tracking (`firestore.rules`).
+- **Zero-Login Walk-In Experience:** Scan a wall QR code, browse every climb, log local **Zone** & **Top** ascents, track your grade pyramid and session calendar, and share scannable QR / Story Cards — with **zero sign-in required**.
+- **Verified Google Cloud Sync (\$0 Firebase Spark Tier):** Sign in with Google when you want cross-device sync, public **First Ascent (`★ FA`)** podiums and chronological leaderboards, beta tips/videos, or publishing new custom boulders.
+- **Privacy & Safety First:** Google profile photos are **off by default** (custom OKLCH gradient & 24-icon climber badges), with **Private Logbook** mode and one-tap in-app **Delete Account & Public Data**.
+- **Admin Studio:** Verified gym admins manage official tape circuits, wall × grade route balance, batch printable QR placards & tape stickers, broken-hold reports, soft-hiding, and user moderation (`/banned/{uid}`).
+- **Basement-Gym Offline PWA:** Pre-caches the app shell and all 11 WebP wall textures so browsing and local logging stay responsive even in B1F gyms with weak reception.
+
+## Deployment
+
+- **Recommended (Full HTTP Security Headers):** Firebase Hosting (`firebase deploy --only hosting` using `firebase.json` in `gym-3d/`).
+- **Static Mirror:** GitHub Pages via `scripts/publish_to_github.py` (strict runtime file allowlist).

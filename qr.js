@@ -1,6 +1,6 @@
 /**
- * Minimal, standards-compliant ISO/IEC 18004 QR Code SVG generator (Versions 1–10, Byte Mode, EC Level L).
- * Zero external dependencies — handles up to 271 UTF-8 bytes (ideal for Gym URLs & #r= route share links).
+ * Minimal, standards-compliant ISO/IEC 18004 QR Code SVG generator (Versions 1–14, Byte Mode, EC Level L).
+ * Zero external dependencies — handles up to 458 UTF-8 bytes (ideal for Gym URLs & #r= route share links).
  */
 
 // Alignment pattern center coordinates per version (1..14)
@@ -350,19 +350,30 @@ export function generateQrSvg(text, {
   fallbackLabel = 'Use Copy Link',
 } = {}) {
   const mat = generateQrMatrix(text);
-  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const safeSize = Math.max(64, Math.min(1024, Math.round(Number(size) || 210)));
+  const safeQuiet = Math.max(0, Math.min(16, Math.round(Number(quiet) || 4)));
+  const hexRe = /^#[0-9A-Fa-f]{6}$/;
+  const safeFg = hexRe.test(String(fg || '')) ? String(fg) : '#0b0e14';
+  const safeBg = hexRe.test(String(bg || '')) ? String(bg) : '#ffffff';
+  const esc = (s) =>
+    String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   if (!mat) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="${size}" height="${size}" role="img" aria-label="${esc(fallbackLabel)}"><rect width="180" height="180" rx="12" fill="${bg}"/><text x="90" y="94" text-anchor="middle" font-size="13" fill="${fg}" font-family="-apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif">${esc(fallbackLabel)}</text></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="${safeSize}" height="${safeSize}" role="img" aria-label="${esc(fallbackLabel)}"><rect width="180" height="180" rx="12" fill="${safeBg}"/><text x="90" y="94" text-anchor="middle" font-size="13" fill="${safeFg}" font-family="-apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif">${esc(fallbackLabel)}</text></svg>`;
   }
   const N = mat.length;
-  const full = N + quiet * 2;
+  const full = N + safeQuiet * 2;
   let d = '';
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       if (mat[r][c] === 1) {
-        d += `M${c + quiet},${r + quiet}h1v1h-1z`;
+        d += `M${c + safeQuiet},${r + safeQuiet}h1v1h-1z`;
       }
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" width="${size}" height="${size}" shape-rendering="crispEdges" role="img" aria-label="${esc(ariaLabel)}"><rect width="${full}" height="${full}" fill="${bg}"/><path d="${d}" fill="${fg}"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" width="${safeSize}" height="${safeSize}" shape-rendering="crispEdges" role="img" aria-label="${esc(ariaLabel)}"><rect width="${full}" height="${full}" fill="${safeBg}"/><path d="${d}" fill="${safeFg}"/></svg>`;
 }

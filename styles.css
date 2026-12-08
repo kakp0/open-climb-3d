@@ -167,6 +167,17 @@
 
   --rail-w: 384px;
   --target-min: 36px;
+
+  /* Modern perceptual gradient interpolation tokens (progressive enhancement) */
+  --in-oklab: ;
+  --in-oklch: ;
+}
+
+@supports (background: linear-gradient(in oklch, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+    --in-oklch: in oklch;
+  }
 }
 
 /* Fallback color tokens for Safari < 17.5 / browsers without CSS light-dark() */
@@ -349,6 +360,7 @@ button:disabled {
 .app-shell {
   position: relative;
   width: 100%;
+  height: 100vh;
   height: 100dvh;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -369,6 +381,7 @@ button:disabled {
   width: 100%;
   min-width: 0;
   max-width: 100%;
+  height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background: radial-gradient(ellipse 96% 88% at 50% 42%, var(--stage-bg-top), var(--stage-bg-bot));
@@ -5469,6 +5482,866 @@ dialog[data-closing]::backdrop {
   justify-content: center;
   gap: 0.45rem;
   margin-top: 0.25rem;
+}
+
+/* ============================================================================
+   v14 PUBLIC RELEASE POLISH:
+   1. Unified 2D SVG Icon Alignment & Tactile Micro-Motion
+   2. Directional Tab/Modal Transitions & Mobile Stage Recession
+   3. Apple Health Quiet Editorial Logbook + Wall A–F Progress Rings
+   4. Custom 2-Stop OKLCH Gradient Studio & 24-Icon Pack
+   ============================================================================ */
+
+/* Inline 2D SVG Icon Helper (Replaces all emojis & dingbats uniformly across OSes) */
+.ui-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -0.14em;
+  flex-shrink: 0;
+}
+
+.ui-ico > svg {
+  display: block;
+}
+
+.row-inline-tag,
+.fa-chip-inline,
+.rec-btn-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+}
+
+/* Subtle Mobile Stage Recession when a full bottom-sheet dialog opens */
+.app-shell {
+  transition: transform 340ms var(--spring-detent), border-radius 280ms ease-out;
+  transform-origin: center top;
+}
+
+@media (max-width: 959px) and (prefers-reduced-motion: no-preference) {
+  body:has(dialog.modal-dialog[open]:not(.is-compact):not([data-closing])) .app-shell {
+    transform: scale(0.974);
+    border-radius: 18px;
+  }
+}
+
+/* Directional Modal Drill-Down Handoff (Leaderboard <-> Climber, Settings <-> Admin/QR) */
+@media (prefers-reduced-motion: no-preference) {
+  .modal-dialog[data-handoff="push-out"] {
+    opacity: 0 !important;
+    transform: translate3d(-22px, 0, 0) scale(0.98) !important;
+    transition: transform 170ms var(--ease-dismiss), opacity 140ms ease-out !important;
+  }
+  .modal-dialog[data-handoff="pop-out"] {
+    opacity: 0 !important;
+    transform: translate3d(22px, 0, 0) scale(0.98) !important;
+    transition: transform 170ms var(--ease-dismiss), opacity 140ms ease-out !important;
+  }
+  .modal-dialog.is-handoff-push-in {
+    animation: v14-handoff-push-in 260ms var(--spring-detent) both;
+  }
+  .modal-dialog.is-handoff-pop-in {
+    animation: v14-handoff-pop-in 260ms var(--spring-detent) both;
+  }
+
+  /* Directional Tab Pane Glides across ALL 6 inner tab bars */
+  .pane-slide-next {
+    animation: v14-pane-next 240ms var(--ease-out-quart) both;
+  }
+  .pane-slide-prev {
+    animation: v14-pane-prev 240ms var(--ease-out-quart) both;
+  }
+
+  /* Animated Chart Bar Reveal (compositor scaleX) */
+  .pyramid-fill-top,
+  .pyramid-fill-zone {
+    transform-origin: left center;
+    animation: v14-bar-grow 380ms var(--ease-out-quart) both;
+  }
+
+  /* Bookmark Spring Pop Micro-Interaction */
+  .is-bm-popping svg {
+    animation: v14-bm-pop 380ms var(--spring-snappy);
+  }
+
+  /* Smooth list settle on filter/sort changes */
+  .is-list-settle {
+    animation: v14-fade-settle 180ms ease-out both;
+  }
+
+  /* Smooth <details> disclosure animation (Chrome/Edge modern + graceful fallback) */
+  .climb-disclosure[open] > :not(summary) {
+    animation: v14-disclosure-in 220ms var(--ease-out-quart) both;
+  }
+}
+
+@keyframes v14-handoff-push-in {
+  from { opacity: 0; transform: translate3d(22px, 0, 0) scale(0.985); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes v14-handoff-pop-in {
+  from { opacity: 0; transform: translate3d(-22px, 0, 0) scale(0.985); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes v14-pane-next {
+  from { opacity: 0; transform: translate3d(14px, 0, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes v14-pane-prev {
+  from { opacity: 0; transform: translate3d(-14px, 0, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes v14-bar-grow {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+@keyframes v14-bm-pop {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.26) translateY(-2px); }
+  72%  { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+@keyframes v14-fade-settle {
+  from { opacity: 0.45; transform: translate3d(0, 4px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes v14-disclosure-in {
+  from { opacity: 0; transform: translate3d(0, -4px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* ---- Apple Health Quiet Editorial Profile Logbook (Concept A) ---- */
+.editorial-identity-band {
+  margin: -0.25rem -1.15rem 0;
+  padding: 0.55rem 1.15rem 0.65rem;
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--id-glow, var(--accent)) 15%, transparent) 0%,
+    transparent 100%
+  );
+  border-bottom: 0.5px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+}
+
+.identity-trophies-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.24rem 0.55rem;
+  margin-top: 0.14rem;
+}
+
+.editorial-trophy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.1rem 0.22rem;
+  margin: -0.1rem -0.22rem;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.editorial-trophy-btn:hover {
+  background: var(--surface-subtle);
+}
+
+.editorial-trophy-btn.is-fa {
+  color: var(--medal-1-ink);
+}
+
+.editorial-trophy-btn.is-silver {
+  color: var(--medal-2-ink);
+}
+
+.editorial-trophy-btn.is-bronze {
+  color: var(--medal-3-ink);
+}
+
+.editorial-trophy-btn.is-flash {
+  color: var(--status-flash);
+}
+
+.editorial-trophy-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.editorial-trophy-sep {
+  color: var(--text-tertiary);
+  opacity: 0.55;
+  font-size: 0.72rem;
+  user-select: none;
+}
+
+/* Open Borderless Apple Health Stat Strip */
+.stat-ledger.is-editorial {
+  background: transparent;
+  border: 0;
+  border-top: 0.5px solid var(--rule);
+  border-radius: 0;
+  box-shadow: none;
+  padding-top: 0.42rem;
+}
+
+.stat-ledger.is-editorial .ledger-cell {
+  padding: 0.36rem 0.2rem 0.12rem;
+}
+
+/* Editorial Hairline Underline Tabs (Progress Card: Grades · Walls · Calendar) */
+.editorial-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.52rem;
+  border-bottom: 0.5px solid var(--rule);
+}
+
+.editorial-underline-tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.editorial-underline-tabs > button {
+  position: relative;
+  padding: 0.22rem 0.1rem 0.34rem;
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: color 160ms ease;
+}
+
+.editorial-underline-tabs > button[aria-selected="true"] {
+  color: var(--text-primary);
+}
+
+.editorial-underline-thumb {
+  position: absolute;
+  left: 0;
+  bottom: -0.53rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  transition: transform 280ms var(--spring-detent), width 260ms var(--spring-detent);
+}
+
+.editorial-underline-thumb.is-instant {
+  transition: none !important;
+}
+
+/* Apple Fitness Wall A–F Circular <progress> Rings inside Progress -> Walls */
+@property --ring-val {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.wall-rings-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding-top: 0.2rem;
+}
+
+@media (max-width: 370px) {
+  .wall-rings-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+}
+
+.wall-ring-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.34rem 0.16rem;
+  border-radius: 12px;
+  transition: background-color 150ms ease, transform 240ms var(--spring-snappy);
+}
+
+.wall-ring-btn:hover {
+  background: var(--surface-subtle);
+}
+
+.wall-ring-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.wall-ring-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+.wall-ring-visual {
+  --ring-val: 0;
+  --ring-fill: var(--status-top-fill);
+  --ring-track: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  --ring-thick: 4.5px;
+  display: block;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring-fill) calc(var(--ring-val) * 1%), var(--ring-track) 0);
+  -webkit-mask-image: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--ring-thick) - 0.6px),
+    #000 calc(100% - var(--ring-thick) + 0.4px)
+  );
+  mask-image: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--ring-thick) - 0.6px),
+    #000 calc(100% - var(--ring-thick) + 0.4px)
+  );
+  transition: --ring-val 0s ease-out;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wall-ring-visual {
+    transition: --ring-val 460ms var(--ease-out-quart);
+  }
+}
+
+.wall-ring-visual.is-complete {
+  --ring-fill: var(--medal-1-ink);
+}
+
+.wall-ring-visual.is-zoned {
+  --ring-fill: var(--status-zone);
+}
+
+.wall-ring-letter {
+  position: absolute;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  pointer-events: none;
+}
+
+.wall-ring-ratio {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.wall-ring-btn.is-complete .wall-ring-ratio {
+  color: var(--medal-1-ink);
+}
+
+/* Quiet Editorial Collection Toolbar (1 Filter Menu + Collapsible Search + Text Sort) */
+.editorial-collection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.editorial-filter-btn {
+  anchor-name: --log-filter-btn;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  min-height: 34px;
+  padding: 0 0.78rem;
+  border-radius: var(--r-pill);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.editorial-filter-btn:hover {
+  background: var(--surface-raised);
+}
+
+.editorial-filter-count {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+#logbook-filter-popover.is-filter-menu {
+  position-anchor: --log-filter-btn;
+  position-area: block-end span-inline-end;
+  margin-top: 6px;
+  min-width: 196px;
+}
+
+.popover-item.is-filter-opt {
+  justify-content: space-between;
+}
+
+.popover-item.is-filter-opt[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.filter-opt-meta {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.icon-chip-quiet {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+
+.icon-chip-quiet:hover,
+.icon-chip-quiet[aria-expanded="true"] {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.quiet-sort-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  min-height: 32px;
+  padding: 0 0.45rem;
+  border-radius: 8px;
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.quiet-sort-text-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.logbook-search-pad {
+  padding-top: 0.1rem;
+  padding-bottom: 0.2rem;
+}
+
+/* Unboxed Trailing Row Status Text + Micro-Glyph in Quiet Editorial Logbook */
+.row-inline-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.row-inline-meta.is-top     { color: var(--status-top); }
+.row-inline-meta.is-zone    { color: var(--status-zone); }
+.row-inline-meta.is-flash   { color: var(--status-flash); }
+.row-inline-meta.is-medal-1 { color: var(--medal-1-ink); }
+.row-inline-meta.is-medal-2 { color: var(--medal-2-ink); }
+.row-inline-meta.is-medal-3 { color: var(--medal-3-ink); }
+.row-inline-meta.is-proj    { color: var(--accent); }
+
+/* Collapsible Editorial Achievements & Crew Inset Block */
+.editorial-ach-block {
+  border-radius: var(--r-card);
+  background: var(--surface-card);
+  border: 0.5px solid var(--rule);
+  overflow: hidden;
+}
+
+.editorial-ach-block > .settings-row-btn {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.editorial-ach-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-primary);
+}
+
+.editorial-ach-lead > svg {
+  color: var(--medal-1-ink);
+  flex-shrink: 0;
+}
+
+.ach-chevron {
+  transition: transform 240ms var(--spring-detent);
+}
+
+#editorial-ach-toggle[aria-expanded="true"] .ach-chevron {
+  transform: rotate(180deg);
+}
+
+.editorial-ach-body {
+  padding: 0 0.9rem 0.85rem;
+  border-top: 0.5px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.mastery-badges-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.mastery-editorial-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mastery-editorial-row + .mastery-editorial-row {
+  border-top: 0.5px solid var(--rule);
+}
+
+.mastery-editorial-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.44rem;
+}
+
+.mastery-editorial-row.is-wall .mastery-editorial-lead .ui-ico  { color: var(--status-top); }
+.mastery-editorial-row.is-gold .mastery-editorial-lead .ui-ico  { color: var(--medal-1-ink); }
+.mastery-editorial-row.is-setter .mastery-editorial-lead .ui-ico { color: var(--accent); }
+
+.crew-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 0.5px solid var(--rule);
+}
+
+/* ---- User Expression: Custom 2-Stop OKLCH Gradient Studio & 24-Icon Pack ---- */
+.badge-row.is-stacked-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.badge-row.is-stacked-row .badge-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  justify-items: center;
+  gap: 0.4rem;
+}
+
+.badge-row.is-stacked-row .badge-color-opt {
+  width: 30px;
+  height: 30px;
+}
+
+.badge-row.is-stacked-row .badge-icons {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.36rem;
+}
+
+.badge-row.is-stacked-row .badge-icon-opt {
+  width: 100%;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.badge-icon-opt svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.badge-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.quiet-link-btn.is-xs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-size: 0.76rem;
+  min-height: 28px;
+  padding: 0.15rem 0.48rem;
+}
+
+.gradient-mixer-box {
+  margin-top: 0.2rem;
+  padding: 0.65rem 0.72rem;
+  border-radius: 13px;
+  background: var(--surface-subtle);
+  border: 0.5px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.gradient-stops-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.48rem;
+}
+
+.gradient-stop-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  cursor: pointer;
+}
+
+.gradient-color-input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid var(--rule-strong);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.gradient-color-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.gradient-color-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
+
+.gradient-angle-row {
+  display: flex;
+  align-items: center;
+  gap: 0.34rem;
+  flex-wrap: wrap;
+}
+
+.filter-chip.is-angle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  min-height: 28px;
+  padding: 0 0.54rem;
+  font-size: 0.72rem;
+}
+
+.icon-pack-drawer {
+  margin-top: 0.25rem;
+  padding: 0.62rem;
+  border-radius: 13px;
+  background: var(--surface-subtle);
+  border: 0.5px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 0.52rem;
+}
+
+.icon-cat-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.26rem;
+  flex-wrap: wrap;
+}
+
+.filter-chip.is-xs-chip {
+  min-height: 26px;
+  padding: 0 0.54rem;
+  font-size: 0.72rem;
+}
+
+.badge-icons-full-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.34rem;
+}
+
+@media (min-width: 420px) {
+  .badge-icons-full-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+.badge-icons-full-grid .badge-icon-btn {
+  width: 100%;
+  height: 36px;
+}
+
+/* ============================================================================
+   PRE-RELEASE HARDENING: ADMIN MODERATION, FALLBACK POPOVER & SAFARI < 17.5
+   ============================================================================ */
+.climber-admin-bar {
+  margin-top: -0.25rem;
+}
+
+.soft-tag.is-hidden-tag {
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.admin-send-del-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--danger);
+  background: var(--danger-soft);
+  flex-shrink: 0;
+}
+
+.admin-send-del-btn:hover {
+  filter: brightness(1.1);
+}
+
+.ascent-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-right: 0.45rem;
+}
+
+.ascent-row-wrap > .ascent-person-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Zero-dependency Popover & Toast fallback for Safari 16 / older WebViews (no unpkg.com!) */
+[popover].is-fallback-open {
+  display: block !important;
+  position: fixed;
+  z-index: 9999;
+}
+
+.toast-pill[popover].is-fallback-open {
+  display: inline-flex !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: translate3d(-50%, 0, 0) !important;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
+  top: auto;
+}
+
+/* VisualViewport virtual-keyboard safe modal height on iOS Safari */
+@media (max-width: 959px) {
+  dialog.modal-dialog {
+    max-height: min(92vh, var(--vvh, 92dvh));
+  }
+}
+
+/* Complete Safari < 17.5 (iOS 16–17.4) light-dark() fallbacks for BOTH Dark & Light themes */
+@supports not (color: light-dark(white, black)) {
+  html[data-theme="light"] {
+    --stage-bg-top: #EFEAE2;
+    --stage-bg-bot: #E3DDD3;
+    --surface: #F7F5F1;
+    --surface-card: #FFFFFF;
+    --surface-subtle: #EFECE6;
+    --surface-raised: #E7E3DC;
+    --seg-active-bg: #FFFFFF;
+    --seg-active-shadow: 0 2px 8px rgba(28, 25, 23, 0.12);
+    --glass-bg: rgba(255, 255, 255, 0.86);
+    --glass-bg-hov: rgba(255, 255, 255, 0.96);
+    --glass-ink: #1C1917;
+    --glass-muted: rgba(28, 25, 23, 0.68);
+    --glass-rim-hi: rgba(255, 255, 255, 0.92);
+    --glass-rim-lo: rgba(28, 25, 23, 0.12);
+    --text-primary: #1C1917;
+    --text-secondary: #5C564F;
+    --text-tertiary: #6C655D;
+    --rule: rgba(28, 25, 23, 0.10);
+    --rule-strong: rgba(28, 25, 23, 0.18);
+    --accent: #BC4620;
+    --accent-fill: #C84D26;
+    --accent-fill-hover: #B6421E;
+    --accent-soft: rgba(188, 70, 32, 0.12);
+    --ink-pill-bg: #1C1917;
+    --ink-pill-ink: #F7F5F1;
+    --status-top: #157343;
+    --status-top-fill: #1B7D49;
+    --status-top-bg: rgba(21, 115, 67, 0.12);
+    --status-top-ring: rgba(21, 115, 67, 0.30);
+    --status-zone: #5B46C8;
+    --status-zone-bg: rgba(91, 70, 200, 0.12);
+    --status-zone-ring: rgba(91, 70, 200, 0.28);
+    --status-flash: #A85B0A;
+    --status-flash-bg: rgba(168, 91, 10, 0.12);
+    --status-fa-bg: rgba(178, 126, 16, 0.14);
+    --status-fa-ink: #8C5B04;
+    --danger: #C9332B;
+    --danger-fill: #C9332B;
+    --danger-soft: rgba(201, 51, 43, 0.12);
+    --shadow-glass: 0 10px 26px rgba(28, 25, 23, 0.16);
+    --shadow-card: 0 1px 4px rgba(28, 25, 23, 0.08);
+    --shadow-sheet: 0 -10px 36px rgba(28, 25, 23, 0.16);
+    --shadow-modal: 0 24px 60px rgba(28, 25, 23, 0.24);
+  }
+
+  .set-orb-btn { background: linear-gradient(155deg, #D95A30, #C84D26); }
+  .toast-pill { background: rgba(40, 37, 34, 0.96); border: 1px solid rgba(255, 255, 255, 0.16); }
+  .climb-deck { background: rgba(30, 28, 25, 0.92); }
+  .setter-dock { background: rgba(30, 28, 25, 0.94); }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.66); }
+  .google-btn { background: #131314; color: #E3E3E3; border: 1px solid rgba(255, 255, 255, 0.22); }
+  .today-session-card { background: var(--surface-card); border: 0.5px solid rgba(229, 108, 68, 0.28); }
+  .grade-8q { background: #3D1F2D; color: #F5A3C7; }
+  .grade-7q { background: #3B2E12; color: #F4D27A; }
+  .grade-6q { background: #183625; color: #7FE0A8; }
+  .grade-5q { background: #192E47; color: #8BC0FA; }
+  .grade-4q { background: #402614; color: #F7AE78; }
+  .grade-3q { background: #401C1A; color: #F89B96; }
+  .grade-2q { background: #2B2147; color: #C2B0FA; }
+  .grade-1q { background: #32302C; color: #F0EDE7; }
+  .grade-shodan { background: #2F2A22; color: #F5D57C; }
+  .grade-dan { background: #2F2A22; color: #FCA584; }
+
+  html[data-theme="light"] .toast-pill { background: rgba(28, 25, 23, 0.94); border-color: rgba(28, 25, 23, 0.08); }
+  html[data-theme="light"] .climb-deck { background: rgba(255, 255, 255, 0.92); }
+  html[data-theme="light"] .setter-dock { background: rgba(255, 255, 255, 0.94); }
+  html[data-theme="light"] dialog::backdrop { background: rgba(20, 18, 16, 0.44); }
+  html[data-theme="light"] .google-btn { background: #FFFFFF; color: #1F1F1F; border-color: rgba(28, 25, 23, 0.16); }
+  html[data-theme="light"] .grade-8q { background: #FCE8F1; color: #A62B63; }
+  html[data-theme="light"] .grade-7q { background: #FBF0D1; color: #8C6008; }
+  html[data-theme="light"] .grade-6q { background: #E2F4E9; color: #16683C; }
+  html[data-theme="light"] .grade-5q { background: #E2EFFC; color: #1A5AA8; }
+  html[data-theme="light"] .grade-4q { background: #FDEBD9; color: #B54708; }
+  html[data-theme="light"] .grade-3q { background: #FCE4E2; color: #B42318; }
+  html[data-theme="light"] .grade-2q { background: #EEEAFB; color: #5B36B8; }
+  html[data-theme="light"] .grade-1q { background: #E8E5DF; color: #292524; }
+  html[data-theme="light"] .grade-shodan { background: #1F1C18; color: #F5D57C; }
+  html[data-theme="light"] .grade-dan { background: #1F1C18; color: #FCA584; }
 }
 
 /* ============================================================================
