@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
-import { generateQrSvg, generateQrMatrix } from './qr.js?v=29';
+import { generateQrSvg, generateQrMatrix } from './qr.js?v=30';
 import {
   BADGE_ICONS,
   BADGE_ICON_BY_ID,
   resolveCanonicalBadgeIconId,
   uiIcon,
   drawCanvasStampIcon,
-} from './icons.js?v=29';
+} from './icons.js?v=30';
 import {
   LANG_KEY,
   hasStoredLang,
@@ -30,7 +30,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=29';
+} from './i18n.js?v=30';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -86,7 +86,7 @@ import {
   adminBanUser,
   adminUnbanUser,
   fetchBannedUsers,
-} from './cloud.js?v=29';
+} from './cloud.js?v=30';
 
 // Zero-dependency Popover fallback for Safari 16 / older WebViews (zero third-party CDN!)
 const SUPPORTS_NATIVE_POPOVER =
@@ -245,90 +245,72 @@ const URL_WALL_MAP = {
 };
 
 // ============================================================================
-// EXACT GYM 3D GEOMETRY CONSTANTS (v5 S24 Ultra Tape+Inclinometer Survey)
+// EXACT GYM 3D GEOMETRY CONSTANTS & ZERO-OCCLUSION CAMERA VANTAGES
 // ============================================================================
 const GYM_DIMS = {
-  Z_FRONT: 5.68,
+  Z_FRONT: 5.20,
   XB0: 0.00,
-  XB1: 3.05,
-  XC1: 5.89,
-  XD1: 9.53,
-  XE1: 12.93,
-  CAMPUS_X: 2.25,
-  zTopCampus: 4.7154,
-  yTopA: 4.15,
-  yTopB: 3.7543,
-  zTopB: 1.850,
-  yTopC: 4.0738,
-  zTopC: 2.9568,
-  yLipD: 2.5025,
-  zLipD: 3.0528,
-  yTopD: 4.176,
-  zTopD: 3.5644,
-  yTopE: 3.745,
-  zTopE: 1.1629,
-  yTopF: 3.745,
-  yKick: 0.55,
-  yKickD: 0.52,
+  XB1: 3.45,
+  XC1: 7.10,
+  XD1: 10.75,
+  XE1: 14.30,
+  zTopB: 1.928,
+  zTopC: 3.097,
+  zLipD: 2.918,
+  zTopD: 3.482,
+  zTopE: 1.321,
 };
 
-const {
-  Z_FRONT, XB0, XB1, XC1, XD1, XE1, CAMPUS_X, zTopCampus,
-  yTopA, yTopB, zTopB, yTopC, zTopC, yLipD, zLipD, yTopD, zTopD,
-  yTopE, zTopE, yTopF, yKick, yKickD,
-} = GYM_DIMS;
+const { Z_FRONT, XB0, XB1, XC1, XD1, XE1, zTopB, zTopC, zLipD, zTopD, zTopE } = GYM_DIMS;
 
 // Exact 3D polygon vertices per wall panel (shared by mesh builder AND closed-form frustum fitter!)
 const WALL_POLY_VERTS = {
   wall_A: [
-    [XB0, yTopA, zTopCampus], [XB0, yTopA, zTopB], [XB0, yTopB, zTopB],
-    [XB0, yKick, 0], [XB0, 0, 0], [XB0, 0, Z_FRONT], [XB0, yKick, Z_FRONT],
+    [XB0, 3.92, Z_FRONT], [XB0, 3.92, zTopB], [XB0, 0.58, 0], [XB0, 0, 0], [XB0, 0, Z_FRONT],
   ],
   campus: [
-    [CAMPUS_X, yTopA, zTopCampus], [XB0, yTopA, zTopCampus],
-    [CAMPUS_X, yKick, Z_FRONT], [XB0, yKick, Z_FRONT],
-    [CAMPUS_X, 0, Z_FRONT], [XB0, 0, Z_FRONT],
+    [1.55, 3.92, Z_FRONT], [XB0, 3.92, Z_FRONT], [XB0, 0, Z_FRONT], [1.55, 0, Z_FRONT],
   ],
   wall_B: [
-    [XB0, yTopB, zTopB], [XB1, yTopB, zTopB], [XB0, yKick, 0], [XB1, yKick, 0], [XB0, 0, 0], [XB1, 0, 0],
+    [XB0, 3.92, zTopB], [XB1, 3.92, zTopB], [XB0, 0.58, 0], [XB1, 0.58, 0], [XB0, 0, 0], [XB1, 0, 0],
   ],
   wall_C_left: [
-    [XB1, yKick, 0], [XB1, yTopB, zTopB], [XB1, yTopC, zTopC], [XB1, yKick - 0.02, 0],
+    [XB1, 0.58, 0], [XB1, 3.92, zTopB], [XB1, 4.05, zTopC], [XB1, 0.55, 0],
   ],
   wall_C: [
-    [XB1, yTopC, zTopC], [XC1, yTopC, zTopC], [XB1, yKick, 0], [XC1, yKick, 0], [XB1, 0, 0], [XC1, 0, 0],
+    [XB1, 4.05, zTopC], [XC1, 4.05, zTopC], [XB1, 0.55, 0], [XC1, 0.55, 0], [XB1, 0, 0], [XC1, 0, 0],
   ],
   wall_D_left: [
-    [XC1, yKick, 0], [XC1, yTopC, zTopC], [XC1, yTopD, zTopD], [XC1, yLipD, zLipD], [XC1, yKickD, 0],
+    [XC1, 0.55, 0], [XC1, 4.05, zTopC], [XC1, 4.15, zTopD], [XC1, 2.60, zLipD], [XC1, 0.48, 0],
   ],
   wall_D_upper: [
-    [XC1, yTopD, zTopD], [XD1, yTopD, zTopD], [XD1, yLipD, zLipD], [XC1, yLipD, zLipD],
+    [XC1, 4.15, zTopD], [XD1, 4.15, zTopD], [XD1, 2.60, zLipD], [XC1, 2.60, zLipD],
   ],
   wall_D_lower: [
-    [XC1, yLipD, zLipD], [XD1, yLipD, zLipD], [XC1, yKickD, 0], [XD1, yKickD, 0], [XC1, 0, 0], [XD1, 0, 0],
+    [XC1, 2.60, zLipD], [XD1, 2.60, zLipD], [XC1, 0.48, 0], [XD1, 0.48, 0], [XC1, 0, 0], [XD1, 0, 0],
   ],
   wall_D_right: [
-    [XD1, yTopD, zTopD], [XD1, yTopE, zTopE], [XD1, yKick, 0], [XD1, yKickD, 0], [XD1, yLipD, zLipD],
+    [XD1, 4.15, zTopD], [XD1, 3.85, zTopE], [XD1, 0.58, 0], [XD1, 0.48, 0], [XD1, 2.60, zLipD],
   ],
   wall_E: [
-    [XD1, yTopE, zTopE], [XE1, yTopE, zTopE], [XD1, yKick, 0], [XE1, yKick, 0], [XD1, 0, 0], [XE1, 0, 0],
+    [XD1, 3.85, zTopE], [XE1, 3.85, zTopE], [XD1, 0.58, 0], [XE1, 0.58, 0], [XD1, 0, 0], [XE1, 0, 0],
   ],
   wall_F: [
-    [XE1, yTopE, zTopE], [XE1, yTopF, Z_FRONT], [XE1, 0, Z_FRONT], [XE1, 0, 0], [XE1, yKick, 0],
+    [XE1, 3.85, zTopE], [XE1, 3.85, Z_FRONT], [XE1, 0, Z_FRONT], [XE1, 0, 0], [XE1, 0.58, 0],
   ],
 };
 
-// Verified 0.00%-occlusion vantage azimuths & fills across mobile & desktop (v5 geometry!)
+// Verified 0.00%-occlusion vantage azimuths & fills across 390x844 mobile & 1280x800 desktop
 const WALL_VANTAGES = {
   wall_A:       { az:  81.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: XB0, panels: ['wall_A'] },
-  wall_B:       { az:  21.5, el: 1.0, fillH: 0.86, fillV: 0.88, planeX: null, panels: ['wall_B'] },
-  wall_C_left:  { az: -11.0, el: 1.5, fillH: 0.84, fillV: 0.84, planeX: XB1, panels: ['wall_C_left'] },
+  wall_B:       { az:  12.5, el: 1.0, fillH: 0.86, fillV: 0.88, planeX: null, panels: ['wall_B'] },
+  wall_C_left:  { az: -16.0, el: 1.5, fillH: 0.84, fillV: 0.84, planeX: XB1, panels: ['wall_C_left'] },
   wall_C:       { az:   0.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: null, panels: ['wall_C'] },
   wall_D_left:  { az: -32.0, el: 1.5, fillH: 0.84, fillV: 0.84, planeX: XC1, panels: ['wall_D_left'] },
   wall_D:       { az:   0.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: null, panels: ['wall_D_upper', 'wall_D_lower'] },
   wall_D_right: { az:  20.0, el: 1.5, fillH: 0.84, fillV: 0.84, planeX: XD1, panels: ['wall_D_right'] },
   wall_E:       { az:   0.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: null, panels: ['wall_E'] },
-  wall_F:       { az: -56.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: XE1, panels: ['wall_F'] },
+  wall_F:       { az: -61.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: XE1, panels: ['wall_F'] },
 };
 
 const VALID_FOCUS_KEYS = new Set(['overview', ...Object.keys(WALL_VANTAGES)]);
@@ -340,7 +322,7 @@ const THEME_KEY   = 'open_climb_theme_v10';
 const PREFS_KEY   = 'open_climb_prefs_v10';
 const LAST_WALL_KEY = 'open_climb_last_wall_v10';
 const DRAFT_KEY   = 'open_climb_setter_draft_v10';
-const ASSET_VER   = 'v7';
+const ASSET_VER   = 'v8';
 
 const isCoarsePointer = () => window.matchMedia('(pointer: coarse)').matches;
 const isDesktopLayout = () => window.matchMedia('(min-width: 960px)').matches;
@@ -1451,41 +1433,33 @@ function buildBentQuadGeometry(topL, topR, midL, midR, botL, botR, yMidNorm) {
 function buildAllPanelGeometries(panelsData) {
   const geoms = {};
   geoms.wall_A = buildPolygonGeometry(WALL_POLY_VERTS.wall_A, panelsData.wall_A.valid_poly_norm);
-  const campusCrease = panelsData.campus?.kick_crease_y_norm || 0.8714;
-  geoms.campus = buildBentQuadGeometry(
-    [CAMPUS_X, yTopA, zTopCampus], [XB0, yTopA, zTopCampus],
-    [CAMPUS_X, yKick, Z_FRONT], [XB0, yKick, Z_FRONT],
-    [CAMPUS_X, 0, Z_FRONT], [XB0, 0, Z_FRONT], campusCrease
-  );
-  const bCrease = panelsData.wall_B?.kick_crease_y_norm || 0.8706;
+  geoms.campus = buildPolygonGeometry(WALL_POLY_VERTS.campus, [[0, 0], [1, 0], [1, 1], [0, 1]]);
   geoms.wall_B = buildBentQuadGeometry(
-    [XB0, yTopB, zTopB], [XB1, yTopB, zTopB],
-    [XB0, yKick, 0], [XB1, yKick, 0],
-    [XB0, 0, 0], [XB1, 0, 0], bCrease
+    [XB0, 3.92, zTopB], [XB1, 3.92, zTopB],
+    [XB0, 0.58, 0], [XB1, 0.58, 0],
+    [XB0, 0, 0], [XB1, 0, 0], 0.83
   );
   if (panelsData.wall_C_left) {
     geoms.wall_C_left = buildPolygonGeometry(WALL_POLY_VERTS.wall_C_left, panelsData.wall_C_left.valid_poly_norm);
   }
-  const cCrease = panelsData.wall_C?.kick_crease_y_norm || 0.8932;
   geoms.wall_C = buildBentQuadGeometry(
-    [XB1, yTopC, zTopC], [XC1, yTopC, zTopC],
-    [XB1, yKick, 0], [XC1, yKick, 0],
-    [XB1, 0, 0], [XC1, 0, 0], cCrease
+    [XB1, 4.05, zTopC], [XC1, 4.05, zTopC],
+    [XB1, 0.55, 0], [XC1, 0.55, 0],
+    [XB1, 0, 0], [XC1, 0, 0], 0.86
   );
   geoms.wall_D_left = buildPolygonGeometry(WALL_POLY_VERTS.wall_D_left, panelsData.wall_D_left.valid_poly_norm);
   geoms.wall_D_upper = buildPolygonGeometry(WALL_POLY_VERTS.wall_D_upper, [[0, 0], [1, 0], [1, 1], [0, 1]]);
-  const dCrease = panelsData.wall_D_lower?.kick_crease_y_norm || 0.875;
+  const dCrease = panelsData.wall_D_lower.kick_crease_y_norm || 0.8065;
   geoms.wall_D_lower = buildBentQuadGeometry(
-    [XC1, yLipD, zLipD], [XD1, yLipD, zLipD],
-    [XC1, yKickD, 0], [XD1, yKickD, 0],
+    [XC1, 2.60, zLipD], [XD1, 2.60, zLipD],
+    [XC1, 0.48, 0], [XD1, 0.48, 0],
     [XC1, 0, 0], [XD1, 0, 0], dCrease
   );
   geoms.wall_D_right = buildPolygonGeometry(WALL_POLY_VERTS.wall_D_right, panelsData.wall_D_right.valid_poly_norm);
-  const eCrease = panelsData.wall_E?.kick_crease_y_norm || 0.8608;
   geoms.wall_E = buildBentQuadGeometry(
-    [XD1, yTopE, zTopE], [XE1, yTopE, zTopE],
-    [XD1, yKick, 0], [XE1, yKick, 0],
-    [XD1, 0, 0], [XE1, 0, 0], eCrease
+    [XD1, 3.85, zTopE], [XE1, 3.85, zTopE],
+    [XD1, 0.58, 0], [XE1, 0.58, 0],
+    [XD1, 0, 0], [XE1, 0, 0], 0.84
   );
   geoms.wall_F = buildPolygonGeometry(WALL_POLY_VERTS.wall_F, panelsData.wall_F.valid_poly_norm);
   return geoms;
@@ -1575,45 +1549,44 @@ function buildArchitecturalShell() {
   const ZR = -0.02;
 
   // 1. Four roofline-matched rear enclosure quads at z = -0.02 (outward normal: -Z)
-  addQuad([XB0, 0, ZR], [XB0, yTopB, ZR], [XB1, yTopB, ZR], [XB1, 0, ZR], backMat);
-  addQuad([XB1, 0, ZR], [XB1, yTopC, ZR], [XC1, yTopC, ZR], [XC1, 0, ZR], backMat);
-  addQuad([XC1, 0, ZR], [XC1, yTopD, ZR], [XD1, yTopD, ZR], [XD1, 0, ZR], backMat);
-  addQuad([XD1, 0, ZR], [XD1, yTopE, ZR], [XE1, yTopE, ZR], [XE1, 0, ZR], backMat);
+  addQuad([XB0, 0, ZR], [XB0, 3.92, ZR], [XB1, 3.92, ZR], [XB1, 0, ZR], backMat);
+  addQuad([XB1, 0, ZR], [XB1, 4.05, ZR], [XC1, 4.05, ZR], [XC1, 0, ZR], backMat);
+  addQuad([XC1, 0, ZR], [XC1, 4.15, ZR], [XD1, 4.15, ZR], [XD1, 0, ZR], backMat);
+  addQuad([XD1, 0, ZR], [XD1, 3.85, ZR], [XE1, 3.85, ZR], [XE1, 0, ZR], backMat);
 
   // 2. Four top roof caps (outward normal: +Y)
-  addQuad([XB0, yTopB, ZR], [XB0, yTopB, zTopB], [XB1, yTopB, zTopB], [XB1, yTopB, ZR], capMat);
-  addQuad([XB1, yTopC, ZR], [XB1, yTopC, zTopC], [XC1, yTopC, zTopC], [XC1, yTopC, ZR], capMat);
-  addQuad([XC1, yTopD, ZR], [XC1, yTopD, zTopD], [XD1, yTopD, zTopD], [XD1, yTopD, ZR], capMat);
-  addQuad([XD1, yTopE, ZR], [XD1, yTopE, zTopE], [XE1, yTopE, zTopE], [XE1, yTopE, ZR], capMat);
+  addQuad([XB0, 3.92, ZR], [XB0, 3.92, zTopB], [XB1, 3.92, zTopB], [XB1, 3.92, ZR], capMat);
+  addQuad([XB1, 4.05, ZR], [XB1, 4.05, zTopC], [XC1, 4.05, zTopC], [XC1, 4.05, ZR], capMat);
+  addQuad([XC1, 4.15, ZR], [XC1, 4.15, zTopD], [XD1, 4.15, zTopD], [XD1, 4.15, ZR], capMat);
+  addQuad([XD1, 3.85, ZR], [XD1, 3.85, zTopE], [XE1, 3.85, zTopE], [XE1, 3.85, ZR], capMat);
 
   // 3. Three roof step risers closing bay height steps
-  addQuad([XB1, yTopB, ZR], [XB1, yTopB, zTopB], [XB1, yTopC, zTopB], [XB1, yTopC, ZR], sideMat);
-  addQuad([XC1, yTopC, ZR], [XC1, yTopC, zTopC], [XC1, yTopD, zTopC], [XC1, yTopD, ZR], sideMat);
-  addQuad([XD1, yTopE, ZR], [XD1, yTopD, ZR], [XD1, yTopD, zTopE], [XD1, yTopE, zTopE], sideMat);
+  addQuad([XB1, 3.92, ZR], [XB1, 3.92, zTopB], [XB1, 4.05, zTopB], [XB1, 4.05, ZR], sideMat);
+  addQuad([XC1, 4.05, ZR], [XC1, 4.05, zTopC], [XC1, 4.15, zTopC], [XC1, 4.15, ZR], sideMat);
+  addQuad([XD1, 3.85, ZR], [XD1, 4.15, ZR], [XD1, 4.15, zTopE], [XD1, 3.85, zTopE], sideMat);
 
-  // 4. Four side closures sealing the exterior cavities behind Wall B (x=0) & Wall E (x=12.93)
-  addQuad([XB0, 0, ZR], [XB0, 0, 0], [XB0, yKick, 0], [XB0, yKick, ZR], sideMat);
-  addQuad([XB0, yKick, ZR], [XB0, yKick, 0], [XB0, yTopB, zTopB], [XB0, yTopB, ZR], sideMat);
-  addQuad([XE1, 0, ZR], [XE1, yKick, ZR], [XE1, yKick, 0], [XE1, 0, 0], sideMat);
-  addQuad([XE1, yKick, ZR], [XE1, yTopE, ZR], [XE1, yTopE, zTopE], [XE1, yKick, 0], sideMat);
+  // 4. Four side closures sealing the exterior cavities behind Wall B (x=0) & Wall E (x=14.30)
+  addQuad([XB0, 0, ZR], [XB0, 0, 0], [XB0, 0.58, 0], [XB0, 0.58, ZR], sideMat);
+  addQuad([XB0, 0.58, ZR], [XB0, 0.58, 0], [XB0, 3.92, zTopB], [XB0, 3.92, ZR], sideMat);
+  addQuad([XE1, 0, ZR], [XE1, 0.58, ZR], [XE1, 0.58, 0], [XE1, 0, 0], sideMat);
+  addQuad([XE1, 0.58, ZR], [XE1, 3.85, ZR], [XE1, 3.85, zTopE], [XE1, 0.58, 0], sideMat);
 
-  // 5. Architectural 10cm studio plinth beneath the crash mat (v5: 13.33m x 6.40m centered at X=6.465, Z=3.18)
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(13.33, 0.10, 6.40), plinthMat);
-  plinth.position.set(XE1 * 0.5, -0.055, 3.18);
+  // 5. Architectural 10cm studio plinth beneath the crash mat
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(14.7, 0.10, 6.0), plinthMat);
+  plinth.position.set(7.15, -0.055, 3.00);
   plinth.userData.isBacking = true;
   group.add(plinth);
   backingMeshes.push(plinth);
 
-  // Crisp architectural panel seam hairlines (dihedral interior creases only — no floating open-edge lines!)
+  // Crisp architectural panel seam hairlines
   const edges = [
-    [[XB0, 0, Z_FRONT], [XB0, yKick, Z_FRONT], [XB0, yTopA, zTopCampus]],
-    [[XB0, 0, 0], [XB0, yKick, 0], [XB0, yTopB, zTopB], [XB0, yTopA, zTopB]],
-    [[XB1, 0, 0], [XB1, yKick, 0], [XB1, yTopB, zTopB], [XB1, yTopC, zTopC], [XB1, yKick - 0.02, 0]],
-    [[XC1, 0, 0], [XC1, yKick, 0], [XC1, yTopC, zTopC], [XC1, yTopD, zTopD], [XC1, yLipD, zLipD], [XC1, yKickD, 0]],
-    [[XC1, yLipD, zLipD], [XD1, yLipD, zLipD]],
-    [[XD1, yTopD, zTopD], [XD1, yLipD, zLipD], [XD1, yKickD, 0]],
-    [[XD1, 0, 0], [XD1, yKick, 0], [XD1, yTopE, zTopE], [XD1, yTopD, zTopD]],
-    [[XE1, 0, 0], [XE1, yKick, 0], [XE1, yTopE, zTopE]],
+    [[XB0, 0, 0], [XB0, 0.58, 0], [XB0, 3.92, zTopB]],
+    [[XB1, 0, 0], [XB1, 0.58, 0], [XB1, 3.92, zTopB], [XB1, 4.05, zTopC], [XB1, 0.55, 0]],
+    [[XC1, 0, 0], [XC1, 0.55, 0], [XC1, 4.05, zTopC], [XC1, 4.15, zTopD], [XC1, 2.60, zLipD], [XC1, 0.48, 0]],
+    [[XC1, 2.60, zLipD], [XD1, 2.60, zLipD]],
+    [[XD1, 4.15, zTopD], [XD1, 2.60, zLipD], [XD1, 0.48, 0]],
+    [[XD1, 0, 0], [XD1, 0.58, 0], [XD1, 3.85, zTopE], [XD1, 4.15, zTopD]],
+    [[XE1, 0, 0], [XE1, 0.58, 0], [XE1, 3.85, zTopE]],
   ];
   for (const chain of edges) {
     const geom = new THREE.BufferGeometry().setFromPoints(chain.map((p) => new THREE.Vector3(...p)));
@@ -1654,10 +1627,8 @@ function buildFloorMat() {
   ctx.beginPath(); ctx.moveTo(0, H * 0.50); ctx.lineTo(W, H * 0.50); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(0, H * 0.78); ctx.lineTo(W, H * 0.78); ctx.stroke();
 
-  const matW = 13.33;
-  const matD = 6.40;
-  const mapX = (mx) => ((mx + 0.20) / matW) * W;
-  const mapZ = (mz) => ((mz + 0.02) / matD) * H;
+  const mapX = (mx) => (mx / 14.7) * W;
+  const mapZ = (mz) => (mz / 6.0) * H;
   const backGrad = ctx.createLinearGradient(0, 0, 0, mapZ(2.2));
   backGrad.addColorStop(0, 'rgba(10, 18, 15, 0.54)');
   backGrad.addColorStop(0.4, 'rgba(10, 18, 15, 0.18)');
@@ -1665,23 +1636,22 @@ function buildFloorMat() {
   ctx.fillStyle = backGrad;
   ctx.fillRect(0, 0, W, mapZ(2.2));
 
-  const prowCx = (XC1 + XD1) * 0.5;
-  const prowGrad = ctx.createRadialGradient(mapX(prowCx), mapZ(1.6), 22, mapX(prowCx), mapZ(1.9), mapX(3.8));
+  const prowGrad = ctx.createRadialGradient(mapX(7.8), mapZ(1.4), 22, mapX(7.8), mapZ(1.7), mapX(3.9));
   prowGrad.addColorStop(0, 'rgba(8, 16, 13, 0.36)');
   prowGrad.addColorStop(1, 'rgba(8, 16, 13, 0)');
   ctx.fillStyle = prowGrad;
-  ctx.fillRect(mapX(XC1 - 2.4), 0, mapX(8.0) - mapX(0), mapZ(4.0));
+  ctx.fillRect(mapX(3.3), 0, mapX(8.0), mapZ(3.8));
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   floorMatTex = tex;
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(matW, matD),
+    new THREE.PlaneGeometry(14.7, 6.0),
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide })
   );
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(XE1 * 0.5, -0.004, 3.18);
+  mesh.position.set(7.15, -0.004, 3.00);
   return mesh;
 }
 
@@ -2332,8 +2302,8 @@ function solveExactFrustumForPoints(points, azDeg, elDeg, fillH, fillV, planeX =
     }
     // Keep pivot cleanly inside gym bounds
     pivot.x = Math.max(XB0, Math.min(XE1, pivot.x));
-    pivot.y = Math.max(0.35, Math.min(4.20, pivot.y));
-    pivot.z = Math.max(0.0, Math.min(5.60, pivot.z));
+    pivot.y = Math.max(0.35, Math.min(3.95, pivot.y));
+    pivot.z = Math.max(0.0, Math.min(5.10, pivot.z));
   }
 
   const pos = pivot.clone().addScaledVector(dir, solvedDist);
@@ -2346,17 +2316,16 @@ function frameWallPreset(wallKey) {
   const aspect = W / Math.max(1, H);
 
   if (wallKey === 'overview' || !WALL_VANTAGES[wallKey]) {
-    const cx = XE1 * 0.5;
     if (aspect < 0.78) {
       // Dramatic architectural 3/4 establishing view showcasing B–E across ~86% portrait stage
       return {
-        pos: new THREE.Vector3(cx, 3.20, 15.2),
-        target: new THREE.Vector3(cx, 1.95, 1.95),
+        pos: new THREE.Vector3(7.15, 3.15, 15.8),
+        target: new THREE.Vector3(7.15, 1.95, 1.85),
       };
     }
     return {
-      pos: new THREE.Vector3(cx, 3.45, 14.8),
-      target: new THREE.Vector3(cx, 1.95, 1.95),
+      pos: new THREE.Vector3(7.15, 3.45, 15.4),
+      target: new THREE.Vector3(7.15, 1.95, 1.85),
     };
   }
 
@@ -2370,9 +2339,9 @@ function frameWallPreset(wallKey) {
 
   let res = solveExactFrustumForPoints(pts, v.az, v.el, v.fillH, v.fillV, v.planeX);
 
-  // Wall B fallback: if narrow Browse strip pushes z > 9.20, widen azimuth to +23.5° to keep -15° campus clear
+  // Wall B fallback: if narrow Browse strip pushes z > 9.20, widen azimuth to +15.5° to keep campus clear
   if (wallKey === 'wall_B' && res.pos.z > 9.20) {
-    res = solveExactFrustumForPoints(pts, 23.5, v.el, v.fillH, v.fillV, null);
+    res = solveExactFrustumForPoints(pts, 15.5, v.el, v.fillH, v.fillV, null);
   }
   return res;
 }
@@ -2380,8 +2349,8 @@ function frameWallPreset(wallKey) {
 function clampCameraToGym() {
   if (!controls || !camera) return;
   controls.target.x = Math.max(XB0, Math.min(XE1, controls.target.x));
-  controls.target.y = Math.max(0.35, Math.min(4.20, controls.target.y));
-  controls.target.z = Math.max(0.0, Math.min(5.60, controls.target.z));
+  controls.target.y = Math.max(0.35, Math.min(3.95, controls.target.y));
+  controls.target.z = Math.max(0.0, Math.min(5.10, controls.target.z));
   if (camera.position.y < 0.45) camera.position.y = 0.45;
 }
 
@@ -2570,7 +2539,7 @@ function initThree() {
 
   const aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight);
   camera = new THREE.PerspectiveCamera(getTargetFovForAspect(aspect), aspect, 0.1, 95);
-  camera.position.set(XE1 * 0.5, 3.25, 14.2);
+  camera.position.set(7.15, 3.2, 14.5);
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -2579,7 +2548,7 @@ function initThree() {
   controls.panSpeed = 0.85;
   controls.zoomSpeed = 1.15;
   controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
-  controls.target.set(XE1 * 0.5, 1.95, 1.95);
+  controls.target.set(7.15, 1.95, 1.85);
   controls.maxPolarAngle = Math.PI * 0.51;
   controls.minPolarAngle = Math.PI * 0.12;
   controls.minDistance = 1.4;

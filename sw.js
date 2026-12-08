@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'b-river-v17-2-s24';
+const CACHE_VERSION = 'b-river-v17-3-v4';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -22,19 +22,19 @@ const NET_TIMEOUT_MS = 3500;
 const SHELL_URLS = [
   './',
   './index.html',
-  './init-theme.js?v=29',
-  './styles.css?v=29',
-  './app.js?v=29',
-  './icons.js?v=29',
-  './i18n.js?v=29',
-  './cloud.js?v=29',
-  './qr.js?v=29',
+  './init-theme.js?v=30',
+  './styles.css?v=30',
+  './app.js?v=30',
+  './icons.js?v=30',
+  './i18n.js?v=30',
+  './cloud.js?v=30',
+  './qr.js?v=30',
   './firebase-config.js?v=10',
   './manifest.webmanifest',
 ];
 
 const MEDIA_URLS = [
-  './gym_data.json?v7',
+  './gym_data.json?v8',
   './vendor/three/three.module.js',
   './vendor/three/three.core.js',
   './vendor/three/OrbitControls.js',
@@ -42,17 +42,17 @@ const MEDIA_URLS = [
   './icon-192.png?v=23',
   './icon-512.png',
   './apple-touch-icon.png?v=23',
-  './textures/wall_A.webp?v7',
-  './textures/wall_B.webp?v7',
-  './textures/wall_C.webp?v7',
-  './textures/wall_C_left.webp?v7',
-  './textures/wall_D_left.webp?v7',
-  './textures/wall_D_lower.webp?v7',
-  './textures/wall_D_upper.webp?v7',
-  './textures/wall_D_right.webp?v7',
-  './textures/wall_E.webp?v7',
-  './textures/wall_F.webp?v7',
-  './textures/campus.webp?v7',
+  './textures/wall_A.webp?v8',
+  './textures/wall_B.webp?v8',
+  './textures/wall_C.webp?v8',
+  './textures/wall_C_left.webp?v8',
+  './textures/wall_D_left.webp?v8',
+  './textures/wall_D_lower.webp?v8',
+  './textures/wall_D_upper.webp?v8',
+  './textures/wall_D_right.webp?v8',
+  './textures/wall_E.webp?v8',
+  './textures/wall_F.webp?v8',
+  './textures/campus.webp?v8',
 ];
 
 const BYPASS_HOSTS = [
@@ -187,7 +187,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(MEDIA_CACHE);
-        const canonicalKey = url.pathname + (url.search === '?v7' ? '?v7' : '');
+        const canonicalKey = url.pathname + (url.search === '?v8' ? '?v8' : '');
         const exactCached =
           (await cache.match(req, { ignoreSearch: false })) ||
           (await cache.match(canonicalKey, { ignoreSearch: false }));
