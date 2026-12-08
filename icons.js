@@ -259,7 +259,7 @@ export const UI_ICON_DEFS = {
   "check": {
     "inner": "<path d=\"M20 6 9 17l-5-5\" />",
     "filled": false,
-    "strokeWidth": "2.5"
+    "strokeWidth": "2.2"
   },
   "diamond": {
     "inner": "<path d=\"M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z\" />",
@@ -286,10 +286,90 @@ export const UI_ICON_DEFS = {
     "filled": false,
     "strokeWidth": "2"
   },
+  "x": {
+    "inner": "<path d=\"M18 6 6 18\" /><path d=\"m6 6 12 12\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "chevL": {
+    "inner": "<path d=\"m15 18-6-6 6-6\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
   "chevR": {
     "inner": "<path d=\"m9 18 6-6-6-6\" />",
     "filled": false,
-    "strokeWidth": "2.1"
+    "strokeWidth": "2"
+  },
+  "chevD": {
+    "inner": "<path d=\"m6 9 6 6 6-6\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "arrowUp": {
+    "inner": "<path d=\"m5 12 7-7 7 7\" /><path d=\"M12 19V5\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "arrowLeft": {
+    "inner": "<path d=\"m12 19-7-7 7-7\" /><path d=\"M19 12H5\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "arrowRight": {
+    "inner": "<path d=\"M5 12h14\" /><path d=\"m12 5 7 7-7 7\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "externalLink": {
+    "inner": "<path d=\"M15 3h6v6\" /><path d=\"M10 14 21 3\" /><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "qrCode": {
+    "inner": "<rect width=\"5\" height=\"5\" x=\"3\" y=\"3\" rx=\"1\" /><rect width=\"5\" height=\"5\" x=\"16\" y=\"3\" rx=\"1\" /><rect width=\"5\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" /><path d=\"M21 16h-3a2 2 0 0 0-2 2v3\" /><path d=\"M21 21v.01\" /><path d=\"M12 7v3a2 2 0 0 1-2 2H7\" /><path d=\"M3 12h.01\" /><path d=\"M12 3h.01\" /><path d=\"M12 16v.01\" /><path d=\"M16 12h1\" /><path d=\"M21 12v.01\" /><path d=\"M12 21v-1\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "search": {
+    "inner": "<path d=\"m21 21-4.34-4.34\" /><circle cx=\"11\" cy=\"11\" r=\"8\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "activity": {
+    "inner": "<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "sliders": {
+    "inner": "<path d=\"M10 5H3\" /><path d=\"M12 19H3\" /><path d=\"M14 3v4\" /><path d=\"M16 17v4\" /><path d=\"M21 12h-9\" /><path d=\"M21 19h-5\" /><path d=\"M21 5h-7\" /><path d=\"M8 10v4\" /><path d=\"M8 12H3\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "sparkles": {
+    "inner": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" /><path d=\"M20 2v4\" /><path d=\"M22 4h-4\" /><circle cx=\"4\" cy=\"20\" r=\"2\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "plus": {
+    "inner": "<path d=\"M5 12h14\" /><path d=\"M12 5v14\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "dice": {
+    "inner": "<rect width=\"12\" height=\"12\" x=\"2\" y=\"10\" rx=\"2\" ry=\"2\" /><path d=\"m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6\" /><path d=\"M6 18h.01\" /><path d=\"M10 14h.01\" /><path d=\"M15 6h.01\" /><path d=\"M18 9h.01\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "flame": {
+    "inner": "<path d=\"M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4\" />",
+    "filled": false,
+    "strokeWidth": "2"
+  },
+  "video": {
+    "inner": "<path d=\"m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5\" /><rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\" />",
+    "filled": false,
+    "strokeWidth": "2"
   }
 };
 

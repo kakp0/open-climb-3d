@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'b-river-v16-4';
+const CACHE_VERSION = 'b-river-v17-2-s24';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -22,19 +22,19 @@ const NET_TIMEOUT_MS = 3500;
 const SHELL_URLS = [
   './',
   './index.html',
-  './init-theme.js?v=26',
-  './styles.css?v=26',
-  './app.js?v=26',
-  './icons.js?v=26',
-  './i18n.js?v=26',
-  './cloud.js?v=26',
-  './qr.js?v=26',
+  './init-theme.js?v=29',
+  './styles.css?v=29',
+  './app.js?v=29',
+  './icons.js?v=29',
+  './i18n.js?v=29',
+  './cloud.js?v=29',
+  './qr.js?v=29',
   './firebase-config.js?v=10',
   './manifest.webmanifest',
 ];
 
 const MEDIA_URLS = [
-  './gym_data.json?v6',
+  './gym_data.json?v7',
   './vendor/three/three.module.js',
   './vendor/three/three.core.js',
   './vendor/three/OrbitControls.js',
@@ -42,17 +42,17 @@ const MEDIA_URLS = [
   './icon-192.png?v=23',
   './icon-512.png',
   './apple-touch-icon.png?v=23',
-  './textures/wall_A.webp?v6',
-  './textures/wall_B.webp?v6',
-  './textures/wall_C.webp?v6',
-  './textures/wall_C_left.webp?v6',
-  './textures/wall_D_left.webp?v6',
-  './textures/wall_D_lower.webp?v6',
-  './textures/wall_D_upper.webp?v6',
-  './textures/wall_D_right.webp?v6',
-  './textures/wall_E.webp?v6',
-  './textures/wall_F.webp?v6',
-  './textures/campus.webp?v6',
+  './textures/wall_A.webp?v7',
+  './textures/wall_B.webp?v7',
+  './textures/wall_C.webp?v7',
+  './textures/wall_C_left.webp?v7',
+  './textures/wall_D_left.webp?v7',
+  './textures/wall_D_lower.webp?v7',
+  './textures/wall_D_upper.webp?v7',
+  './textures/wall_D_right.webp?v7',
+  './textures/wall_E.webp?v7',
+  './textures/wall_F.webp?v7',
+  './textures/campus.webp?v7',
 ];
 
 const BYPASS_HOSTS = [
@@ -187,12 +187,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(MEDIA_CACHE);
-        const canonicalKey = url.pathname + (url.search === '?v6' ? '?v6' : '');
-        const cached =
+        const canonicalKey = url.pathname + (url.search === '?v7' ? '?v7' : '');
+        const exactCached =
           (await cache.match(req, { ignoreSearch: false })) ||
-          (await cache.match(canonicalKey, { ignoreSearch: false })) ||
-          (await cache.match(req, { ignoreSearch: true }));
-        if (cached && !cached.redirected) return cached;
+          (await cache.match(canonicalKey, { ignoreSearch: false }));
+        if (exactCached && !exactCached.redirected) return exactCached;
         try {
           const fresh = await fetch(req);
           if (isCacheableBasicOk(fresh)) {
@@ -200,7 +199,8 @@ self.addEventListener('fetch', (event) => {
           }
           return fresh;
         } catch (_) {
-          return cached || Response.error();
+          const fallback = await cache.match(req, { ignoreSearch: true });
+          return (fallback && !fallback.redirected) ? fallback : Response.error();
         }
       })()
     );
