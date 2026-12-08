@@ -6,28 +6,28 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-iappRSGaYmGbU+iNmsJ5teYDqM/22V2OW3B2sEfXSmU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://www.gstatic.com wss://*.firebaseio.com; frame-src 'self' https://open-climb-gym-3d.firebaseapp.com https://open-climb-gym-3d.web.app https://accounts.google.com https://www.google.com/recaptcha/; font-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#181715">
-  <meta name="description" content="Open Climb 3D — 3D ボルダリングジムマップ・オリジナル課題作成・完登記録・初登ランキング（アプリ不要・QR即起動）">
+  <meta name="theme-color" content="#13161B">
+  <meta name="description" content="B-River 3D（大分・日田）— 3D ボルダリングジムマップ・オリジナル課題作成・完登記録・初登ランキング（アプリ不要・QR即起動）">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://open-climb-gym-3d.web.app/">
-  <meta property="og:title" content="Open Climb 3D — 3D ボルダリングマップ">
-  <meta property="og:description" content="A壁〜F壁を3D/2Dで自由に閲覧・オリジナル課題作成・完登＆初登ランキング。アプリ不要でQRからすぐ起動。">
+  <meta property="og:title" content="B-River 3D — 日田 ボルダリングマップ">
+  <meta property="og:description" content="大分・日田 B-River（ビーリバー）のA壁〜F壁を3D/2Dで閲覧・課題作成・完登＆初登ランキング。アプリ不要でQRからすぐ起動。">
   <meta property="og:image" content="https://open-climb-gym-3d.web.app/og-card.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Open Climb 3D — 3D ボルダリングマップ">
-  <meta name="twitter:description" content="Interactive 3D/2D Bouldering Gym Topo · Set Climbs · Track Sends & First Ascents">
+  <meta name="twitter:title" content="B-River 3D — 日田 ボルダリングマップ">
+  <meta name="twitter:description" content="B-River Hita 3D/2D Bouldering Topo · Set Climbs · Track Sends & First Ascents">
   <meta name="twitter:image" content="https://open-climb-gym-3d.web.app/og-card.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script src="./init-theme.js?v=22"></script>
-  <title>Open Climb — 3D ボルダリングマップ</title>
-  <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <script src="./init-theme.js?v=24"></script>
+  <title>B-River 3D — 日田 ボルダリングマップ</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg?v=23">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=22">
+  <link rel="stylesheet" href="./styles.css?v=24">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -58,12 +58,18 @@
         <div class="top-bar-stage">
           <!-- SPATIAL / BROWSE TOP BAR -->
           <div class="top-row" id="top-bar-browse">
-            <div class="hud-plate brand-plate" aria-label="Open Climb">
-              <svg class="brand-glyph" width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                <path d="M2.5 15L5.2 6.8L12.5 2.5H15.5V15H2.5Z" fill="var(--accent)" fill-opacity="0.18" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-                <circle cx="11.4" cy="6.6" r="1.75" fill="var(--accent)"/>
+            <div class="hud-plate brand-plate" aria-label="B-River">
+              <svg class="brand-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="brHudGrad" x1="5" y1="3.5" x2="17" y2="16" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#58B2FF"/>
+                    <stop offset="100%" stop-color="#196FD6"/>
+                  </linearGradient>
+                </defs>
+                <path d="M5.2 5.4C5.2 4.5 5.9 3.8 6.8 3.8H13.4C16.1 3.8 18.1 5.3 18.6 7.5C15.5 8.1 13.7 9.7 12.1 12.4C10.6 14.9 8.7 16.2 5.2 16.4V5.4Z" fill="url(#brHudGrad)"/>
+                <path d="M18.7 9.2C18.5 10.6 17.6 11.6 16.0 12.1C18.0 12.7 19.2 14.3 19.2 16.3C19.2 18.8 17.0 20.2 13.7 20.2H6.8C5.9 20.2 5.2 19.5 5.2 18.6V17.7C8.9 17.5 11.2 16.0 12.9 13.2C14.4 10.7 16.0 9.5 18.7 9.2Z" fill="currentColor"/>
               </svg>
-              <span class="brand-name">Open Climb</span>
+              <span class="brand-name">B-River</span>
             </div>
 
             <div class="top-actions">
@@ -166,7 +172,7 @@
 
             <div class="top-actions">
               <button type="button" id="setter-heatmap-btn" class="hud-plate hud-btn icon-only-plate is-heat-hud-btn" aria-pressed="false" data-i18n-aria="setter.heatmap" data-i18n-title="setter.heatmapTitle" aria-label="使用頻度" title="よく使われるホールドと未使用ホールドを可視化">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2c.5 4-2 6-2 9a4 4 0 0 0 8 0c0-3-2-5-2-7-1 1-1.5 2-2 2.5C13.5 5 13 3.5 12 2z"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></svg>
               </button>
 
               <div class="hud-plate liquid-seg-track seg-3d2d" id="setter-seg-track" role="group" data-i18n-aria="hud.setterViewAria" aria-label="作成時の表示モード">
@@ -348,8 +354,8 @@
               <span class="ascent-btn-label" id="mobile-top-label" data-i18n="ascent.top">完登</span>
             </button>
             <button type="button" id="mobile-flash-btn" class="ascent-flash-btn liquid-press" aria-pressed="false" data-i18n-aria="ascent.flashTapAddAria" data-i18n-title="ascent.flashTitle" aria-label="一撃（1トライ目）として記録" title="一撃（フラッシュ）" hidden>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/>
               </svg>
             </button>
           </div>
@@ -587,7 +593,7 @@
 
             <!-- Quiet non-blocking Flash toggle (only visible after Topping!) -->
             <button type="button" id="desk-flash-btn" class="flash-toggle-chip is-desk" aria-pressed="false" hidden>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></svg>
               <span id="desk-flash-label" data-i18n="ascent.flashTag">一撃（1トライ目）</span>
             </button>
 
@@ -1053,7 +1059,7 @@
                   <div class="gradient-mixer-box">
                     <div class="gradient-stops-row">
                       <label class="gradient-stop-field">
-                        <input type="color" id="badge-grad-c1" class="gradient-color-input" value="#C84D26">
+                        <input type="color" id="badge-grad-c1" class="gradient-color-input" value="#1F7AE0">
                         <span class="sub-meta" data-i18n="settings.gradientStart">色 1</span>
                       </label>
                       <button type="button" id="badge-grad-swap" class="icon-chip-quiet" data-i18n-aria="settings.gradientSwap" data-i18n-title="settings.gradientSwap" aria-label="色を入れ替え" title="色を入れ替え">
@@ -1367,7 +1373,7 @@
         <!-- 0-Top Calm First Ascent Invite -->
         <div class="empty-collection-card is-fa-invite" id="ascents-zero-callout" hidden>
           <span class="fa-star-emblem" aria-hidden="true">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="12 2.2 15.09 8.46 22 9.46 17 14.33 18.18 21.2 12 17.95 5.82 21.2 7 14.33 2 9.46 8.91 8.46 12 2.2"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></svg>
           </span>
           <div class="empty-collection-title" data-i18n="ascents.zeroTitle">初登 募集中</div>
           <p class="empty-collection-sub" id="ascents-zero-sub" data-i18n="ascents.zeroNone">まだ完登記録がありません。最初の完登で初登（FA）を獲得できます。</p>
@@ -1541,11 +1547,17 @@
   <dialog id="lang-modal" class="modal-dialog is-compact is-lang-picker" closedby="none" aria-labelledby="lang-modal-title">
     <div class="modal-body lang-picker-body">
       <div class="lang-picker-brand" aria-hidden="true">
-        <svg width="26" height="26" viewBox="0 0 18 18" fill="none">
-          <path d="M2.5 15L5.2 6.8L12.5 2.5H15.5V15H2.5Z" fill="var(--accent)" fill-opacity="0.22" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-          <circle cx="11.4" cy="6.6" r="1.8" fill="var(--accent)"/>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+          <defs>
+            <linearGradient id="brLangGrad" x1="5" y1="3.5" x2="17" y2="16" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#58B2FF"/>
+              <stop offset="100%" stop-color="#196FD6"/>
+            </linearGradient>
+          </defs>
+          <path d="M5.2 5.4C5.2 4.5 5.9 3.8 6.8 3.8H13.4C16.1 3.8 18.1 5.3 18.6 7.5C15.5 8.1 13.7 9.7 12.1 12.4C10.6 14.9 8.7 16.2 5.2 16.4V5.4Z" fill="url(#brLangGrad)"/>
+          <path d="M18.7 9.2C18.5 10.6 17.6 11.6 16.0 12.1C18.0 12.7 19.2 14.3 19.2 16.3C19.2 18.8 17.0 20.2 13.7 20.2H6.8C5.9 20.2 5.2 19.5 5.2 18.6V17.7C8.9 17.5 11.2 16.0 12.9 13.2C14.4 10.7 16.0 9.5 18.7 9.2Z" fill="currentColor"/>
         </svg>
-        <span>Open Climb</span>
+        <span>B-River 3D</span>
       </div>
 
       <h1 id="lang-modal-title" class="lang-picker-title">言語を選択<span class="lang-title-sep" aria-hidden="true"> · </span>Choose Language</h1>
@@ -1675,6 +1687,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=22"></script>
+  <script type="module" src="./app.js?v=24"></script>
 </body>
 </html>

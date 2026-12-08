@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'open-climb-v15-2';
+const CACHE_VERSION = 'b-river-v16-2';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -22,12 +22,13 @@ const NET_TIMEOUT_MS = 3500;
 const SHELL_URLS = [
   './',
   './index.html',
-  './init-theme.js?v=22',
-  './styles.css?v=22',
-  './app.js?v=22',
-  './i18n.js?v=22',
-  './cloud.js?v=22',
-  './qr.js?v=22',
+  './init-theme.js?v=24',
+  './styles.css?v=24',
+  './app.js?v=24',
+  './icons.js?v=24',
+  './i18n.js?v=24',
+  './cloud.js?v=24',
+  './qr.js?v=24',
   './firebase-config.js?v=10',
   './manifest.webmanifest',
 ];
@@ -37,10 +38,10 @@ const MEDIA_URLS = [
   './vendor/three/three.module.js',
   './vendor/three/three.core.js',
   './vendor/three/OrbitControls.js',
-  './icon.svg',
-  './icon-192.png',
+  './icon.svg?v=23',
+  './icon-192.png?v=23',
   './icon-512.png',
-  './apple-touch-icon.png',
+  './apple-touch-icon.png?v=23',
   './textures/wall_A.webp?v6',
   './textures/wall_B.webp?v6',
   './textures/wall_C.webp?v6',
@@ -119,7 +120,7 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((k) => k.startsWith('open-climb-') && k !== SHELL_CACHE && k !== MEDIA_CACHE)
+          .filter((k) => (k.startsWith('open-climb-') || k.startsWith('b-river-')) && k !== SHELL_CACHE && k !== MEDIA_CACHE)
           .map((k) => caches.delete(k))
       );
       await self.clients.claim();

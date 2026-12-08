@@ -12,7 +12,7 @@
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-color-scheme: dark)').matches);
     var themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) themeMeta.content = isDark ? '#181715' : '#F7F5F1';
+    if (themeMeta) themeMeta.content = isDark ? '#13161B' : '#F4F6FA';
     var appleMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
     if (appleMeta) appleMeta.content = isDark ? 'black-translucent' : 'default';
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
@@ -21,6 +21,6 @@
     var savedLang = qpLang === 'en' || qpLang === 'ja' ? qpLang : localStorage.getItem('open_climb_lang_v12');
     var initLang = savedLang === 'en' || savedLang === 'ja' ? savedLang : 'ja';
     document.documentElement.lang = initLang;
-    if (initLang === 'en') document.title = 'Open Climb — Interactive Bouldering Map';
+    if (initLang === 'en') document.title = 'B-River 3D — Hita Bouldering Map';
   } catch (_) {}
 })();

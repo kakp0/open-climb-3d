@@ -1,11 +1,11 @@
 {
-  "name": "Open Climb 3D — ボルダリングマップ",
-  "short_name": "Open Climb",
-  "description": "3D ボルダリングジムマップ・オリジナル課題作成・完登記録・初登ランキング",
+  "name": "B-River 3D — 日田 ボルダリングマップ",
+  "short_name": "B-River",
+  "description": "大分・日田 B-River（ビーリバー）3D ボルダリングマップ・オリジナル課題作成・完登記録・初登ランキング",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#181715",
-  "theme_color": "#181715",
+  "background_color": "#13161B",
+  "theme_color": "#13161B",
   "icons": [
     {
       "src": "./icon.svg",

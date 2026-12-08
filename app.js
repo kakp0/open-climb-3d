@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
-import { generateQrSvg, generateQrMatrix } from './qr.js?v=22';
+import { generateQrSvg, generateQrMatrix } from './qr.js?v=24';
+import {
+  BADGE_ICONS,
+  BADGE_ICON_BY_ID,
+  resolveCanonicalBadgeIconId,
+  uiIcon,
+  drawCanvasStampIcon,
+} from './icons.js?v=24';
 import {
   LANG_KEY,
   hasStoredLang,
@@ -23,7 +30,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=22';
+} from './i18n.js?v=24';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -79,7 +86,7 @@ import {
   adminBanUser,
   adminUnbanUser,
   fetchBannedUsers,
-} from './cloud.js?v=22';
+} from './cloud.js?v=24';
 
 // Zero-dependency Popover fallback for Safari 16 / older WebViews (zero third-party CDN!)
 const SUPPORTS_NATIVE_POPOVER =
@@ -142,67 +149,17 @@ const GRADE_BY_IDX = Object.fromEntries(GRADES.map((g) => [g.idx, g]));
 
 // Studio Climber Gradient Presets (8 curated 2-stop OKLCH gradients + unlimited custom mixer)
 const BADGE_COLORS = [
-  { id: 'sunset',   name: 'Terracotta Sunset', c1: '#C84D26', c2: '#F59E0B', angle: 135, hex: '#C84D26:#F59E0B:135' },
+  { id: 'glacier',  name: 'River Blue',        c1: '#1F7AE0', c2: '#38BDF8', angle: 135, hex: '#1F7AE0:#38BDF8:135' },
   { id: 'matcha',   name: 'Kyoto Matcha',      c1: '#15803D', c2: '#34D399', angle: 135, hex: '#15803D:#34D399:135' },
   { id: 'twilight', name: 'Twilight Indigo',   c1: '#4F46E5', c2: '#A855F7', angle: 135, hex: '#4F46E5:#A855F7:135' },
+  { id: 'sunset',   name: 'Terracotta Sunset', c1: '#C84D26', c2: '#F59E0B', angle: 135, hex: '#C84D26:#F59E0B:135' },
   { id: 'sakura',   name: 'Sakura Dusk',       c1: '#DB2777', c2: '#FB923C', angle: 135, hex: '#DB2777:#FB923C:135' },
-  { id: 'glacier',  name: 'Glacier Sky',       c1: '#0284C7', c2: '#38BDF8', angle: 135, hex: '#0284C7:#38BDF8:135' },
   { id: 'solar',    name: 'Solar Ochre',       c1: '#B45309', c2: '#FCD34D', angle: 135, hex: '#B45309:#FCD34D:135' },
   { id: 'volcanic', name: 'Volcanic Rose',     c1: '#BE123C', c2: '#F43F5E', angle: 135, hex: '#BE123C:#F43F5E:135' },
   { id: 'obsidian', name: 'Obsidian Slate',    c1: '#334155', c2: '#64748B', angle: 135, hex: '#334155:#64748B:135' },
 ];
 
-// Cohesive Open Climb 24-Icon Pack (optical-weight inline SVGs, 0 external CDNs!)
-const BADGE_ICONS = [
-  { id: 'initials',  cat: 'climb',  fav: true,  label: 'Initials',       svg: '' },
-  { id: 'summit',    cat: 'climb',  fav: true,  label: 'Summit',         svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19l6.5-11 4.5 7 3-4.5L21 19H3z"/></svg>' },
-  { id: 'hold',      cat: 'climb',  fav: true,  label: 'Pinch Hold',     svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M5 17L7.5 8.5L15 5l4 5.5-2.5 7.5H5z"/><circle cx="13" cy="11" r="1.4" fill="currentColor"/></svg>' },
-  { id: 'carabiner', cat: 'climb',  fav: true,  label: 'Carabiner',      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M9 4h5a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5H9a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"/><path d="M19 9l-3 5"/></svg>' },
-  { id: 'chalkbag',  cat: 'climb',  fav: false, label: 'Chalk Bag',      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10l1.5 11a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2L7 8z"/><path d="M6 8c1-2.5 3-3.5 6-3.5s5 1 6 3.5"/><path d="M10 13h4"/></svg>' },
-  { id: 'shoe',      cat: 'climb',  fav: false, label: 'Climbing Shoe',  svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16c0-4 2-7 5-8l3 3c2 1 5 1.5 7 2.5 1 .5 1 2.5 0 3.5-3 1-8 1-13 1-1.5 0-2-.5-2-2z"/></svg>' },
-  { id: 'hand',      cat: 'climb',  fav: false, label: 'Chalk Hand',     svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a1.5 1.5 0 0 0-3 0v4M15 10V4.5a1.5 1.5 0 0 0-3 0V10M12 10V5.5a1.5 1.5 0 0 0-3 0V12M9 12v-2a1.5 1.5 0 0 0-3 0v5a6 6 0 0 0 6 6h1.5a5.5 5.5 0 0 0 5.5-5.5V11a1.5 1.5 0 0 0-3 0"/></svg>' },
-  { id: 'bolt',      cat: 'climb',  fav: true,  label: 'Flash',          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>' },
-  { id: 'crown',     cat: 'climb',  fav: false, label: 'Crown FA',       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l2-10 4.5 4.5L12 6l2.5 6.5L19 8l2 10H3z"/></svg>' },
-  { id: 'gecko',     cat: 'spirit', fav: true,  label: 'Gecko',          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6" r="2.2"/><path d="M12 8.2v6.3c0 2.5 2 3.5 3.5 4.5M12 10.5l-4-2M12 10.5l4-2M12 14l-4 2.5M12 14l4 2.5"/></svg>' },
-  { id: 'cat',       cat: 'spirit', fav: false, label: 'Cat',            svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10V4l4 3h6l4-3v6a7 7 0 0 1-14 0z"/><circle cx="9.5" cy="11.5" r="1" fill="currentColor"/><circle cx="14.5" cy="11.5" r="1" fill="currentColor"/><path d="M10.5 14.5l1.5 1 1.5-1"/></svg>' },
-  { id: 'fox',       cat: 'spirit', fav: false, label: 'Shiba / Fox',    svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5l4.5 3.5h7L20 5l-1 8.5L12 20l-7-6.5L4 5z"/><circle cx="9.5" cy="12" r="1" fill="currentColor"/><circle cx="14.5" cy="12" r="1" fill="currentColor"/></svg>' },
-  { id: 'bear',      cat: 'spirit', fav: false, label: 'Bear',           svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="2.2"/><circle cx="17" cy="7" r="2.2"/><circle cx="12" cy="13" r="6"/><circle cx="10" cy="12" r=".9" fill="currentColor"/><circle cx="14" cy="12" r=".9" fill="currentColor"/><path d="M10.5 15.2h3"/></svg>' },
-  { id: 'goat',      cat: 'spirit', fav: false, label: 'Ibex Goat',      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9c-1-3.5 1-6 4-6M17 9c1-3.5-1-6-4-6"/><path d="M8 10h8l-1.5 7.5L12 20l-2.5-2.5L8 10z"/></svg>' },
-  { id: 'owl',       cat: 'spirit', fav: false, label: 'Owl',            svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7l3 2h6l3-2v7a6 6 0 0 1-12 0V7z"/><circle cx="9.5" cy="12" r="1.5"/><circle cx="14.5" cy="12" r="1.5"/><path d="M12 14.5l-1 1.5h2l-1-1.5z"/></svg>' },
-  { id: 'spider',    cat: 'spirit', fav: false, label: 'Spider',         svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="2.2"/><circle cx="12" cy="14.5" r="3"/><path d="M9 11l-5-2M9 13.5l-5 1M9 16l-4 3.5M15 11l5-2M15 13.5l5 1M15 16l4 3.5"/></svg>' },
-  { id: 'paw',       cat: 'spirit', fav: false, label: 'Paw',            svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="9.5" r="1.5"/><circle cx="11.5" cy="7" r="1.5"/><circle cx="15.5" cy="8" r="1.5"/><circle cx="17.5" cy="12" r="1.4"/><path d="M8 15.5c0-2 2-3.5 4-3.5s4 1.5 4 3.5-1.5 3.5-4 3.5-4-1.5-4-3.5z"/></svg>' },
-  { id: 'fuji',      cat: 'nature', fav: true,  label: 'Mt. Fuji',       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19l6-11h6l6 11H3z"/><path d="M8 11.5l2 1.5 2-1.5 2 1.5 2-1.5"/></svg>' },
-  { id: 'torii',     cat: 'nature', fav: false, label: 'Torii Gate',     svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6c4 1 12 1 16 0M5 10h14M8 6v14M16 6v14"/></svg>' },
-  { id: 'wave',      cat: 'nature', fav: false, label: 'Wave',           svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15c2-4 5-6 8-6 2.5 0 4 1.5 3.5 3.2-.5 1.5-2.5 1.8-3.5.8"/><path d="M3 18c3 0 5-1.5 9-1.5S18 18 21 18"/></svg>' },
-  { id: 'sakura',    cat: 'nature', fav: false, label: 'Sakura',         svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.8"/><path d="M12 4c2 2.5 2 5 0 6-2-1-2-3.5 0-6zM19.5 9.5c-1.5 2.5-3.8 3.2-5.5 1.8 0-2.2 2.3-3.6 5.5-1.8zM16.5 18.5c-2.8-.6-4.2-2.5-3.4-4.6 2-.8 4.2 1 3.4 4.6zM7.5 18.5c-.8-3.6 1.4-5.4 3.4-4.6.8 2.1-.6 4-3.4 4.6zM4.5 9.5c3.2-1.8 5.5-.4 5.5 1.8-1.7 1.4-4 .7-5.5-1.8z"/></svg>' },
-  { id: 'pine',      cat: 'nature', fav: false, label: 'Pine',           svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l-5 7h3l-4 7h12l-4-7h3l-5-7zM12 17v4"/></svg>' },
-  { id: 'flame',     cat: 'nature', fav: false, label: 'Flame',          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.5 4.2-3 6.5-3 10.5a5 5 0 0 0 10 0c0-3.5-2.5-6-3-8.5-1 1.3-1.8 2.3-2.5 2.8C13 6 12.5 4.5 12 3z"/></svg>' },
-  { id: 'moon',      cat: 'nature', fav: false, label: 'Moon',           svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></svg>' },
-];
-const BADGE_ICON_BY_ID = {
-  ...Object.fromEntries(BADGE_ICONS.map((i) => [i.id, i])),
-  // Legacy v13 fallback so existing 'star' profiles render cleanly!
-  star: { id: 'star', cat: 'climb', fav: false, label: 'First Ascent', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg>' },
-};
-
-// Unified 2D SF-Style Inline UI Icon Helper (Zero OS emojis or inconsistent dingbats anywhere!)
-const UI_ICON_SVGS = {
-  star:    '<polygon points="12 2.2 15.09 8.46 22 9.46 17 14.33 18.18 21.2 12 17.95 5.82 21.2 7 14.33 2 9.46 8.91 8.46 12 2.2" fill="currentColor"/>',
-  bolt:    '<polygon points="13 2 3.8 13.8 11.4 13.8 10.4 22 20.2 10.2 12.6 10.2 13 2" fill="currentColor"/>',
-  check:   '<polyline points="20 6 9 17 4 12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
-  diamond: '<polygon points="12 3 21 12 12 21 3 12" fill="currentColor"/>',
-  crown:   '<path d="M3 18l2-10 4.5 4.5L12 6l2.5 6.5L19 8l2 10H3z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>',
-  shield:  '<path d="M12 2l7 3.5v6c0 5-3.2 8.7-7 10.5-3.8-1.8-7-5.5-7-10.5v-6L12 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><polyline points="9 12 11 14 15 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-  bookmark:'<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" fill="currentColor"/>',
-  trophy:  '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M18 2H6v7a6 6 0 0 0 12 0V2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-  chevR:   '<polyline points="9 18 15 12 9 6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>',
-};
-
-function uiIcon(name, size = 12) {
-  const body = UI_ICON_SVGS[name] || '';
-  if (!body) return '';
-  return `<span class="ui-ico" aria-hidden="true"><svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg></span>`;
-}
+// Official Lucide v1.89.0 (ISC) icon pack & Canvas Path2D stamps imported from ./icons.js
 
 const TAPE_COLORS = [
   { id: 'green',  name: 'Green',  hex: '#16A34A' },
@@ -417,7 +374,7 @@ const state = {
   guestProfile: {
     uid: '',
     name: '',
-    avatarColor: '#C84D26',
+    avatarColor: '#1F7AE0',
     avatarIcon: 'initials',
     useGooglePhoto: false,
     privateLogbook: false,
@@ -763,7 +720,7 @@ function deterministicBadgeColor(seedStr) {
 /** Parse solid (#RRGGBB) OR 2-stop gradient (#RRGGBB:#RRGGBB[:angle]) safely */
 function parseAvatarColor(spec) {
   const clean = sanitizeAvatarColor(spec);
-  if (!clean) return { c1: '#C84D26', c2: null, angle: 135, isGradient: false, token: '#C84D26' };
+  if (!clean) return { c1: '#1F7AE0', c2: null, angle: 135, isGradient: false, token: '#1F7AE0' };
   const parts = clean.split(':');
   const c1 = parts[0];
   const c2 = parts[1] || null;
@@ -940,7 +897,7 @@ function applyThemePreference(pref, persist = true) {
   const dark = getResolvedDark();
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const tc = document.querySelector('meta[name="theme-color"]');
-  if (tc) tc.content = dark ? '#181715' : '#F7F5F1';
+  if (tc) tc.content = dark ? '#13161B' : '#F4F6FA';
   const appleSb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (appleSb) appleSb.content = dark ? 'black-translucent' : 'default';
 
@@ -1088,7 +1045,7 @@ function getCurrentIdentity() {
       googleName: state.cloudUser.googleName || cleanName,
       photo: usePhoto ? sanitizeAvatarPhotoUrl(state.cloudUser.photoURL || '') : '',
       rawGooglePhoto: sanitizeAvatarPhotoUrl(state.cloudUser.photoURL || ''),
-      avatarColor: state.cloudUser.avatarColor || state.guestProfile.avatarColor || '#C84D26',
+      avatarColor: state.cloudUser.avatarColor || state.guestProfile.avatarColor || '#1F7AE0',
       avatarIcon: state.cloudUser.avatarIcon || state.guestProfile.avatarIcon || 'initials',
       useGooglePhoto: usePhoto,
       privateLogbook: Boolean(state.cloudUser.privateLogbook ?? state.guestProfile.privateLogbook),
@@ -1110,7 +1067,7 @@ function getCurrentIdentity() {
     googleName: '',
     photo: '',
     rawGooglePhoto: '',
-    avatarColor: state.guestProfile.avatarColor || '#C84D26',
+    avatarColor: state.guestProfile.avatarColor || '#1F7AE0',
     avatarIcon: state.guestProfile.avatarIcon || 'initials',
     useGooglePhoto: false,
     privateLogbook: Boolean(state.guestProfile.privateLogbook),
@@ -1258,7 +1215,10 @@ function loadLocalStore() {
         state.guestProfile.name = String(g.name).slice(0, 32);
       }
       if (g.uid) state.guestProfile.uid = String(g.uid).slice(0, 64);
-      if (g.avatarColor) state.guestProfile.avatarColor = sanitizeAvatarColor(g.avatarColor) || '#C84D26';
+      if (g.avatarColor) {
+        const cleanAv = sanitizeAvatarColor(g.avatarColor) || '#1F7AE0';
+        state.guestProfile.avatarColor = (!state.guestProfile.name && cleanAv.toUpperCase() === '#C84D26') ? '#1F7AE0' : cleanAv;
+      }
       if (g.avatarIcon) state.guestProfile.avatarIcon = String(g.avatarIcon).slice(0, 24);
       if (typeof g.useGooglePhoto === 'boolean') state.guestProfile.useGooglePhoto = g.useGooglePhoto;
       if (typeof g.privateLogbook === 'boolean') state.guestProfile.privateLogbook = g.privateLogbook;
@@ -1612,13 +1572,13 @@ function buildArchitecturalShell() {
 
 function syncThreeTheme() {
   const dark = getResolvedDark();
-  if (shellMaterials.backMat)      shellMaterials.backMat.color.setHex(dark ? 0x211F1C : 0xD2CDC4);
-  if (shellMaterials.capMat)       shellMaterials.capMat.color.setHex(dark ? 0x2B2824 : 0xE2DDD5);
-  if (shellMaterials.sideMat)      shellMaterials.sideMat.color.setHex(dark ? 0x262420 : 0xDAD5CD);
-  if (shellMaterials.panelBackMat) shellMaterials.panelBackMat.color.setHex(dark ? 0x262420 : 0xDAD5CD);
-  if (shellMaterials.plinthMat)    shellMaterials.plinthMat.color.setHex(dark ? 0x141311 : 0x3A3631);
+  if (shellMaterials.backMat)      shellMaterials.backMat.color.setHex(dark ? 0x1A1F27 : 0xD2DAE4);
+  if (shellMaterials.capMat)       shellMaterials.capMat.color.setHex(dark ? 0x222832 : 0xE2E8F0);
+  if (shellMaterials.sideMat)      shellMaterials.sideMat.color.setHex(dark ? 0x1E242D : 0xD8E0EA);
+  if (shellMaterials.panelBackMat) shellMaterials.panelBackMat.color.setHex(dark ? 0x1E242D : 0xD8E0EA);
+  if (shellMaterials.plinthMat)    shellMaterials.plinthMat.color.setHex(dark ? 0x11151B : 0x333B47);
   if (shellMaterials.seamMat) {
-    shellMaterials.seamMat.color.setHex(dark ? 0xEAE4DA : 0x6B6256);
+    shellMaterials.seamMat.color.setHex(dark ? 0xE2ECF8 : 0x5E6A7A);
     shellMaterials.seamMat.opacity = dark ? 0.20 : 0.24;
   }
 }
@@ -1767,7 +1727,7 @@ function openHoldLookup(hold) {
   state.lookupPanelId = pid;
   if (prevPid && prevPid !== pid) redrawPanelCanvas(prevPid);
   redrawPanelCanvas(pid);
-  fireHoldShockwave(hold.id, '#E56C44', false);
+  fireHoldShockwave(hold.id, '#4DA3FF', false);
   haptic(8);
   renderHoldLookupCallout();
 }
@@ -1845,7 +1805,7 @@ function redrawPanelCanvas(pid) {
       ctx.strokeStyle = 'rgba(17, 17, 16, 0.92)';
       ctx.lineWidth = Math.max(8, W * 0.009);
       ctx.stroke();
-      ctx.strokeStyle = '#E56C44';
+      ctx.strokeStyle = '#4DA3FF';
       ctx.lineWidth = Math.max(4.2, W * 0.0046);
       ctx.stroke();
       ctx.restore();
@@ -4215,7 +4175,7 @@ function exitSetterMode(restorePrevious = true) {
 // ============================================================================
 // CLEAN QR SHARING, STORY SEND CARD PNG GENERATOR (IDEA-2) & PLACARDS
 // ============================================================================
-function safeFileSlug(str, fallback = 'open-climb') {
+function safeFileSlug(str, fallback = 'b-river') {
   const cleaned = String(str || '')
     .trim()
     .replace(/[/\\?%*:|"<>#\s]+/g, '-')
@@ -4362,50 +4322,6 @@ function activateShareMode(mode, instant = false) {
   if (isCard) renderStoryCardCanvas();
 }
 
-/** Crisp 2D Canvas vector icon stamps for PNG exports (Zero OS emoji fallback!) */
-function drawCanvasStampIcon(ctx, kind, cx, cy, r, color) {
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-  ctx.beginPath();
-  if (kind === 'star') {
-    for (let i = 0; i < 10; i++) {
-      const ang = -Math.PI / 2 + (i * Math.PI) / 5;
-      const rad = i % 2 === 0 ? r : r * 0.44;
-      const x = cx + Math.cos(ang) * rad;
-      const y = cy + Math.sin(ang) * rad;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'bolt') {
-    ctx.moveTo(cx + r * 0.12, cy - r);
-    ctx.lineTo(cx - r * 0.72, cy + r * 0.12);
-    ctx.lineTo(cx - r * 0.04, cy + r * 0.12);
-    ctx.lineTo(cx - r * 0.18, cy + r);
-    ctx.lineTo(cx + r * 0.72, cy - r * 0.12);
-    ctx.lineTo(cx + r * 0.06, cy - r * 0.12);
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'check') {
-    ctx.lineWidth = Math.max(2, r * 0.28);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.moveTo(cx - r * 0.65, cy + r * 0.02);
-    ctx.lineTo(cx - r * 0.16, cy + r * 0.52);
-    ctx.lineTo(cx + r * 0.72, cy - r * 0.46);
-    ctx.stroke();
-  } else if (kind === 'diamond') {
-    ctx.moveTo(cx, cy - r * 0.85);
-    ctx.lineTo(cx + r * 0.85, cy);
-    ctx.lineTo(cx, cy + r * 0.85);
-    ctx.lineTo(cx - r * 0.85, cy);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 function drawRoundedRectPath(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
@@ -4453,10 +4369,10 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
   canvas.height = H;
   const ctx = canvas.getContext('2d');
 
-  // Obsidian background gradient
+  // River Slate Obsidian background gradient
   const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-  bgGrad.addColorStop(0, '#22201D');
-  bgGrad.addColorStop(1, '#121110');
+  bgGrad.addColorStop(0, '#1C222C');
+  bgGrad.addColorStop(1, '#0F1318');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, W, H);
 
@@ -4468,18 +4384,18 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
     const sess = computeTodaySessionStats();
     const pad = Math.round(72 * S);
 
-    ctx.fillStyle = '#E56C44';
+    ctx.fillStyle = '#4DA3FF';
     ctx.font = `700 ${Math.round(32 * S)}px ${fontStack}`;
-    ctx.fillText('OPEN CLIMB 3D', pad, Math.round(130 * S));
+    ctx.fillText('B-RIVER 3D · HITA', pad, Math.round(130 * S));
 
-    ctx.fillStyle = '#F5F2EC';
+    ctx.fillStyle = '#F3F6FA';
     ctx.font = `800 ${Math.round(72 * S)}px ${fontStack}`;
     ctx.fillText(t('session.todayTitle'), pad, Math.round(230 * S));
 
     const dateStr = new Intl.DateTimeFormat(getLang() === 'ja' ? 'ja-JP' : 'en-US', {
       year: 'numeric', month: 'short', day: 'numeric',
     }).format(new Date());
-    ctx.fillStyle = '#A9A298';
+    ctx.fillStyle = '#9CA7B8';
     ctx.font = `600 ${Math.round(32 * S)}px ${fontStack}`;
     ctx.fillText(`${me.name} · ${dateStr}`, pad, Math.round(290 * S));
 
@@ -4488,16 +4404,16 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
     const cardW = W - pad * 2;
     const cardH = Math.round((isPost ? 420 : 540) * S);
     drawRoundedRectPath(ctx, pad, cardY, cardW, cardH, Math.round(36 * S));
-    ctx.fillStyle = '#2A2723';
+    ctx.fillStyle = '#222934';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(245,242,236,0.12)';
+    ctx.strokeStyle = 'rgba(235,244,255,0.12)';
     ctx.lineWidth = Math.max(1, 2 * S);
     ctx.stroke();
 
     const cols = [
       { val: String(sess.tops), lbl: t('profile.statTopped'), col: '#34B574' },
       { val: String(sess.flashes), lbl: t('ascent.flashTitle').split('（')[0], col: '#F5BA47' },
-      { val: sess.bestGradeIdx >= 0 ? getGradeInfo(sess.bestGradeIdx).short : '—', lbl: t('profile.statBest'), col: '#E56C44' },
+      { val: sess.bestGradeIdx >= 0 ? getGradeInfo(sess.bestGradeIdx).short : '—', lbl: t('profile.statBest'), col: '#4DA3FF' },
     ];
     cols.forEach((c, idx) => {
       const cx = pad + (cardW / 3) * (idx + 0.5);
@@ -4505,7 +4421,7 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
       ctx.fillStyle = c.col;
       ctx.font = `800 ${Math.round(92 * S)}px ${fontStack}`;
       ctx.fillText(c.val, cx, cardY + Math.round(cardH * 0.48));
-      ctx.fillStyle = '#A9A298';
+      ctx.fillStyle = '#9CA7B8';
       ctx.font = `600 ${Math.round(30 * S)}px ${fontStack}`;
       ctx.fillText(c.lbl, cx, cardY + Math.round(cardH * 0.72));
     });
@@ -4516,14 +4432,14 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
     for (const item of sess.items.slice(0, isPost ? 4 : 7)) {
       const g = getGradeInfo(item.gradeIndex);
       drawRoundedRectPath(ctx, pad, ly - Math.round(38 * S), Math.round(126 * S), Math.round(52 * S), Math.round(14 * S));
-      ctx.fillStyle = '#35312C';
+      ctx.fillStyle = '#2C3442';
       ctx.fill();
-      ctx.fillStyle = '#F5F2EC';
+      ctx.fillStyle = '#F3F6FA';
       ctx.font = `700 ${Math.round(26 * S)}px ${fontStack}`;
       ctx.textAlign = 'center';
       ctx.fillText(g.short, pad + Math.round(63 * S), ly - Math.round(3 * S));
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#F5F2EC';
+      ctx.fillStyle = '#F3F6FA';
       ctx.font = `600 ${Math.round(32 * S)}px ${fontStack}`;
       ctx.fillText(String(item.name || '').slice(0, 22), pad + Math.round(148 * S), ly - Math.round(2 * S));
       ly += Math.round(76 * S);
@@ -4535,7 +4451,7 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
     gymUrl.search = '';
     gymUrl.hash = '';
     drawQrOnCanvas(ctx, gymUrl.toString(), W - pad - qrSz, H - pad - qrSz, qrSz);
-    ctx.fillStyle = '#A9A298';
+    ctx.fillStyle = '#9CA7B8';
     ctx.font = `600 ${Math.round(28 * S)}px ${fontStack}`;
     ctx.fillText(t('card.scanFooter'), pad, H - pad - Math.round(42 * S));
     return canvas;
@@ -4550,11 +4466,11 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
   const photoW = W - pad * 2;
 
   // Brand header
-  ctx.fillStyle = '#E56C44';
+  ctx.fillStyle = '#4DA3FF';
   ctx.font = `700 ${Math.round(30 * S)}px ${fontStack}`;
-  ctx.fillText('OPEN CLIMB 3D', pad, Math.round(108 * S));
+  ctx.fillText('B-RIVER 3D · HITA', pad, Math.round(108 * S));
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#A9A298';
+  ctx.fillStyle = '#9CA7B8';
   ctx.font = `600 ${Math.round(28 * S)}px ${fontStack}`;
   ctx.fillText(getWallLabel(route.focus), W - pad, Math.round(108 * S));
   ctx.textAlign = 'left';
@@ -4578,7 +4494,7 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
   ctx.save();
   drawRoundedRectPath(ctx, pad, photoTop, photoW, photoH, Math.round(36 * S));
   ctx.clip();
-  ctx.fillStyle = '#181715';
+  ctx.fillStyle = '#13161B';
   ctx.fillRect(pad, photoTop, photoW, photoH);
 
   if (rt && rt.brightCanvas) {
@@ -4700,15 +4616,15 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
     gp.addColorStop(1, avParsed.c2);
     ctx.fillStyle = gp;
   } else {
-    ctx.fillStyle = avParsed.c1 || '#C84D26';
+    ctx.fillStyle = avParsed.c1 || '#1F7AE0';
   }
   ctx.fill();
-  ctx.fillStyle = computeAvatarInk(me.avatarColor || '#C84D26');
+  ctx.fillStyle = computeAvatarInk(me.avatarColor || '#1F7AE0');
   ctx.fillText(gText, pad + Math.round(22 * S), footY + Math.round(45 * S));
 
   // Route Name
   const maxTextW = W - pad * 2 - qrSz - Math.round(36 * S);
-  ctx.fillStyle = '#F5F2EC';
+  ctx.fillStyle = '#F3F6FA';
   ctx.font = `800 ${Math.round(52 * S)}px ${fontStack}`;
   let titleStr = String(route.name || '');
   while (titleStr.length > 4 && ctx.measureText(titleStr).width > maxTextW) {
@@ -4718,7 +4634,7 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
   ctx.fillText(titleStr, pad, footY + Math.round(134 * S));
 
   // Climber / Setter footer (measured width truncation so CJK names never collide with the QR code!)
-  ctx.fillStyle = '#A9A298';
+  ctx.fillStyle = '#9CA7B8';
   ctx.font = `600 ${Math.round(28 * S)}px ${fontStack}`;
   const rawSub = (st === 'top' || st === 'zone') && (me.isLinked || me.hasCustomName)
     ? `${me.name} · ${t('card.scanFooter')}`
@@ -4761,7 +4677,7 @@ async function downloadStoryCardPng() {
   const slug = state.shareSessionMode
     ? 'today-session'
     : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
-  triggerBlobDownload(blob, `open-climb-${slug}.png`);
+  triggerBlobDownload(blob, `b-river-${slug}.png`);
   showToast(t('card.savedToast'), 1800, { allowOverModal: true });
 }
 
@@ -4772,12 +4688,12 @@ async function shareStoryCardImage() {
     return;
   }
   const slug = state.shareSessionMode ? 'session' : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
-  const file = new File([blob], `open-climb-${slug}.png`, { type: 'image/png' });
+  const file = new File([blob], `b-river-${slug}.png`, { type: 'image/png' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({
         files: [file],
-        title: state.shareSessionMode ? t('session.todayTitle') : (state.shareRouteObj?.name || 'Open Climb 3D'),
+        title: state.shareSessionMode ? t('session.todayTitle') : (state.shareRouteObj?.name || 'B-River 3D'),
       });
       return;
     } catch (err) {
@@ -4898,13 +4814,13 @@ function buildGymPlacardSvg(url, wallTitle) {
   const placardTitle = getLang() === 'ja' ? wallTitle : wallTitle.toUpperCase();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 760" width="600" height="760">
   <rect width="600" height="760" rx="36" fill="#FFFFFF"/>
-  <rect x="14" y="14" width="572" height="732" rx="28" fill="none" stroke="#E5E0D8" stroke-width="3"/>
-  <text x="300" y="78" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="700" letter-spacing="3" fill="#BC4620">OPEN CLIMB 3D</text>
-  <text x="300" y="138" text-anchor="middle" font-family='${placardFont}' font-size="46" font-weight="800" fill="#1C1917">${escapeHtml(placardTitle)}</text>
-  <rect x="92" y="176" width="416" height="416" rx="22" fill="#FFFFFF" stroke="#ECE8E1" stroke-width="2"/>
+  <rect x="14" y="14" width="572" height="732" rx="28" fill="none" stroke="#DCE3EC" stroke-width="3"/>
+  <text x="300" y="78" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="700" letter-spacing="3" fill="#0B68CC">B-RIVER 3D · HITA</text>
+  <text x="300" y="138" text-anchor="middle" font-family='${placardFont}' font-size="46" font-weight="800" fill="#141922">${escapeHtml(placardTitle)}</text>
+  <rect x="92" y="176" width="416" height="416" rx="22" fill="#FFFFFF" stroke="#E4EAF2" stroke-width="2"/>
   <svg x="110" y="194" width="380" height="380" viewBox="${vb}">${qrInner}</svg>
-  <text x="300" y="654" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="600" fill="#1C1917">${escapeHtml(t('gymQr.placardLine1'))}</text>
-  <text x="300" y="694" text-anchor="middle" font-family='${placardFont}' font-size="17" font-weight="500" fill="#5E5851">${escapeHtml(t('gymQr.placardLine2'))}</text>
+  <text x="300" y="654" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="600" fill="#141922">${escapeHtml(t('gymQr.placardLine1'))}</text>
+  <text x="300" y="694" text-anchor="middle" font-family='${placardFont}' font-size="17" font-weight="500" fill="#4F5A6B">${escapeHtml(t('gymQr.placardLine2'))}</text>
 </svg>`;
 }
 
@@ -7944,6 +7860,7 @@ function renderBadgeIconAllGrid() {
   const grid = document.getElementById('badge-icon-all-grid');
   if (!grid) return;
   const me = getCurrentIdentity();
+  const activeIconId = resolveCanonicalBadgeIconId(me.avatarIcon);
   const cat = state.badgeIconCat || 'all';
   grid.innerHTML = '';
   for (const ic of BADGE_ICONS) {
@@ -7952,7 +7869,7 @@ function renderBadgeIconAllGrid() {
     b.type = 'button';
     b.className = 'badge-icon-opt badge-icon-btn';
     b.dataset.badgeIcon = ic.id;
-    b.setAttribute('aria-pressed', String(ic.id === me.avatarIcon));
+    b.setAttribute('aria-pressed', String(ic.id === activeIconId));
     b.setAttribute('aria-label', t('settings.badgeIconOptAria', { name: getBadgeIconName(ic.id) }));
     b.title = getBadgeIconName(ic.id);
     b.innerHTML = ic.svg ? ic.svg : 'Aa';
@@ -7966,12 +7883,13 @@ function renderBadgeIconAllGrid() {
 
 function renderBadgeCustomizerState() {
   const me = getCurrentIdentity();
+  const activeIconId = resolveCanonicalBadgeIconId(me.avatarIcon);
   const normCurrent = String(me.avatarColor || '').toUpperCase();
   for (const b of document.querySelectorAll('#badge-color-picker [data-badge-color]')) {
     b.setAttribute('aria-pressed', String(String(b.dataset.badgeColor || '').toUpperCase() === normCurrent));
   }
   for (const b of document.querySelectorAll('#badge-icon-picker [data-badge-icon], #badge-icon-all-grid [data-badge-icon]')) {
-    b.setAttribute('aria-pressed', String(b.dataset.badgeIcon === me.avatarIcon));
+    b.setAttribute('aria-pressed', String(b.dataset.badgeIcon === activeIconId));
   }
 
   // Sync progressive custom 2-stop gradient inputs
@@ -8182,7 +8100,7 @@ function wipeAllUserScopedState({ clearLocalRoutes = true } = {}) {
   state.guestProfile = {
     uid: 'guest_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
     name: '',
-    avatarColor: '#C84D26',
+    avatarColor: '#1F7AE0',
     avatarIcon: 'initials',
     useGooglePhoto: false,
     privateLogbook: false,
@@ -9078,8 +8996,8 @@ function renderAccountModalStats() {
 
 function exportLogbookJson() {
   const payload = {
-    app: 'Open Climb 3D',
-    version: 11,
+    app: 'B-River 3D',
+    version: 12,
     exportedAt: new Date().toISOString(),
     profile: state.guestProfile,
     prefs: state.prefs,
@@ -9087,7 +9005,7 @@ function exportLogbookJson() {
     localRoutes: state.routes.filter((r) => r.source === 'local'),
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  triggerBlobDownload(blob, `open-climb-logbook-${new Date().toISOString().slice(0, 10)}.json`);
+  triggerBlobDownload(blob, `b-river-logbook-${new Date().toISOString().slice(0, 10)}.json`);
   showToast(t('toast.exportedJson'), 2200, { allowOverModal: true });
 }
 
@@ -9167,7 +9085,7 @@ async function handleResetLocalCache() {
 
   // MED-6: For signed-in Google users, immediately restore synced profile & lists instead of leaving them blank!
   if (activeGoogleUser) {
-    state.guestProfile.avatarColor = activeGoogleUser.avatarColor || '#C84D26';
+    state.guestProfile.avatarColor = activeGoogleUser.avatarColor || '#1F7AE0';
     state.guestProfile.avatarIcon = activeGoogleUser.avatarIcon || 'initials';
     state.guestProfile.useGooglePhoto = Boolean(activeGoogleUser.useGooglePhoto);
     state.guestProfile.privateLogbook = Boolean(activeGoogleUser.privateLogbook);
@@ -9987,18 +9905,18 @@ function openSafePrintWindow({ title, gridClass = 'page-grid', items = [], singl
   }
   try { w.opener = null; } catch (_) {}
   const d = w.document;
-  d.title = String(title || 'Open Climb 3D');
+  d.title = String(title || 'B-River 3D');
   const style = d.createElement('style');
   style.textContent = singleSvg
     ? 'body{margin:0;display:grid;place-items:center;min-height:100vh;background:#fff}svg{width:min(92vw,560px);height:auto}@media print{body{background:#fff}}'
-    : `body{margin:0;padding:18px;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans',sans-serif;background:#fff;color:#1c1917}
+    : `body{margin:0;padding:18px;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans',sans-serif;background:#fff;color:#141922}
        .page-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
        .sticker-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-       .card{border:1px solid #e5e0d8;border-radius:16px;padding:14px;text-align:center;break-inside:avoid}
+       .card{border:1px solid #dce3ec;border-radius:16px;padding:14px;text-align:center;break-inside:avoid}
        .card svg{width:100%;height:auto;max-width:340px;display:block;margin:0 auto}
-       .st-grade{display:inline-block;padding:2px 8px;border-radius:99px;background:#bc4620;color:#fff;font-weight:700;font-size:12px}
+       .st-grade{display:inline-block;padding:2px 8px;border-radius:99px;background:#0e6ed6;color:#fff;font-weight:700;font-size:12px}
        .st-name{font-weight:700;font-size:13px;margin:6px 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-       .st-sub{font-size:11px;color:#5e5851}
+       .st-sub{font-size:11px;color:#4f5a6b}
        @media print{@page{margin:10mm}}`;
   d.head.appendChild(style);
   d.body.innerHTML = '';
@@ -10125,7 +10043,7 @@ async function renderAdminModalBody() {
         u.search = id === 'all' ? '' : `?wall=${id.toUpperCase()}`;
         return { svg: buildGymPlacardSvg(u.toString(), lbl) };
       });
-      openSafePrintWindow({ title: 'Open Climb 3D — All Walls QR', gridClass: 'page-grid', items });
+      openSafePrintWindow({ title: 'B-River 3D — All Walls QR', gridClass: 'page-grid', items });
     });
     body.appendChild(allBtn);
 
@@ -10144,7 +10062,7 @@ async function renderAdminModalBody() {
           sub: getWallLabel(r.focus),
         };
       });
-      openSafePrintWindow({ title: 'Open Climb 3D — Climb Stickers', gridClass: 'sticker-grid', items });
+      openSafePrintWindow({ title: 'B-River 3D — Climb Stickers', gridClass: 'sticker-grid', items });
     });
     body.appendChild(stBtn);
     return;
@@ -11072,7 +10990,7 @@ async function boot() {
 
   document.getElementById('native-share-btn').addEventListener('click', async () => {
     const url = document.getElementById('share-url-input').value;
-    let title = 'Open Climb 3D';
+    let title = 'B-River 3D';
     if (state.shareProfileMode) {
       title = `${getCurrentIdentity().name} · ${t('crew.shareProfileTitle')}`;
     } else {
@@ -11088,7 +11006,7 @@ async function boot() {
       : (state.shareRouteObj?.name || getActiveRoute()?.name || 'climb');
     const slug = safeFileSlug(baseName, 'qr');
     const blob = new Blob([svgHtml], { type: 'image/svg+xml' });
-    triggerBlobDownload(blob, `open-climb-${slug}.svg`);
+    triggerBlobDownload(blob, `b-river-${slug}.svg`);
   });
 
   // 2-Tab Profile Sheet (Logbook | Settings) + WAI-ARIA Arrow Keys + Share Profile QR + Today Session Share
@@ -11491,7 +11409,7 @@ async function boot() {
   document.getElementById('gym-qr-download-btn').addEventListener('click', () => {
     const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;
     const blob = new Blob([svgHtml], { type: 'image/svg+xml' });
-    triggerBlobDownload(blob, `open-climb-placard-${safeFileSlug(state.gymQrWall, 'wall')}.svg`);
+    triggerBlobDownload(blob, `b-river-placard-${safeFileSlug(state.gymQrWall, 'wall')}.svg`);
   });
   document.getElementById('gym-qr-print-btn').addEventListener('click', () => {
     const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;

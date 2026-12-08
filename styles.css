@@ -1,10 +1,9 @@
 /* ============================================================================
-   Open Climb 3D (v11) — "Apple Liquid Glass · Obsidian Dark First"
-   - Dark-Mode-First warm obsidian studio (#181715 / #22201D) with full Light
-     Mode (#F7F5F1 Warm Chalk) and System support via modern CSS light-dark()
-   - Muted Apple Metallics (Champagne Gold FA, Platinum Silver 2nd, Burnished
-     Bronze 3rd), 1-tap Leaderboard strip, 0px post-top ⚡ Flash morph,
-     Chronological Leaderboards, and Single-Scroll Personal Collection
+   B-River 3D (Hita, Ōita) — "Apple Liquid Glass · Cool River Blue & Obsidian"
+   - Dark-Mode-First River Slate Obsidian (#13161B / #1C2028) with full Light
+     Mode (#F4F6FA Cool Stone) and System support via modern CSS light-dark()
+   - Cool River Blue accents (#1F7AE0 / #4DA3FF Dark, #0B68CC / #0E6ED6 Light),
+     Muted Apple Metallics, 1-tap Leaderboards, and Personal Collection
    ============================================================================ */
 
 :root {
@@ -56,48 +55,48 @@
 
 :root {
 
-  /* ---- Warm Obsidian (Dark Default) & Warm Chalk (Light) Studio Surfaces ---- */
-  --stage-bg-top: light-dark(#F4F2EE, #1D1B19);
-  --stage-bg-bot: light-dark(#E6E2DA, #121110);
+  /* ---- River Slate Obsidian (Dark Default) & Cool Stone (Light) Studio Surfaces ---- */
+  --stage-bg-top: light-dark(#F2F5FA, #171B22);
+  --stage-bg-bot: light-dark(#E2E8F0, #0F1217);
 
-  --surface:        light-dark(#F7F5F1, #181715);
-  --surface-card:   light-dark(#FFFFFF, #22201D);
-  --surface-subtle: light-dark(#ECE8E1, #2A2723);
-  --surface-raised: light-dark(#E3DFD7, #35312C);
+  --surface:        light-dark(#F4F6FA, #13161B);
+  --surface-card:   light-dark(#FFFFFF, #1C2028);
+  --surface-subtle: light-dark(#E8EDF4, #252B35);
+  --surface-raised: light-dark(#DDE4EE, #2F3744);
 
   /* ---- Elevated Active Segment Pill (Fixes Dark Mode inverted elevation!) ---- */
-  --seg-active-bg:     light-dark(#FFFFFF, #3C3833);
+  --seg-active-bg:     light-dark(#FFFFFF, #363F4D);
   --seg-active-shadow: light-dark(
-                         0 2px 7px rgba(28, 25, 23, 0.12),
-                         0 2px 8px rgba(0, 0, 0, 0.42)
+                         0 2px 7px rgba(20, 25, 34, 0.12),
+                         0 2px 8px rgba(0, 0, 0, 0.44)
                        ),
-                       0 0 0 0.5px light-dark(rgba(28, 25, 23, 0.06), rgba(255, 255, 255, 0.12));
+                       0 0 0 0.5px light-dark(rgba(20, 25, 34, 0.06), rgba(235, 242, 255, 0.12));
 
   /* ---- Luminous Apple Liquid Glass ---- */
-  --glass-bg:      light-dark(rgba(255, 255, 255, 0.76), rgba(32, 30, 27, 0.78));
-  --glass-bg-hov:  light-dark(rgba(255, 255, 255, 0.90), rgba(44, 41, 37, 0.88));
-  --glass-ink:     light-dark(#1C1917, #F5F2EC);
-  --glass-muted:   light-dark(rgba(28, 25, 23, 0.62), rgba(245, 242, 236, 0.68));
-  --glass-rim-hi:  light-dark(rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.24));
-  --glass-rim-lo:  light-dark(rgba(28, 25, 23, 0.10), rgba(0, 0, 0, 0.36));
+  --glass-bg:      light-dark(rgba(255, 255, 255, 0.78), rgba(24, 29, 37, 0.80));
+  --glass-bg-hov:  light-dark(rgba(255, 255, 255, 0.92), rgba(36, 43, 54, 0.90));
+  --glass-ink:     light-dark(#141922, #F3F6FA);
+  --glass-muted:   light-dark(rgba(20, 25, 34, 0.62), rgba(243, 246, 250, 0.68));
+  --glass-rim-hi:  light-dark(rgba(255, 255, 255, 0.96), rgba(235, 244, 255, 0.24));
+  --glass-rim-lo:  light-dark(rgba(20, 25, 34, 0.10), rgba(0, 0, 0, 0.38));
 
-  /* ---- Warm Espresso / Ivory Ink & Calibrated WCAG AA Separators ---- */
-  --text-primary:   light-dark(#1C1917, #F5F2EC);
-  --text-secondary: light-dark(#5E5851, #A9A298);
-  --text-tertiary:  light-dark(#635D56, #9B948A);
+  /* ---- Cool Slate / Alabaster Ink & Calibrated WCAG AA Separators ---- */
+  --text-primary:   light-dark(#141922, #F3F6FA);
+  --text-secondary: light-dark(#4F5A6B, #9CA7B8);
+  --text-tertiary:  light-dark(#5C6778, #8E99AA);
 
-  --rule:        light-dark(rgba(28, 25, 23, 0.08), rgba(245, 242, 236, 0.10));
-  --rule-strong: light-dark(rgba(28, 25, 23, 0.14), rgba(245, 242, 236, 0.18));
+  --rule:        light-dark(rgba(20, 25, 34, 0.08), rgba(235, 242, 255, 0.10));
+  --rule-strong: light-dark(rgba(20, 25, 34, 0.14), rgba(235, 242, 255, 0.18));
 
-  /* ---- Split Accent: Luminous Text vs WCAG AA Solid Button Fills (4.5:1+) ---- */
-  --accent:            light-dark(#B8441F, #E56C44);
-  --accent-fill:       light-dark(#BC4620, #C84D26);
-  --accent-fill-hover: light-dark(#A43B19, #D8582F);
+  /* ---- Split Cool River Blue Accent: Luminous Text vs WCAG AA Solid Button Fills (4.5:1+) ---- */
+  --accent:            light-dark(#0B68CC, #4DA3FF);
+  --accent-fill:       light-dark(#0E6ED6, #1F7AE0);
+  --accent-fill-hover: light-dark(#095CB8, #2E89EE);
   --accent-ink:        #FFFFFF;
-  --accent-soft:       light-dark(rgba(188, 70, 32, 0.11), rgba(229, 108, 68, 0.18));
+  --accent-soft:       light-dark(rgba(14, 110, 214, 0.11), rgba(77, 163, 255, 0.18));
 
-  --ink-pill-bg:  light-dark(#1C1917, #F5F2EC);
-  --ink-pill-ink: light-dark(#FFFFFF, #1C1917);
+  --ink-pill-bg:  light-dark(#141922, #F3F6FA);
+  --ink-pill-ink: light-dark(#FFFFFF, #141922);
 
   /* ---- Calibrated Ascent & Flash States (Strict WCAG AA 4.5:1+ on #FFFFFF fills!) ---- */
   --status-top:       light-dark(#1A7548, #34B574);
@@ -183,31 +182,31 @@
 /* Fallback color tokens for Safari < 17.5 / browsers without CSS light-dark() */
 @supports not (color: light-dark(white, black)) {
   :root {
-    --stage-bg-top: #1D1B19;
-    --stage-bg-bot: #121110;
-    --surface: #181715;
-    --surface-card: #22201D;
-    --surface-subtle: #2A2723;
-    --surface-raised: #35312C;
-    --seg-active-bg: #3C3833;
-    --seg-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
-    --glass-bg: rgba(32, 30, 27, 0.84);
-    --glass-bg-hov: rgba(44, 41, 37, 0.92);
-    --glass-ink: #F5F2EC;
-    --glass-muted: rgba(245, 242, 236, 0.68);
-    --glass-rim-hi: rgba(255, 255, 255, 0.22);
-    --glass-rim-lo: rgba(0, 0, 0, 0.36);
-    --text-primary: #F5F2EC;
-    --text-secondary: #A9A298;
-    --text-tertiary: #9B948A;
-    --rule: rgba(245, 242, 236, 0.10);
-    --rule-strong: rgba(245, 242, 236, 0.18);
-    --accent: #E56C44;
-    --accent-fill: #C84D26;
-    --accent-fill-hover: #D8582F;
-    --accent-soft: rgba(229, 108, 68, 0.18);
-    --ink-pill-bg: #F5F2EC;
-    --ink-pill-ink: #1C1917;
+    --stage-bg-top: #171B22;
+    --stage-bg-bot: #0F1217;
+    --surface: #13161B;
+    --surface-card: #1C2028;
+    --surface-subtle: #252B35;
+    --surface-raised: #2F3744;
+    --seg-active-bg: #363F4D;
+    --seg-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.44);
+    --glass-bg: rgba(24, 29, 37, 0.86);
+    --glass-bg-hov: rgba(36, 43, 54, 0.94);
+    --glass-ink: #F3F6FA;
+    --glass-muted: rgba(243, 246, 250, 0.68);
+    --glass-rim-hi: rgba(235, 244, 255, 0.22);
+    --glass-rim-lo: rgba(0, 0, 0, 0.38);
+    --text-primary: #F3F6FA;
+    --text-secondary: #9CA7B8;
+    --text-tertiary: #8E99AA;
+    --rule: rgba(235, 242, 255, 0.10);
+    --rule-strong: rgba(235, 242, 255, 0.18);
+    --accent: #4DA3FF;
+    --accent-fill: #1F7AE0;
+    --accent-fill-hover: #2E89EE;
+    --accent-soft: rgba(77, 163, 255, 0.18);
+    --ink-pill-bg: #F3F6FA;
+    --ink-pill-ink: #141922;
     --status-top: #34B574;
     --status-top-fill: #1B7D49;
     --status-top-bg: rgba(52, 181, 116, 0.17);
@@ -747,9 +746,15 @@ body[data-mode="create"] #top-bar-create > * {
 .brand-plate {
   display: inline-flex;
   align-items: center;
-  gap: 0.48rem;
+  gap: 0.52rem;
   min-height: 40px;
   padding: 0 0.92rem 0 0.72rem;
+  flex-shrink: 0;
+}
+
+.brand-plate .brand-glyph {
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
 
@@ -1110,23 +1115,23 @@ body[data-mode="create"] .setter-wall-strip .wall-track {
   font-weight: 600;
 }
 
-/* Detached Circular Warm Terracotta '+' Orb (WCAG AA solid fill) */
+/* Detached Circular Cool River Blue '+' Orb (WCAG AA solid fill) */
 .set-orb-btn {
   flex: 0 0 auto;
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: linear-gradient(155deg, light-dark(#D85D35, #D95A30), var(--accent-fill));
+  background: linear-gradient(155deg, light-dark(#2486F2, #3292FA), var(--accent-fill));
   color: #FFFFFF;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 22px light-dark(rgba(204, 82, 43, 0.34), rgba(0, 0, 0, 0.52)),
-              inset 0 1px 0.5px rgba(255, 255, 255, 0.32);
+  box-shadow: 0 8px 22px light-dark(rgba(14, 110, 214, 0.34), rgba(0, 0, 0, 0.56)),
+              inset 0 1px 0.5px rgba(255, 255, 255, 0.34);
 }
 
 .set-orb-btn:hover {
-  background: linear-gradient(155deg, #E0643B, var(--accent-fill-hover));
+  background: linear-gradient(155deg, #3A99FF, var(--accent-fill-hover));
 }
 
 /* ============================================================================
@@ -3950,7 +3955,7 @@ dialog[data-closing]::backdrop {
 }
 
 .ascent-person-btn.is-me {
-  background: light-dark(rgba(204, 82, 43, 0.06), rgba(229, 108, 68, 0.10));
+  background: light-dark(rgba(14, 110, 214, 0.06), rgba(77, 163, 255, 0.11));
 }
 
 .ascent-person-main {
@@ -4014,7 +4019,7 @@ dialog[data-closing]::backdrop {
   padding: 0.56rem 0.78rem;
   border-radius: 13px;
   background: var(--accent-soft);
-  border: 1px solid light-dark(rgba(204, 82, 43, 0.22), rgba(229, 108, 68, 0.32));
+  border: 1px solid light-dark(rgba(14, 110, 214, 0.24), rgba(77, 163, 255, 0.34));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4700,12 +4705,12 @@ dialog[data-closing]::backdrop {
 }
 
 .lang-choice-card.is-recommended {
-  border-color: light-dark(rgba(204, 82, 43, 0.42), rgba(229, 108, 68, 0.52));
-  background: light-dark(rgba(204, 82, 43, 0.05), rgba(229, 108, 68, 0.10));
+  border-color: light-dark(rgba(14, 110, 214, 0.42), rgba(77, 163, 255, 0.52));
+  background: light-dark(rgba(14, 110, 214, 0.05), rgba(77, 163, 255, 0.10));
 }
 
 .lang-choice-card.is-recommended:hover {
-  background: light-dark(rgba(204, 82, 43, 0.10), rgba(229, 108, 68, 0.16));
+  background: light-dark(rgba(14, 110, 214, 0.10), rgba(77, 163, 255, 0.16));
 }
 
 .lang-choice-main {
@@ -4849,7 +4854,7 @@ dialog[data-closing]::backdrop {
 .filter-chip.is-proj-chip[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent);
-  box-shadow: inset 0 0 0 1px light-dark(rgba(188, 70, 32, 0.28), rgba(229, 108, 68, 0.36));
+  box-shadow: inset 0 0 0 1px light-dark(rgba(14, 110, 214, 0.28), rgba(77, 163, 255, 0.36));
 }
 
 /* Active Warm-Up Ladder Pill */
@@ -5187,8 +5192,8 @@ dialog[data-closing]::backdrop {
 /* Profile: Today's Session, Mastery Badges, Calendar, Crew & Height */
 .today-session-card {
   gap: 0.45rem;
-  background: linear-gradient(135deg, var(--surface-card) 0%, light-dark(#FAF4EF, #26221E) 100%);
-  border: 0.5px solid light-dark(rgba(188, 70, 32, 0.20), rgba(229, 108, 68, 0.28));
+  background: linear-gradient(135deg, var(--surface-card) 0%, light-dark(#EFF5FC, #1B2330) 100%);
+  border: 0.5px solid light-dark(rgba(14, 110, 214, 0.22), rgba(77, 163, 255, 0.28));
 }
 
 .section-kicker.is-accent-kicker {
@@ -6264,31 +6269,31 @@ dialog[data-closing]::backdrop {
 /* Complete Safari < 17.5 (iOS 16–17.4) light-dark() fallbacks for BOTH Dark & Light themes */
 @supports not (color: light-dark(white, black)) {
   html[data-theme="light"] {
-    --stage-bg-top: #EFEAE2;
-    --stage-bg-bot: #E3DDD3;
-    --surface: #F7F5F1;
+    --stage-bg-top: #F2F5FA;
+    --stage-bg-bot: #E2E8F0;
+    --surface: #F4F6FA;
     --surface-card: #FFFFFF;
-    --surface-subtle: #EFECE6;
-    --surface-raised: #E7E3DC;
+    --surface-subtle: #E8EDF4;
+    --surface-raised: #DDE4EE;
     --seg-active-bg: #FFFFFF;
-    --seg-active-shadow: 0 2px 8px rgba(28, 25, 23, 0.12);
+    --seg-active-shadow: 0 2px 8px rgba(20, 25, 34, 0.12);
     --glass-bg: rgba(255, 255, 255, 0.86);
     --glass-bg-hov: rgba(255, 255, 255, 0.96);
-    --glass-ink: #1C1917;
-    --glass-muted: rgba(28, 25, 23, 0.68);
-    --glass-rim-hi: rgba(255, 255, 255, 0.92);
-    --glass-rim-lo: rgba(28, 25, 23, 0.12);
-    --text-primary: #1C1917;
-    --text-secondary: #5C564F;
-    --text-tertiary: #6C655D;
-    --rule: rgba(28, 25, 23, 0.10);
-    --rule-strong: rgba(28, 25, 23, 0.18);
-    --accent: #BC4620;
-    --accent-fill: #C84D26;
-    --accent-fill-hover: #B6421E;
-    --accent-soft: rgba(188, 70, 32, 0.12);
-    --ink-pill-bg: #1C1917;
-    --ink-pill-ink: #F7F5F1;
+    --glass-ink: #141922;
+    --glass-muted: rgba(20, 25, 34, 0.66);
+    --glass-rim-hi: rgba(255, 255, 255, 0.94);
+    --glass-rim-lo: rgba(20, 25, 34, 0.12);
+    --text-primary: #141922;
+    --text-secondary: #4F5A6B;
+    --text-tertiary: #5C6778;
+    --rule: rgba(20, 25, 34, 0.10);
+    --rule-strong: rgba(20, 25, 34, 0.18);
+    --accent: #0B68CC;
+    --accent-fill: #0E6ED6;
+    --accent-fill-hover: #095CB8;
+    --accent-soft: rgba(14, 110, 214, 0.12);
+    --ink-pill-bg: #141922;
+    --ink-pill-ink: #F4F6FA;
     --status-top: #157343;
     --status-top-fill: #1B7D49;
     --status-top-bg: rgba(21, 115, 67, 0.12);
@@ -6309,13 +6314,13 @@ dialog[data-closing]::backdrop {
     --shadow-modal: 0 24px 60px rgba(28, 25, 23, 0.24);
   }
 
-  .set-orb-btn { background: linear-gradient(155deg, #D95A30, #C84D26); }
-  .toast-pill { background: rgba(40, 37, 34, 0.96); border: 1px solid rgba(255, 255, 255, 0.16); }
-  .climb-deck { background: rgba(30, 28, 25, 0.92); }
-  .setter-dock { background: rgba(30, 28, 25, 0.94); }
+  .set-orb-btn { background: linear-gradient(155deg, #3292FA, #1F7AE0); }
+  .toast-pill { background: rgba(28, 34, 44, 0.96); border: 1px solid rgba(235, 244, 255, 0.16); }
+  .climb-deck { background: rgba(24, 29, 37, 0.92); }
+  .setter-dock { background: rgba(24, 29, 37, 0.94); }
   dialog::backdrop { background: rgba(0, 0, 0, 0.66); }
   .google-btn { background: #131314; color: #E3E3E3; border: 1px solid rgba(255, 255, 255, 0.22); }
-  .today-session-card { background: var(--surface-card); border: 0.5px solid rgba(229, 108, 68, 0.28); }
+  .today-session-card { background: var(--surface-card); border: 0.5px solid rgba(77, 163, 255, 0.28); }
   .grade-8q { background: #3D1F2D; color: #F5A3C7; }
   .grade-7q { background: #3B2E12; color: #F4D27A; }
   .grade-6q { background: #183625; color: #7FE0A8; }
