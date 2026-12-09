@@ -2421,27 +2421,30 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   transition: transform 220ms var(--spring-snappy);
 }
 
-/* ---- Row 2: 1-Tap Podium & Leaderboard Strip (Cloud climbs only) ---- */
+/* ---- Row 2: 1-Tap Podium & Leaderboard Strip (Concept A Overlapping Medal Stack) ---- */
 .mobile-leaderboard-bar {
   width: 100%;
-  min-height: 36px;
-  padding: 0.25rem 0.68rem;
-  border-radius: 12px;
-  background: light-dark(rgba(20, 25, 34, 0.045), rgba(235, 244, 255, 0.055));
+  min-height: 38px;
+  padding: 0.3rem 0.68rem;
+  border-radius: 13px;
+  border: 1px solid var(--rule);
+  background: light-dark(rgba(20, 25, 34, 0.042), rgba(235, 244, 255, 0.055));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   text-align: left;
   color: var(--text-primary);
+  transition: background 160ms ease, border-color 160ms ease, transform 150ms var(--spring-snappy);
 }
 
 .mobile-leaderboard-bar:hover {
-  background: light-dark(rgba(20, 25, 34, 0.075), rgba(235, 244, 255, 0.095));
+  background: light-dark(rgba(20, 25, 34, 0.072), rgba(235, 244, 255, 0.095));
+  border-color: var(--rule-strong);
 }
 
 .mobile-leaderboard-bar:active:not(:disabled) {
-  transform: none;
+  transform: scale(0.985);
   background: light-dark(rgba(20, 25, 34, 0.10), rgba(235, 244, 255, 0.12));
 }
 
@@ -2502,12 +2505,135 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   padding-left: 2px;
 }
 
-.podium-avatar-stack .avatar-dot {
+.podium-avatar-stack .avatar-dot,
+.podium-avatar-stack .podium-ghost-dot {
   position: relative;
 }
 
 .podium-avatar-stack .avatar-dot + .avatar-dot {
   margin-left: -6px;
+}
+
+.podium-avatar-stack .avatar-dot + .podium-ghost-dot,
+.podium-avatar-stack .podium-ghost-dot + .podium-ghost-dot,
+.podium-avatar-stack .podium-ghost-dot + .avatar-dot {
+  margin-left: -3px;
+}
+
+.podium-avatar-stack.is-sm-stack .avatar-dot + .avatar-dot {
+  margin-left: -7px;
+}
+
+.podium-avatar-stack.is-sm-stack .avatar-dot + .podium-ghost-dot,
+.podium-avatar-stack.is-sm-stack .podium-ghost-dot + .podium-ghost-dot,
+.podium-avatar-stack.is-sm-stack .podium-ghost-dot + .avatar-dot {
+  margin-left: -3px;
+}
+
+.podium-ghost-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1.5px dashed var(--rule-strong);
+  background: light-dark(rgba(255, 255, 255, 0.72), rgba(24, 29, 37, 0.82));
+  color: var(--text-tertiary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.podium-ghost-dot.is-xs {
+  width: 20px;
+  height: 20px;
+  font-size: 0.58rem;
+}
+
+.podium-ghost-dot.is-sm {
+  width: 26px;
+  height: 26px;
+  font-size: 0.66rem;
+}
+
+.podium-ghost-dot.is-slot-1 {
+  border-color: var(--medal-1-ring);
+  color: var(--medal-1-ink);
+  background: var(--medal-1-bg);
+}
+
+/* ---- Desktop Inspector: Concept A Quiet Editorial Podium Stack Row ---- */
+.podium-grid.is-desk-podium.is-stack-mode {
+  display: block;
+}
+
+.desk-podium-row {
+  width: calc(100% + 0.9rem);
+  margin: 0.1rem -0.45rem -0.2rem;
+  padding: 0.48rem 0.5rem;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 0.72rem;
+  text-align: left;
+  color: var(--text-primary);
+  background: transparent;
+  transition: background 160ms ease, transform 150ms var(--spring-snappy);
+}
+
+.desk-podium-row:hover {
+  background: var(--surface-subtle);
+}
+
+.desk-podium-row:active {
+  transform: scale(0.985);
+}
+
+.desk-podium-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.desk-podium-names {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-podium-names.is-fa-open {
+  color: var(--medal-1-ink);
+}
+
+.desk-podium-sub {
+  font-size: 0.73rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+}
+
+.desk-podium-sub.is-my-rank {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.desk-podium-sub .ui-ico {
+  color: var(--status-flash);
+}
+
+.desk-podium-chev {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
 }
 
 /* ---- Concentric Tactile Ascent Buttons + Origin-Aware Liquid Flood & Post-Top Morph ---- */

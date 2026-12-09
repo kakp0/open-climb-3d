@@ -162,6 +162,11 @@ const DICT = {
     'climb.thirdOpenSuffix': '・3登目 空き',
     'climb.yourRankCompact': 'あなた #{rank}・{total}',
     'climb.yourRankDesk': 'あなたの順位: #{rank}',
+    'climb.podiumFaClaimSub': '完登して初登を記録',
+    'climb.podiumOpenSub': '2・3登目に空きあり — 完登で記録',
+    'climb.podiumThirdOpenSub': '3登目に空きあり — 完登で記録',
+    'climb.podiumFaBy': '初登: {name}',
+    'climb.podiumFaByFlash': '初登: {name}・一撃',
 
     // Ascent Buttons & Flash
     'ascent.zone': 'ゾーン',
@@ -901,6 +906,11 @@ const DICT = {
     'climb.thirdOpenSuffix': '· 3rd open',
     'climb.yourRankCompact': 'You #{rank} · {total}',
     'climb.yourRankDesk': 'Your rank: #{rank}',
+    'climb.podiumFaClaimSub': 'Top this climb to claim 1st',
+    'climb.podiumOpenSub': '2nd & 3rd open — top to claim',
+    'climb.podiumThirdOpenSub': '3rd slot open — top to claim',
+    'climb.podiumFaBy': 'First ascent by {name}',
+    'climb.podiumFaByFlash': 'FA by {name} · Flash',
 
     // Ascent Buttons & Flash
     'ascent.zone': 'Zone',
