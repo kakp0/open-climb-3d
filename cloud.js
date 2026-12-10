@@ -19,8 +19,8 @@
 import { FIREBASE_CONFIG } from './firebase-config.js?v=10';
 
 const RUNTIME_CFG_KEY = 'open_climb_firebase_cfg_v6';
-const ROUTES_CACHE_KEY = 'open_climb_cloud_routes_cache_v15';
-const LEGACY_ROUTES_CACHE_KEY = 'open_climb_cloud_routes_cache_v13';
+const ROUTES_CACHE_KEY = 'open_climb_cloud_routes_cache_v16';
+const LEGACY_ROUTES_CACHE_KEY = 'open_climb_cloud_routes_cache_v15';
 const PROFILES_CACHE_KEY = 'open_climb_public_profiles_v15';
 const REDIRECT_PREF_KEY = 'open_climb_redirect_pref_v15';
 const ROUTES_CACHE_TTL_MS = 60 * 60 * 1000;   // 60 minutes (cuts Spark reads ~6x)
@@ -919,22 +919,35 @@ export async function fetchCloudRoutes({ force = false, bypassCooldown = false }
 
   const byId = new Map();
   try {
-    // Query Official Gym Sets & Latest Community Climbs independently (spam-proof!)
+    // Query Official sets, Gym-category routes, and Latest routes independently:
+    //  - Spam in Custom can NEVER displace Official / gym-category sets (SEC-C5, SEC-C6)
+    //  - Legacy human routes created before `isOfficial` was added (where field is omitted) are NEVER dropped!
     const qOfficial = sdk.query(
       sdk.collection(fbDb, 'routes'),
       sdk.where('isOfficial', '==', true),
       sdk.orderBy('gradeIndex', 'asc'),
       sdk.limit(120)
     );
-    const qCommunity = sdk.query(
+    const qGymCategory = sdk.query(
       sdk.collection(fbDb, 'routes'),
-      sdk.where('isOfficial', '==', false),
+      sdk.where('category', '==', 'gym'),
+      sdk.limit(120)
+    );
+    const qRecent = sdk.query(
+      sdk.collection(fbDb, 'routes'),
       sdk.orderBy('createdAt', 'desc'),
       sdk.limit(200)
     );
-    const [offSnap, comSnap] = await Promise.all([sdk.getDocs(qOfficial), sdk.getDocs(qCommunity)]);
-    offSnap.forEach((docSnap) => byId.set(docSnap.id, hydrateCloudRouteDoc(docSnap.id, docSnap.data())));
-    comSnap.forEach((docSnap) => {
+    const [offSnap, gymSnap, recentSnap] = await Promise.all([
+      sdk.getDocs(qOfficial).catch(() => null),
+      sdk.getDocs(qGymCategory),
+      sdk.getDocs(qRecent),
+    ]);
+    offSnap?.forEach((docSnap) => byId.set(docSnap.id, hydrateCloudRouteDoc(docSnap.id, docSnap.data())));
+    gymSnap.forEach((docSnap) => {
+      if (!byId.has(docSnap.id)) byId.set(docSnap.id, hydrateCloudRouteDoc(docSnap.id, docSnap.data()));
+    });
+    recentSnap.forEach((docSnap) => {
       if (!byId.has(docSnap.id)) byId.set(docSnap.id, hydrateCloudRouteDoc(docSnap.id, docSnap.data()));
     });
   } catch (_) {

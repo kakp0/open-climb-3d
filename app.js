@@ -86,7 +86,7 @@ import {
   adminBanUser,
   adminUnbanUser,
   fetchBannedUsers,
-} from './cloud.js?v=30';
+} from './cloud.js?v=31';
 
 // Zero-dependency Popover fallback for Safari 16 / older WebViews (zero third-party CDN!)
 const SUPPORTS_NATIVE_POPOVER =
@@ -365,7 +365,7 @@ const state = {
   data: null,
   appMode: isDesktopLayout() ? 'browse' : 'spatial', // 'spatial' | 'browse' | 'climb' | 'create'
   viewMode: '3d',      // '3d' | 'flat'
-  activeTab: 'gym',    // 'gym' (Official, first) | 'custom' (Custom, second)
+  activeTab: 'custom', // 'custom' (Custom, primary/first) | 'gym' (Official, second)
   profileTab: 'logbook', // 'logbook' | 'settings'
   gradeFilters: { custom: 'all', gym: 'all' },
   exactGradeFilter: { custom: null, gym: null },
@@ -521,8 +521,62 @@ let stageW = window.innerWidth;
 let stageH = window.innerHeight;
 let liveDragSheetOffsetPx = null;
 let lastTickNow = 0;
+let rafId = 0;
+let renderDirty = true;
+let controlsInteracting = false;
+let openDialogCount = 0;
+let edgeLayerElCache = null;
+const dirtyViews = { routeLists: false, accountStats: false };
+let saveRoutesTimer = null;
+let saveAscentsTimer = null;
 let lastVisibilityRefreshAt = Date.now();
 let hiddenAtMs = 0;
+
+function requestRender() {
+  renderDirty = true;
+  if (!rafId && renderer && !webglContextLost && state.viewMode !== 'flat' && !document.hidden && openDialogCount === 0) {
+    lastTickNow = 0;
+    rafId = requestAnimationFrame(tickThree);
+  }
+}
+
+function syncOpenModalFlags() {
+  const openDlgs = document.querySelectorAll('dialog.modal-dialog[open]:not([data-closing])');
+  const prevCount = openDialogCount;
+  openDialogCount = openDlgs.length;
+  let hasSheet = false;
+  for (const d of openDlgs) {
+    if (!d.classList.contains('is-compact')) { hasSheet = true; break; }
+  }
+  document.body.classList.toggle('has-sheet-modal', hasSheet);
+  if (prevCount > 0 && openDialogCount === 0) requestRender();
+}
+
+function markRouteListsDirty() {
+  if (isDesktopLayout() || state.appMode === 'browse') {
+    dirtyViews.routeLists = false;
+    renderRouteLists();
+  } else {
+    dirtyViews.routeLists = true;
+    updateSpatialDockMorphLabel();
+  }
+}
+
+function markAccountStatsDirty() {
+  if (document.getElementById('account-modal')?.open) {
+    dirtyViews.accountStats = false;
+    renderAccountModalStats();
+  } else {
+    dirtyViews.accountStats = true;
+  }
+}
+
+function flushDirtyRouteListsIfVisible() {
+  if (dirtyViews.routeLists && (isDesktopLayout() || state.appMode === 'browse')) {
+    dirtyViews.routeLists = false;
+    renderRouteLists();
+  }
+}
 
 // ============================================================================
 // UTILITY, TOP-LAYER ANIMATIONS, AVATAR BADGES, THEME & MERCURY THUMBS
@@ -555,6 +609,10 @@ function openModalSafe(dlg) {
   if (typeof dlg._cancelClose === 'function') {
     dlg._cancelClose();
   }
+  if (!dlg._closeFlagBound) {
+    dlg._closeFlagBound = true;
+    dlg.addEventListener('close', syncOpenModalFlags);
+  }
   dlg.removeAttribute('data-closing');
   dlg.removeAttribute('data-handoff');
   if (!dlg.open) {
@@ -562,11 +620,13 @@ function openModalSafe(dlg) {
       dlg.showModal();
     } catch (_) {}
   }
+  syncOpenModalFlags();
 }
 
 /** Cross-browser smooth <dialog> exit with cancellable close timer (BUG-H4) */
 function closeModalAnimated(dlg, returnValue = undefined, onClosed = null) {
   if (!dlg || !dlg.open) {
+    syncOpenModalFlags();
     if (typeof onClosed === 'function') onClosed();
     return;
   }
@@ -579,10 +639,12 @@ function closeModalAnimated(dlg, returnValue = undefined, onClosed = null) {
   }
   if (prefersReducedMotion()) {
     dlg.close(returnValue);
+    syncOpenModalFlags();
     if (typeof onClosed === 'function') onClosed();
     return;
   }
   dlg.setAttribute('data-closing', '');
+  syncOpenModalFlags();
   dlg._onClosedQueue = typeof onClosed === 'function' ? [onClosed] : [];
   let finished = false;
   let timerId = null;
@@ -606,6 +668,7 @@ function closeModalAnimated(dlg, returnValue = undefined, onClosed = null) {
     cleanup();
     dlg.removeAttribute('data-closing');
     if (dlg.open) dlg.close(returnValue);
+    syncOpenModalFlags();
     const q = dlg._onClosedQueue || [];
     dlg._onClosedQueue = [];
     for (const fn of q) {
@@ -613,7 +676,7 @@ function closeModalAnimated(dlg, returnValue = undefined, onClosed = null) {
     }
   };
   dlg.addEventListener('transitionend', onTransEnd);
-  timerId = setTimeout(finish, 260);
+  timerId = setTimeout(finish, 240);
 }
 
 /** Deduplicated directional modal-to-modal handoff (zero InvalidStateError or double stack! BUG-H4) */
@@ -659,14 +722,19 @@ function handoffModal(fromDlg, openNextFn, dir = 'push') {
   setTimeout(finish, 185);
 }
 
-/** Directional 14px glide + opacity crossfade for all inner tab panes */
+/** Directional 14px glide + opacity crossfade via zero-reflow WAAPI */
 function animatePaneSwap(paneEl, dir = 'next') {
-  if (!paneEl || prefersReducedMotion()) return;
-  const cls = dir === 'prev' ? 'pane-slide-prev' : 'pane-slide-next';
-  paneEl.classList.remove('pane-slide-next', 'pane-slide-prev');
-  void paneEl.offsetWidth;
-  paneEl.classList.add(cls);
-  paneEl.addEventListener('animationend', () => paneEl.classList.remove(cls), { once: true });
+  if (!paneEl || prefersReducedMotion() || typeof paneEl.animate !== 'function') return;
+  const dx = dir === 'prev' ? -14 : 14;
+  try { paneEl._swapAnim?.cancel(); } catch (_) {}
+  paneEl._swapAnim = paneEl.animate(
+    [
+      { opacity: 0, transform: `translate3d(${dx}px, 0, 0)` },
+      { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+    ],
+    { duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+  );
+  paneEl._swapAnim.onfinish = () => { paneEl._swapAnim = null; };
 }
 
 function closePopoverAnimated(pop) {
@@ -921,11 +989,53 @@ function syncAllLiquidThumbs(instant = true) {
     ['grade-scale-control', 'grade-scale-thumb', document.querySelector(`#grade-scale-control button[data-grade-scale="${state.prefs.gradeScale}"]`)],
     ['lang-seg-control', 'lang-seg-thumb', document.querySelector(`#lang-seg-control button[data-lang-choice="${getLang()}"]`)],
   ];
+  // Phase 1: Batch-read all visible target measurements (1 single layout pass instead of 14 forced reflows!)
+  const measured = [];
   for (const [trackId, thumbId, btn] of pairs) {
-    moveLiquidThumb(document.getElementById(trackId), document.getElementById(thumbId), btn, { instant });
+    const track = document.getElementById(trackId);
+    const thumb = document.getElementById(thumbId);
+    if (!track || !thumb || !btn || track.offsetParent === null) continue;
+    const w = btn.offsetWidth;
+    if (w <= 0) continue;
+    measured.push({ track, thumb, btn, x: btn.offsetLeft, w });
   }
-  positionCategoryTabThumb(instant);
-  positionProgressModeThumb(instant);
+  const catTarget = document.getElementById(state.activeTab === 'gym' ? 'tab-gym' : 'tab-custom');
+  const catThumb = document.getElementById('category-tab-thumb');
+  const catM = (catTarget && catThumb && catTarget.offsetParent !== null && catTarget.offsetWidth > 0)
+    ? { thumb: catThumb, x: catTarget.offsetLeft, w: catTarget.offsetWidth }
+    : null;
+  const progMap = {
+    grades: document.getElementById('pmode-grades'),
+    walls: document.getElementById('pmode-walls'),
+    calendar: document.getElementById('pmode-calendar'),
+  };
+  const progTarget = progMap[state.logbookProgressMode] || progMap.grades;
+  const progThumb = document.getElementById('progress-mode-thumb');
+  const progM = (progTarget && progThumb && progTarget.offsetParent !== null && progTarget.offsetWidth > 0)
+    ? { thumb: progThumb, x: progTarget.offsetLeft, w: progTarget.offsetWidth }
+    : null;
+
+  // Phase 2: Batch-write transforms
+  for (const m of measured) {
+    if (instant || prefersReducedMotion()) {
+      try { m.thumb._anim?.cancel(); } catch (_) {}
+      m.thumb._anim = null;
+      m.thumb._curX = m.x;
+      m.thumb._curW = m.w;
+      m.thumb.style.opacity = '1';
+      m.thumb.style.width = `${m.w}px`;
+      m.thumb.style.transform = `translate3d(${m.x}px, 0, 0)`;
+    } else {
+      moveLiquidThumb(m.track, m.thumb, m.btn, { instant: false });
+    }
+  }
+  for (const u of [catM, progM]) {
+    if (!u) continue;
+    u.thumb.classList.toggle('is-instant', Boolean(instant || prefersReducedMotion()));
+    u.thumb.style.opacity = '1';
+    u.thumb.style.transform = `translate3d(${u.x}px, 0, 0) scaleX(${u.w})`;
+    if (instant) requestAnimationFrame(() => u.thumb.classList.remove('is-instant'));
+  }
 }
 
 function getActiveSetterToolBtn() {
@@ -1329,17 +1439,60 @@ function savePrefs() {
   safeLocalSetItem(PREFS_KEY, JSON.stringify(state.prefs));
 }
 
-function saveLocalRoutes() {
-  const localOnly = state.routes.filter((r) => r.source === 'local').slice(0, 80);
-  safeLocalSetItem(ROUTES_KEY, JSON.stringify(localOnly));
+function flushLocalSavesNow() {
+  if (saveRoutesTimer) {
+    clearTimeout(saveRoutesTimer);
+    saveRoutesTimer = null;
+    const localOnly = state.routes.filter((r) => r.source === 'local').slice(0, 80);
+    safeLocalSetItem(ROUTES_KEY, JSON.stringify(localOnly));
+  }
+  if (saveAscentsTimer) {
+    clearTimeout(saveAscentsTimer);
+    saveAscentsTimer = null;
+    safeLocalSetItem(ASCENTS_KEY, JSON.stringify({
+      uid: state.ascentsSyncMeta.uid || '',
+      lastSyncAtMs: Number(state.ascentsSyncMeta.lastSyncAtMs || 0),
+      items: state.ascents,
+    }));
+  }
 }
 
-function saveLocalAscents() {
-  safeLocalSetItem(ASCENTS_KEY, JSON.stringify({
-    uid: state.ascentsSyncMeta.uid || '',
-    lastSyncAtMs: Number(state.ascentsSyncMeta.lastSyncAtMs || 0),
-    items: state.ascents,
-  }));
+function saveLocalRoutes(immediate = false) {
+  if (immediate) {
+    clearTimeout(saveRoutesTimer);
+    saveRoutesTimer = null;
+    const localOnly = state.routes.filter((r) => r.source === 'local').slice(0, 80);
+    safeLocalSetItem(ROUTES_KEY, JSON.stringify(localOnly));
+    return;
+  }
+  clearTimeout(saveRoutesTimer);
+  saveRoutesTimer = setTimeout(() => {
+    saveRoutesTimer = null;
+    const localOnly = state.routes.filter((r) => r.source === 'local').slice(0, 80);
+    safeLocalSetItem(ROUTES_KEY, JSON.stringify(localOnly));
+  }, 220);
+}
+
+function saveLocalAscents(immediate = false) {
+  if (immediate) {
+    clearTimeout(saveAscentsTimer);
+    saveAscentsTimer = null;
+    safeLocalSetItem(ASCENTS_KEY, JSON.stringify({
+      uid: state.ascentsSyncMeta.uid || '',
+      lastSyncAtMs: Number(state.ascentsSyncMeta.lastSyncAtMs || 0),
+      items: state.ascents,
+    }));
+    return;
+  }
+  clearTimeout(saveAscentsTimer);
+  saveAscentsTimer = setTimeout(() => {
+    saveAscentsTimer = null;
+    safeLocalSetItem(ASCENTS_KEY, JSON.stringify({
+      uid: state.ascentsSyncMeta.uid || '',
+      lastSyncAtMs: Number(state.ascentsSyncMeta.lastSyncAtMs || 0),
+      items: state.ascents,
+    }));
+  }, 220);
 }
 
 function saveGuestProfile() {
@@ -1691,6 +1844,7 @@ function syncThreeTheme() {
     shellMaterials.seamMat.color.setHex(dark ? 0xE2ECF8 : 0x5E6A7A);
     shellMaterials.seamMat.opacity = dark ? 0.20 : 0.24;
   }
+  requestRender();
 }
 
 function buildFloorMat() {
@@ -1846,25 +2000,40 @@ function openHoldLookup(hold) {
   renderHoldLookupCallout();
 }
 
-function redrawPanelCanvas(pid) {
+function redrawPanelCanvas(pid, { force = false } = {}) {
   const rt = panelRuntime[pid];
   if (!rt || !rt.canvas || !rt.ctx || (!rt.brightCanvas && !rt.img)) return;
   const { canvas, ctx, img, brightCanvas, dimCanvas, holds, tex } = rt;
   const W = canvas.width;
   const H = canvas.height;
 
-  ctx.clearRect(0, 0, W, H);
-
   // NEVER dim unselected holds while in Setter Mode!
   const selectedIds = Object.keys(state.selected);
   const useSpot = state.spotlight && !state.settingMode && selectedIds.length > 0;
+  const showHeatmap = state.settingMode && state.setterHeatmap && holds.length > 0;
+  const showOutlines = (state.settingMode || (state.prefs.browseOutlines && !useSpot)) && holds.length > 0;
+  const lookupActive = (state.lookupHoldId && state.lookupPanelId === pid && !state.settingMode && state.appMode !== 'climb')
+    ? state.lookupHoldId
+    : '';
+
+  // Fast per-panel draw-key skip: avoids re-uploading unchanged 1280px mipmapped textures!
+  let selSig = '';
+  for (const h of holds) {
+    const rk = state.selected[h.id];
+    if (!rk || typeof rk !== 'string') continue;
+    if (state.visibleMask && !state.visibleMask.has(h.id)) continue;
+    selSig += `${h.id}:${rk};`;
+  }
+  const drawKey = `${useSpot ? 1 : 0}|${showHeatmap ? 1 : 0}|${showOutlines ? 1 : 0}|${lookupActive}|${selSig}`;
+  if (!force && rt._lastDrawKey === drawKey) return;
+  rt._lastDrawKey = drawKey;
+
+  ctx.clearRect(0, 0, W, H);
 
   // Blit pre-baked bright/dim canvases with ZERO runtime ctx.filter
   const baseSrc = useSpot ? (dimCanvas || brightCanvas || img) : (brightCanvas || img);
   ctx.drawImage(baseSrc, 0, 0, W, H);
 
-  const showHeatmap = state.settingMode && state.setterHeatmap && holds.length > 0;
-  const showOutlines = (state.settingMode || (state.prefs.browseOutlines && !useSpot)) && holds.length > 0;
   if (showOutlines || showHeatmap) {
     ctx.save();
     for (const h of holds) {
@@ -1904,8 +2073,8 @@ function redrawPanelCanvas(pid) {
   }
 
   // Highlight Reverse Hold Lookup selection (IDEA-1)
-  if (state.lookupHoldId && state.lookupPanelId === pid && !state.settingMode && state.appMode !== 'climb') {
-    const lh = holds.find((x) => x.id === state.lookupHoldId);
+  if (lookupActive) {
+    const lh = holds.find((x) => x.id === lookupActive);
     if (lh && lh.polygon_norm?.length >= 3) {
       const pts = lh.polygon_norm;
       ctx.save();
@@ -1926,6 +2095,7 @@ function redrawPanelCanvas(pid) {
     }
   }
 
+  const brightSrc = brightCanvas || img;
   for (const h of holds) {
     const roleKey = state.selected[h.id];
     if (!roleKey || typeof roleKey !== 'string') continue;
@@ -1940,10 +2110,25 @@ function redrawPanelCanvas(pid) {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
     ctx.closePath();
 
-    if (useSpot) {
+    if (useSpot && brightSrc) {
+      if (!h._bboxNorm) {
+        let minX = 1, minY = 1, maxX = 0, maxY = 0;
+        for (const pt of pts) {
+          if (pt[0] < minX) minX = pt[0];
+          if (pt[1] < minY) minY = pt[1];
+          if (pt[0] > maxX) maxX = pt[0];
+          if (pt[1] > maxY) maxY = pt[1];
+        }
+        h._bboxNorm = [minX, minY, maxX, maxY];
+      }
+      const [nx0, ny0, nx1, ny1] = h._bboxNorm;
+      const bx = Math.max(0, Math.floor(nx0 * W) - 2);
+      const by = Math.max(0, Math.floor(ny0 * H) - 2);
+      const bw = Math.min(W - bx, Math.ceil((nx1 - nx0) * W) + 4);
+      const bh = Math.min(H - by, Math.ceil((ny1 - ny0) * H) + 4);
       ctx.save();
       ctx.clip();
-      ctx.drawImage(brightCanvas || img, 0, 0, W, H);
+      ctx.drawImage(brightSrc, bx, by, bw, bh, bx, by, bw, bh);
       ctx.restore();
     }
 
@@ -1961,7 +2146,10 @@ function redrawPanelCanvas(pid) {
     ctx.restore();
   }
 
-  if (tex) tex.needsUpdate = true;
+  if (tex) {
+    tex.needsUpdate = true;
+    requestRender();
+  }
 }
 
 function redrawAllPanels() {
@@ -2054,7 +2242,10 @@ function updateSpatialPins() {
     const visible = inFront && facing > -0.10 && sx >= -24 && sx <= W + 24 && sy >= 36 && sy <= H - 36;
 
     if (!visible) {
-      p.el.style.opacity = '0';
+      if (p._lastOp !== '0') {
+        p.el.style.opacity = '0';
+        p._lastOp = '0';
+      }
       continue;
     }
 
@@ -2084,11 +2275,21 @@ function updateSpatialPins() {
   }
 
   for (const item of visiblePins) {
-    item.p.el.style.opacity = item.opacity;
-    item.p.el.style.transform = `translate3d(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    const { p, opacity } = item;
+    if (p._lastOp !== opacity) {
+      p.el.style.opacity = opacity;
+      p._lastOp = opacity;
+    }
+    const rx = Math.round(item.x * 2) * 0.5;
+    const ry = Math.round(item.y * 2) * 0.5;
+    if (p._lastX !== rx || p._lastY !== ry) {
+      p.el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -50%)`;
+      p._lastX = rx;
+      p._lastY = ry;
+    }
   }
 
-  const edgeLayer = document.getElementById('edge-indicators-layer');
+  const edgeLayer = edgeLayerElCache || (edgeLayerElCache = document.getElementById('edge-indicators-layer'));
   if (!edgeLayer) return;
   const key = `${offLeftWall || ''}|${offRightWall || ''}`;
   if (edgeLayer.dataset.edgeKey === key) return;
@@ -2129,9 +2330,8 @@ function fireHoldShockwave(holdId, colorHex, doubleEcho = false) {
   if (!sampled) return;
   const v = sampled.pos.clone().project(camera);
   if (v.z >= 1 || v.z <= -1) return;
-  const rect = renderer.domElement.getBoundingClientRect();
-  const sx = (v.x * 0.5 + 0.5) * rect.width;
-  const sy = (-v.y * 0.5 + 0.5) * rect.height;
+  const sx = (v.x * 0.5 + 0.5) * stageW;
+  const sy = (-v.y * 0.5 + 0.5) * stageH;
 
   const spawn = () => {
     const ring = document.createElement('div');
@@ -2164,38 +2364,37 @@ function startRouteReveal(holdsMap) {
     return;
   }
 
-  const priority = (role) => {
+  // 3-Wave semantic reveal (Start -> Mid -> Top + Pins): max 3 texture uploads instead of 15!
+  const wave0 = [];
+  const wave1 = [];
+  const wave2 = [];
+  for (const [hid, role] of entries) {
     const r = typeof role === 'string' ? role : 'hold';
-    if (r.startsWith('start')) return 0;
-    if (r === 'foot') return 1;
-    if (r === 'hold' || r === 'hand') return 2;
-    if (r === 'zone') return 3;
-    if (r === 'top') return 4;
-    return 2;
-  };
-  const ordered = entries
-    .map(([hid, role]) => {
-      const pid = hid.replace(/_\d+$/, '');
-      const h = panelRuntime[pid]?.holds?.find((x) => x.id === hid);
-      const y = h ? h.centroid[1] : 0.5;
-      return { hid, p: priority(role), y };
-    })
-    .sort((a, b) => (a.p - b.p) || (b.y - a.y));
+    if (r.startsWith('start')) wave0.push(hid);
+    else if (r === 'top') wave2.push(hid);
+    else wave1.push(hid);
+  }
+  const waves = [wave0, wave1, wave2].filter((w) => w.length > 0);
+  if (waves.length <= 1) {
+    state.visibleMask = null;
+    redrawAllPanels();
+    return;
+  }
 
-  state.visibleMask = new Set();
-  const touchedPanels = new Set(ordered.map((o) => o.hid.replace(/_\d+$/, '')));
-  // Immediately dim all surrounding panels and clear any stale highlights from previously viewed climbs
+  state.visibleMask = new Set(waves[0]);
+  const touchedPanels = new Set(entries.map(([hid]) => hid.replace(/_\d+$/, '')));
   for (const pid of Object.keys(panelRuntime)) redrawPanelCanvas(pid);
 
-  ordered.forEach((item, idx) => {
+  waves.slice(1).forEach((wIds, idx) => {
+    const isLast = idx === waves.length - 2;
     const t = setTimeout(() => {
-      state.visibleMask.add(item.hid);
+      for (const hid of wIds) state.visibleMask.add(hid);
       for (const pid of touchedPanels) redrawPanelCanvas(pid);
-      if (idx === ordered.length - 1) {
+      if (isLast) {
         state.visibleMask = null;
         rebuildSpatialPinElements();
       }
-    }, idx * 40);
+    }, (idx + 1) * 85);
     revealTimers.push(t);
   });
 }
@@ -2240,11 +2439,11 @@ function getUnobstructedWindow() {
       const dock = document.getElementById('mobile-climb-dock');
       const measuredH = dock ? dock.offsetHeight : 0;
       const lbBar = document.getElementById('mobile-leaderboard-bar');
-      const lbExtra = (lbBar && !lbBar.hidden) ? 36 : 0;
+      const lbExtra = (lbBar && !lbBar.hidden) ? 49 : 0;
       const betaDrawer = document.getElementById('mobile-beta-drawer');
       const betaInner = document.getElementById('mobile-beta-inner');
       const extraBeta = (betaDrawer?.dataset.open === 'true' && betaInner) ? betaInner.scrollHeight : 0;
-      bottomPad = Math.max(measuredH + 6, 120 + lbExtra + extraBeta);
+      bottomPad = Math.max(measuredH + 6, 130 + lbExtra + extraBeta);
     } else if (state.appMode === 'create') {
       const dock = document.getElementById('setter-dock-wrap');
       const dockH = dock ? dock.offsetHeight : 156;
@@ -2266,6 +2465,7 @@ function updateCameraTargetOffset(immediate = false) {
     currentOffsetY = nextOff;
     applyCameraOffsetNow(W, H, currentOffsetY);
   }
+  requestRender();
 }
 
 function applyCameraOffsetNow(W, H, offsetY) {
@@ -2451,9 +2651,13 @@ function startCameraArc(endPos, endTgt, duration = 560) {
     if (camera && controls) {
       camera.position.copy(endPos);
       controls.target.copy(endTgt);
+      const prevDamp = controls.enableDamping;
+      controls.enableDamping = false;
       controls.update();
+      controls.enableDamping = prevDamp;
     }
     camTween = null;
+    requestRender();
     return;
   }
   camTween = {
@@ -2464,6 +2668,7 @@ function startCameraArc(endPos, endTgt, duration = 560) {
     startTgt: controls.target.clone(),
     endTgt: endTgt.clone(),
   };
+  requestRender();
 }
 
 function flyCameraTo(presetKey, { duration = 560 } = {}) {
@@ -2606,7 +2811,7 @@ function initThree() {
     return;
   }
   renderer.setClearColor(0x000000, 0);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarsePointer() ? 1.5 : 2));
   renderer.setSize(host.clientWidth, host.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   host.appendChild(renderer.domElement);
@@ -2622,10 +2827,12 @@ function initThree() {
     if (floorMatTex) floorMatTex.needsUpdate = true;
     for (const pid of Object.keys(panelRuntime)) {
       const rt = panelRuntime[pid];
+      if (rt) rt._lastDrawKey = '';
       if (rt?.tex) rt.tex.needsUpdate = true;
     }
     syncThreeTheme();
     redrawAllPanels();
+    requestRender();
     showToast(t('toast.webglRestored'), 2000);
   }, false);
 
@@ -2646,6 +2853,9 @@ function initThree() {
   controls.minDistance = 1.4;
   controls.maxDistance = 28;
   controls.update();
+  controls.addEventListener('start', () => { controlsInteracting = true; requestRender(); });
+  controls.addEventListener('end', () => { controlsInteracting = false; requestRender(); });
+  controls.addEventListener('change', () => { requestRender(); });
 
   scene.add(buildFloorMat());
   scene.add(buildArchitecturalShell());
@@ -2806,43 +3016,75 @@ function initThree() {
     updateCameraTargetOffset(true);
     updateSpatialPins();
     syncAllLiquidThumbs(true);
+    requestRender();
   });
   ro.observe(host);
 
-  function tick(now) {
-    requestAnimationFrame(tick);
-    // Pause WebGL rendering while 2D unfolded strip is active, context is lost, or tab is hidden (saves phone battery! FIX-6)
-    if (!renderer || webglContextLost || state.viewMode === 'flat' || document.hidden) {
-      lastTickNow = now;
-      return;
-    }
+  requestRender();
+}
 
-    const dtSec = lastTickNow ? Math.min(0.05, Math.max(0.004, (now - lastTickNow) / 1000)) : 0.016;
-    lastTickNow = now;
+/** Strict on-demand 60-120fps WebGL loop: sleeps completely when idle so CSS Liquid Glass never re-blurs unnecessarily! */
+function tickThree(now) {
+  rafId = 0;
+  if (!renderer || webglContextLost || state.viewMode === 'flat' || document.hidden || openDialogCount > 0) {
+    lastTickNow = 0;
+    return;
+  }
 
-    if (Math.abs(targetOffsetY - currentOffsetY) > 0.35) {
-      const alpha = 1 - Math.exp(-dtSec * 14);
-      currentOffsetY += (targetOffsetY - currentOffsetY) * alpha;
-      applyCameraOffsetNow(stageW, stageH, currentOffsetY);
-    }
+  const dtSec = lastTickNow ? Math.min(0.05, Math.max(0.004, (now - lastTickNow) / 1000)) : 0.016;
+  lastTickNow = now;
+  let cameraChanged = false;
 
-    if (camTween) {
-      const t = Math.min(1, (now - camTween.startTime) / camTween.duration);
-      const ease = 1 - Math.pow(1 - t, 3);
-      camera.position.lerpVectors(camTween.startPos, camTween.endPos, ease);
-      const travel = camTween.startPos.distanceTo(camTween.endPos);
-      if (travel > 3.5) {
-        camera.position.z += Math.sin(t * Math.PI) * Math.min(1.4, travel * 0.12);
-      }
-      controls.target.lerpVectors(camTween.startTgt, camTween.endTgt, ease);
-      if (t >= 1) camTween = null;
+  if (Math.abs(targetOffsetY - currentOffsetY) > 0.35) {
+    const alpha = 1 - Math.exp(-dtSec * 14);
+    currentOffsetY += (targetOffsetY - currentOffsetY) * alpha;
+    if (Math.abs(targetOffsetY - currentOffsetY) <= 0.35) currentOffsetY = targetOffsetY;
+    applyCameraOffsetNow(stageW, stageH, currentOffsetY);
+    cameraChanged = true;
+  }
+
+  let controlsMoved = false;
+  if (camTween) {
+    const t = Math.min(1, (now - camTween.startTime) / camTween.duration);
+    const ease = 1 - Math.pow(1 - t, 3);
+    camera.position.lerpVectors(camTween.startPos, camTween.endPos, ease);
+    const travel = camTween.startPos.distanceTo(camTween.endPos);
+    if (travel > 3.5) {
+      camera.position.z += Math.sin(t * Math.PI) * Math.min(1.4, travel * 0.12);
     }
-    controls.update();
+    controls.target.lerpVectors(camTween.startTgt, camTween.endTgt, ease);
+    camera.lookAt(controls.target);
+    cameraChanged = true;
+    if (t >= 1) {
+      camTween = null;
+      const prevDamp = controls.enableDamping;
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = prevDamp;
+    }
+  } else {
+    controlsMoved = Boolean(controls.update());
+    if (controlsMoved) cameraChanged = true;
+  }
+
+  if (cameraChanged || renderDirty) {
     clampCameraToGym();
     renderer.render(scene, camera);
     updateSpatialPins();
+    renderDirty = false;
   }
-  requestAnimationFrame(tick);
+
+  const stillAnimating = Boolean(
+    camTween ||
+    controlsMoved ||
+    controlsInteracting ||
+    Math.abs(targetOffsetY - currentOffsetY) > 0.35
+  );
+  if (stillAnimating) {
+    rafId = requestAnimationFrame(tickThree);
+  } else {
+    lastTickNow = 0;
+  }
 }
 
 /**
@@ -2925,8 +3167,9 @@ async function applyPanelTextureFromDisk(pid, pmeta, maxAniso) {
   rt.tex = tex;
   rt.mesh.material.dispose();
   rt.mesh.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide });
+  rt._lastDrawKey = '';
   failedTexturePanels.delete(pid);
-  redrawPanelCanvas(pid);
+  redrawPanelCanvas(pid, { force: true });
 }
 
 async function retryFailedPanelTextures() {
@@ -3379,6 +3622,7 @@ function setAppMode(mode) {
   }
 
   syncFitButton();
+  flushDirtyRouteListsIfVisible();
   requestAnimationFrame(() => {
     updateCameraTargetOffset(false);
     updateSpatialPins();
@@ -3547,6 +3791,7 @@ function setViewMode(mode) {
     if (targetWall && targetWall !== 'overview') scrollToFlatWall(targetWall, { instant: true });
   } else {
     rebuildSpatialPinElements();
+    requestRender();
   }
 
   moveLiquidThumb(
@@ -3622,10 +3867,18 @@ function initBottomSheetGestures() {
   const browseScroll = document.getElementById('browse-scroll');
   const trayTrigger = document.getElementById('open-tray-btn');
 
-  let activeDrag = null; // { mode: 'header'|'scroll'|'pullup', pointerId, startX, startY, startOff, lastY, lastT, velocity, moved, captureTarget }
+  let activeDrag = null;
+  let dragRafId = 0;
 
   function detentOffsetPx(detent, sheetH) {
     return detent === 'full' ? 0 : sheetH * 0.26;
+  }
+
+  function applyDragFrame(nextOff, sheetH) {
+    sheet.style.setProperty('--sheet-y', `${nextOff}px`);
+    sheet.style.setProperty('--sheet-cut', `${Math.max(0, Math.min(sheetH * 0.42, nextOff))}px`);
+    liveDragSheetOffsetPx = Math.max(0, Math.min(sheetH, nextOff));
+    updateCameraTargetOffset(false);
   }
 
   function startLiveDrag(mode, e, captureTarget, initialOff) {
@@ -3634,6 +3887,7 @@ function initBottomSheetGestures() {
     activeDrag = {
       mode,
       pointerId: e.pointerId,
+      sheetH,
       startX: e.clientX,
       startY: e.clientY,
       startOff: liveOff,
@@ -3641,15 +3895,9 @@ function initBottomSheetGestures() {
       lastY: e.clientY,
       lastT: performance.now(),
       velocity: 0,
-      engaged: mode === 'header' && e.target.closest('#sheet-grab-area') !== null,
+      engaged: false,
       captureTarget,
     };
-    if (activeDrag.engaged) {
-      sheet.classList.add('is-dragging');
-      sheet.style.setProperty('--sheet-y', `${liveOff}px`);
-      liveDragSheetOffsetPx = liveOff;
-      try { captureTarget?.setPointerCapture(e.pointerId); } catch (_) {}
-    }
   }
 
   function updateLiveDrag(e) {
@@ -3659,8 +3907,8 @@ function initBottomSheetGestures() {
 
     if (!activeDrag.engaged) {
       if (activeDrag.mode === 'header') {
-        if (Math.abs(dy) < 7 && Math.abs(dx) < 7) return;
-        if (Math.abs(dx) > Math.abs(dy)) { activeDrag = null; return; } // let horizontal scrub win!
+        if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+        if (Math.abs(dx) > Math.abs(dy)) { activeDrag = null; return; }
       } else if (activeDrag.mode === 'pullup') {
         if (dy > -8) return;
         if (Math.abs(dx) > Math.abs(dy)) { activeDrag = null; return; }
@@ -3674,20 +3922,23 @@ function initBottomSheetGestures() {
       try { activeDrag.captureTarget?.setPointerCapture(e.pointerId); } catch (_) {}
     }
 
-    const sheetH = sheet.offsetHeight || 600;
+    const sheetH = activeDrag.sheetH;
     const rawOff = activeDrag.startOff + dy;
     const nextOff = rawOff < 0 ? rawOff * 0.22 : Math.min(sheetH * 1.08, rawOff);
     activeDrag.curOff = nextOff;
-    sheet.style.setProperty('--sheet-y', `${nextOff}px`);
-    sheet.style.setProperty('--sheet-cut', `${Math.max(0, Math.min(sheetH * 0.42, nextOff))}px`);
 
-    // Zero-layout live camera offset tracking while thumb drags!
-    liveDragSheetOffsetPx = Math.max(0, Math.min(sheetH, nextOff));
-    updateCameraTargetOffset(false);
+    if (!dragRafId) {
+      dragRafId = requestAnimationFrame(() => {
+        dragRafId = 0;
+        if (activeDrag && activeDrag.engaged) {
+          applyDragFrame(activeDrag.curOff, activeDrag.sheetH);
+        }
+      });
+    }
 
     const now = performance.now();
     const dt = Math.max(8, now - activeDrag.lastT);
-    const instV = (e.clientY - activeDrag.lastY) / dt; // px/ms (+ = down, - = up)
+    const instV = (e.clientY - activeDrag.lastY) / dt;
     activeDrag.velocity = activeDrag.velocity * 0.65 + instV * 0.35;
     activeDrag.lastY = e.clientY;
     activeDrag.lastT = now;
@@ -3695,6 +3946,7 @@ function initBottomSheetGestures() {
 
   function finishLiveDrag(e) {
     if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+    if (dragRafId) { cancelAnimationFrame(dragRafId); dragRafId = 0; }
     const drag = activeDrag;
     activeDrag = null;
     try {
@@ -3704,17 +3956,16 @@ function initBottomSheetGestures() {
     } catch (_) {}
 
     if (!drag.engaged) {
-      // Stationary tap on grab pill toggles browse <-> full detent
       if (drag.mode === 'header' && e.target.closest('#sheet-grab-area')) {
         setSheetDetent(state.sheetDetent === 'browse' ? 'full' : 'browse');
       }
       return;
     }
 
-    // Suppress accidental click on header/trigger buttons after a drag!
+    applyDragFrame(drag.curOff, drag.sheetH);
     if (drag.captureTarget) drag.captureTarget._suppressClickUntil = performance.now() + 260;
 
-    const sheetH = sheet.offsetHeight || 600;
+    const sheetH = drag.sheetH;
     const staleMs = performance.now() - drag.lastT;
     const vel = staleMs > 100 ? 0 : drag.velocity;
     const dy = e.clientY - drag.startY;
@@ -3790,16 +4041,19 @@ function initBottomSheetGestures() {
   // 2. Scroll-Top Pull-Down Handoff inside #browse-scroll!
   if (browseScroll) {
     let scrollTouch = null;
+    let scrollDragRafId = 0;
     browseScroll.addEventListener('touchstart', (e) => {
       if (isDesktopLayout() || state.appMode !== 'browse' || e.touches.length !== 1) return;
       if (browseScroll.scrollTop > 1) return;
+      const sheetH = sheet.offsetHeight || 600;
       scrollTouch = {
+        sheetH,
         startX: e.touches[0].clientX,
         startY: e.touches[0].clientY,
         lastY: e.touches[0].clientY,
         lastT: performance.now(),
         velocity: 0,
-        startOff: getLiveSheetTranslateY(sheet, detentOffsetPx(state.sheetDetent, sheet.offsetHeight || 600)),
+        startOff: getLiveSheetTranslateY(sheet, detentOffsetPx(state.sheetDetent, sheetH)),
         curOff: 0,
         active: false,
       };
@@ -3819,12 +4073,17 @@ function initBottomSheetGestures() {
         sheet.classList.add('is-dragging');
       }
       if (e.cancelable) e.preventDefault();
-      const sheetH = sheet.offsetHeight || 600;
+      const sheetH = scrollTouch.sheetH;
       const nextOff = Math.max(0, Math.min(sheetH * 1.08, scrollTouch.startOff + dy));
       scrollTouch.curOff = nextOff;
-      sheet.style.setProperty('--sheet-y', `${nextOff}px`);
-      liveDragSheetOffsetPx = nextOff;
-      updateCameraTargetOffset(false);
+      if (!scrollDragRafId) {
+        scrollDragRafId = requestAnimationFrame(() => {
+          scrollDragRafId = 0;
+          if (scrollTouch && scrollTouch.active) {
+            applyDragFrame(scrollTouch.curOff, scrollTouch.sheetH);
+          }
+        });
+      }
 
       const now = performance.now();
       const dt = Math.max(8, now - scrollTouch.lastT);
@@ -3836,10 +4095,12 @@ function initBottomSheetGestures() {
 
     const endScrollDrag = () => {
       if (!scrollTouch) return;
+      if (scrollDragRafId) { cancelAnimationFrame(scrollDragRafId); scrollDragRafId = 0; }
       const st = scrollTouch;
       scrollTouch = null;
       if (!st.active) return;
-      const sheetH = sheet.offsetHeight || 600;
+      const sheetH = st.sheetH;
+      applyDragFrame(st.curOff, sheetH);
       const vel = (performance.now() - st.lastT) > 100 ? 0 : st.velocity;
       const projected = st.curOff + vel * 145;
       liveDragSheetOffsetPx = null;
@@ -5109,146 +5370,38 @@ function buildHoldsMap(specs) {
   return out;
 }
 
+function isHumanRoute(r) {
+  return Boolean(r && r.source !== 'seed' && !String(r.id || '').startsWith('seed_'));
+}
+
 function buildSeedRoutes() {
-  return [
-    {
-      id: 'seed_c_7q',
-      name: 'Wall A Slab Warmup',
-      gradeIndex: 1, grade: '7級', category: 'custom',
-      focus: 'wall_A', setterName: 'Home Gym', setterUid: null,
-      notes: 'Clean jug ladder up vertical Wall A. All marked holds are hand & foot OK.',
-      holds: buildHoldsMap([
-        ['wall_A', 0.30, 0.78, 'start'], ['wall_A', 0.36, 0.62, 'hold'],
-        ['wall_A', 0.44, 0.48, 'hold'], ['wall_A', 0.42, 0.32, 'hold'],
-        ['wall_A', 0.48, 0.18, 'top'],
-      ]),
-      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
-    },
-    {
-      id: 'seed_c_4q',
-      name: 'E → F Corner Flow',
-      gradeIndex: 4, grade: '4級', category: 'custom',
-      focus: 'wall_E', setterName: 'Home Gym', setterUid: null,
-      notes: 'Split start on Wall E, stem across the dihedral into vertical Wall F.',
-      holds: buildHoldsMap([
-        ['wall_E', 0.56, 0.74, 'start_l'], ['wall_E', 0.72, 0.72, 'start_r'],
-        ['wall_E', 0.72, 0.54, 'hold'], ['wall_E', 0.82, 0.36, 'zone'],
-        ['wall_F', 0.26, 0.54, 'hold'], ['wall_F', 0.40, 0.36, 'top'],
-      ]),
-      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
-    },
-    {
-      id: 'seed_c_2q',
-      name: 'B → C Overhang Step',
-      gradeIndex: 6, grade: '2級', category: 'custom',
-      focus: 'wall_C_left', setterName: 'Home Gym', setterUid: null,
-      notes: 'Climb out of Wall B, grab the green jug on the B–C cheek, and pull onto steeper Wall C.',
-      holds: buildHoldsMap([
-        ['wall_B', 0.66, 0.74, 'start'], ['wall_B', 0.78, 0.56, 'hold'],
-        ['wall_C_left', 0.55, 0.42, 'zone', 0.0005, 0.08],
-        ['wall_C', 0.16, 0.46, 'hold'], ['wall_C', 0.28, 0.30, 'hold'],
-        ['wall_C', 0.42, 0.16, 'top'],
-      ]),
-      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
-    },
-    {
-      id: 'seed_c_1q',
-      name: 'D-Prow Lip Break',
-      gradeIndex: 7, grade: '1級', category: 'custom',
-      focus: 'wall_D', setterName: 'Home Gym', setterUid: null,
-      notes: 'Steep prow pull over the lip onto overhanging headwall D. High heel hook helps.',
-      holds: buildHoldsMap([
-        ['wall_D_lower', 0.35, 0.88, 'foot', 0.0002, 0.004],
-        ['wall_D_lower', 0.45, 0.72, 'start'], ['wall_D_lower', 0.52, 0.48, 'hold'],
-        ['wall_D_lower', 0.66, 0.24, 'zone', 0.002, 0.06],
-        ['wall_D_upper', 0.65, 0.78, 'hold'], ['wall_D_upper', 0.76, 0.50, 'top'],
-      ]),
-      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
-    },
-    {
-      id: 'seed_c_shodan',
-      name: 'Prow Roof Direct',
-      gradeIndex: 8, grade: '初段', category: 'custom',
-      focus: 'wall_D', setterName: 'Home Gym', setterUid: null,
-      notes: 'Compression start low on the prow straight through the center pinches to the high top.',
-      holds: buildHoldsMap([
-        ['wall_D_lower', 0.28, 0.76, 'start_l'], ['wall_D_lower', 0.58, 0.74, 'start_r'],
-        ['wall_D_lower', 0.38, 0.52, 'hold'], ['wall_D_lower', 0.44, 0.26, 'zone'],
-        ['wall_D_upper', 0.40, 0.64, 'hold'], ['wall_D_upper', 0.48, 0.28, 'top'],
-      ]),
-      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
-    },
-    {
-      id: 'seed_g_6q',
-      name: 'Green #6 · D-Left Circuit',
-      gradeIndex: 2, grade: '6級', category: 'gym',
-      tapeColor: '#16A34A', tapeLabel: 'Green #6',
-      focus: 'wall_D_left', setterName: 'Wall Tape', setterUid: null,
-      notes: 'Marked with green "6 / 6G" tape on the D-Left cheek. Hands & feet follow green tape.',
-      holds: buildHoldsMap([
-        ['wall_D_left', 0.54, 0.62, 'start', 0.0003, 0.03],
-        ['wall_D_left', 0.78, 0.46, 'hold', 0.0003, 0.03],
-        ['wall_D_left', 0.82, 0.36, 'hold', 0.0003, 0.03],
-        ['wall_D_left', 0.65, 0.36, 'top', 0.0003, 0.03],
-      ]),
-      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
-    },
-    {
-      id: 'seed_g_5q',
-      name: 'Blue #5 · Wall F Volumes',
-      gradeIndex: 3, grade: '5級', category: 'gym',
-      tapeColor: '#2563EB', tapeLabel: 'Blue #5',
-      focus: 'wall_F', setterName: 'Wall Tape', setterUid: null,
-      notes: 'Marked with "5S" blue/green tape on Wall F lower volumes up to the purple sphere.',
-      holds: buildHoldsMap([
-        ['wall_F', 0.22, 0.76, 'start'], ['wall_F', 0.36, 0.64, 'hold'],
-        ['wall_F', 0.30, 0.42, 'hold'], ['wall_F', 0.44, 0.24, 'top'],
-      ]),
-      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
-    },
-    {
-      id: 'seed_g_3q',
-      name: 'Red #3 · D-Right Cube',
-      gradeIndex: 5, grade: '3級', category: 'gym',
-      tapeColor: '#DC2626', tapeLabel: 'Red #3',
-      focus: 'wall_D_right', setterName: 'Wall Tape', setterUid: null,
-      notes: 'Marked with red "3 / 3G" tape climbing across the blue spike & D-Right wing.',
-      holds: buildHoldsMap([
-        ['wall_D_right', 0.72, 0.68, 'start', 0.0003, 0.04],
-        ['wall_D_right', 0.68, 0.46, 'hold', 0.0003, 0.04],
-        ['wall_D_right', 0.48, 0.34, 'hold', 0.0003, 0.04],
-        ['wall_D_right', 0.46, 0.22, 'top', 0.0003, 0.04],
-      ]),
-      topCount: 0, zoneCount: 0, firstAscents: [], source: 'seed',
-    },
-  ];
+  // All non-human starter/demo climbs removed — catalog shows real human-set climbs only.
+  return [];
 }
 
 function loadInitialRoutes() {
-  const seeds = buildSeedRoutes().map((r) => applyLocalizedSeedFields(r));
   let savedLocal = [];
   try {
     const raw = JSON.parse(localStorage.getItem(ROUTES_KEY) || 'null');
     if (Array.isArray(raw)) {
       savedLocal = raw
-        .filter((r) => r && r.source === 'local' && !String(r.id).startsWith('seed_'))
+        .filter((r) => isHumanRoute(r) && r.source === 'local')
         .map((r) => sanitizeRouteRecord(r, { forceSource: 'local' }))
         .filter(Boolean);
     }
   } catch (_) {}
 
-  // Hydrate offline cached cloud catalog immediately so B1F / subway visits still show all gym routes! (BUG-C5)
-  const cachedCloud = getCachedCloudRoutes();
+  // Hydrate offline cached cloud catalog immediately so B1F / subway visits still show all human climbs! (BUG-C5)
+  const cachedCloud = getCachedCloudRoutes().filter(isHumanRoute);
   const cachedCloudIds = new Set(cachedCloud.map((cr) => cr.id));
 
   const byId = new Map();
-  for (const r of seeds) byId.set(r.id, r);
   for (const r of savedLocal) {
     if (r.cloudId && cachedCloudIds.has(r.cloudId)) continue;
     byId.set(r.id, r);
   }
   for (const cr of cachedCloud) {
-    byId.set(cr.id, applyLocalizedSeedFields(cr));
+    byId.set(cr.id, cr);
   }
   state.routes = sortRoutes([...byId.values()]);
   rebuildRouteIndex();
@@ -5257,13 +5410,15 @@ function loadInitialRoutes() {
 
 function mergeCloudRoutes(cloudList) {
   const byId = new Map();
-  const cloudIds = new Set(cloudList.map((cr) => cr.id));
+  const humanCloud = (Array.isArray(cloudList) ? cloudList : []).filter(isHumanRoute);
+  const cloudIds = new Set(humanCloud.map((cr) => cr.id));
   for (const r of state.routes) {
+    if (!isHumanRoute(r)) continue;
     // Strip legacy shared_* local duplicates if the live cloud climb is present (FIX-1)
     if (r.source === 'local' && r.cloudId && cloudIds.has(r.cloudId)) continue;
     if (r.source !== 'cloud') byId.set(r.id, r);
   }
-  for (const cr of cloudList) byId.set(cr.id, applyLocalizedSeedFields(cr));
+  for (const cr of humanCloud) byId.set(cr.id, cr);
   state.routes = sortRoutes([...byId.values()]);
   rebuildRouteIndex();
   rebuildHoldUsageMap();
@@ -5277,8 +5432,7 @@ function mergeCloudRoutes(cloudList) {
 
 /** Upsert a single deep-linked cloud route WITHOUT wiping the rest of the cloud catalog! (FIX-1) */
 function upsertCloudRoute(liveRoute) {
-  if (!liveRoute || !liveRoute.id) return;
-  applyLocalizedSeedFields(liveRoute);
+  if (!liveRoute || !liveRoute.id || !isHumanRoute(liveRoute)) return;
   const idx = state.routes.findIndex((r) => r.id === liveRoute.id);
   if (idx >= 0) state.routes[idx] = liveRoute;
   else state.routes.push(liveRoute);
@@ -5412,15 +5566,15 @@ async function toggleProjectBookmark(route) {
   saveGuestProfile();
   renderClimbView();
   if (!prefersReducedMotion()) {
-    for (const id of ['climb-bookmark-btn', 'desk-bookmark-btn']) {
-      const btn = document.getElementById(id);
-      if (!btn) continue;
+    const bmId = isDesktopLayout() ? 'desk-bookmark-btn' : 'climb-bookmark-btn';
+    const btn = document.getElementById(bmId);
+    if (btn) {
       replayAnimClass(btn, exists ? 'is-bm-unsaving' : 'is-bm-saving', 450);
       if (!exists) replayAnimClass(btn, 'is-bm-blooming', 480);
     }
   }
-  renderRouteLists();
-  renderAccountModalStats();
+  markRouteListsDirty();
+  markAccountStatsDirty();
   if (isCloudReady() && isVerifiedCloudUser() && !getCurrentIdentity().isBanned) {
     saveUserListsToCloud({ projects: state.projects, fallbackName: getCurrentIdentity().name }).catch(() => {});
   }
@@ -5500,14 +5654,29 @@ const kyuTrayState = {
   timer: null,
 };
 
+const pendingAnimAdds = new Map();
+let animBatchRaf = 0;
+
+/** Zero-reflow single-rAF batched CSS keyframe replay (eliminates synchronous offsetWidth stalls!) */
 function replayAnimClass(el, cls, fallbackMs = 540) {
   if (!el || prefersReducedMotion()) return;
   el.classList.remove(cls);
-  void el.offsetWidth;
-  el.classList.add(cls);
-  const cleanup = () => el.classList.remove(cls);
-  el.addEventListener('animationend', cleanup, { once: true });
-  setTimeout(cleanup, fallbackMs);
+  if (!pendingAnimAdds.has(el)) pendingAnimAdds.set(el, []);
+  pendingAnimAdds.get(el).push({ cls, fallbackMs });
+  if (!animBatchRaf) {
+    animBatchRaf = requestAnimationFrame(() => {
+      animBatchRaf = 0;
+      for (const [node, items] of pendingAnimAdds) {
+        for (const { cls: c, fallbackMs: ms } of items) {
+          node.classList.add(c);
+          const cleanup = () => node.classList.remove(c);
+          node.addEventListener('animationend', cleanup, { once: true });
+          setTimeout(cleanup, ms);
+        }
+      }
+      pendingAnimAdds.clear();
+    });
+  }
 }
 
 function setButtonFloodOrigin(btn, evt) {
@@ -5759,7 +5928,7 @@ async function savePostTopFeedback(route, { recommend, feltGrade, videoUrl, beta
   route.feltGradeSum = Math.max(0, Number(route.feltGradeSum || 0) + ((nextFelt ?? 0) - (prevFelt ?? 0)));
 
   renderClimbView();
-  renderRouteLists();
+  markRouteListsDirty();
   showToast(t('feedback.savedToast'), 1800);
 
   if (isCloudReady() && isVerifiedCloudUser()) {
@@ -5935,24 +6104,21 @@ async function toggleAscent(kind, evt = null) {
 
   saveLocalRoutes();
   renderClimbView();
-  renderRouteLists();
-  renderAccountModalStats();
+  markRouteListsDirty();
+  markAccountStatsDirty();
 
-  // Variant A2 60fps Post-Top / Zone Choreography (0ms flood -> 60ms Zone->◆ & Flash -> 140ms Kyū Tray)
+  // Variant A2 60fps Post-Top / Zone Choreography (active layout only — 0 forced reflows!)
+  const activePrefix = isDesktopLayout() ? 'desk' : 'mobile';
   if (next === 'top') {
-    for (const prefix of ['mobile', 'desk']) {
-      replayAnimClass(document.getElementById(`${prefix}-btn-top`), 'is-glow-blooming', 540);
-      replayAnimClass(document.getElementById(`${prefix}-btn-top`), 'is-ico-popping', 400);
-      if (routeHasZoneHold(route)) replayAnimClass(document.getElementById(`${prefix}-btn-zone`), 'is-implied-nod', 440);
-    }
+    replayAnimClass(document.getElementById(`${activePrefix}-btn-top`), 'is-glow-blooming', 540);
+    replayAnimClass(document.getElementById(`${activePrefix}-btn-top`), 'is-ico-popping', 400);
+    if (routeHasZoneHold(route)) replayAnimClass(document.getElementById(`${activePrefix}-btn-zone`), 'is-implied-nod', 440);
     const alreadyVoted = typeof state.ascents[route.id]?.feltGrade === 'number';
     if (!alreadyVoted) setKyuTrayOpen(true, { trigger: 'auto', resetDismissed: true });
     updateGradeVoteCapsules(route);
   } else if (next === 'zone') {
-    for (const prefix of ['mobile', 'desk']) {
-      replayAnimClass(document.getElementById(`${prefix}-btn-zone`), 'is-glow-blooming', 540);
-      replayAnimClass(document.getElementById(`${prefix}-btn-zone`), 'is-ico-popping', 400);
-    }
+    replayAnimClass(document.getElementById(`${activePrefix}-btn-zone`), 'is-glow-blooming', 540);
+    replayAnimClass(document.getElementById(`${activePrefix}-btn-zone`), 'is-ico-popping', 400);
     setKyuTrayOpen(false, { resetDismissed: true });
     updateGradeVoteCapsules(route);
   } else {
@@ -6048,12 +6214,10 @@ async function toggleFlash() {
   haptic(10);
   renderClimbView();
   if (nextFlash) {
-    for (const id of ['mobile-flash-btn', 'desk-flash-btn']) {
-      replayAnimClass(document.getElementById(id), 'is-flash-popping', 380);
-    }
+    replayAnimClass(document.getElementById(isDesktopLayout() ? 'desk-flash-btn' : 'mobile-flash-btn'), 'is-flash-popping', 380);
   }
-  renderRouteLists();
-  renderAccountModalStats();
+  markRouteListsDirty();
+  markAccountStatsDirty();
   showToast(nextFlash ? t('toast.flashOn') : t('toast.flashOff'), 1500);
 
   const meCheck = getCurrentIdentity();
@@ -6100,7 +6264,7 @@ async function toggleFlash() {
 // ============================================================================
 function updateTrayWallCompletionDots() {
   const isAdm = getCurrentIdentity().isAdmin;
-  const cat = state.activeTab || 'gym';
+  const cat = state.activeTab || 'custom';
   for (const [k, btn] of Object.entries(trayWallBtns)) {
     if (!btn) continue;
     const pool = state.routes.filter((r) => (!r.isHidden || isAdm) && r.category === cat && routeMatchesWall(r, k));
@@ -6144,7 +6308,7 @@ function renderCatalogFilterPopover() {
   const badge = document.getElementById('catalog-filter-badge');
   const btn = document.getElementById('catalog-filter-btn');
   const resetBtn = document.getElementById('catalog-filter-reset');
-  const category = state.activeTab || 'gym';
+  const category = state.activeTab || 'custom';
   const activeCount = getActiveCatalogFilterCount(category);
 
   if (badge) {
@@ -6218,8 +6382,11 @@ function renderCatalogFilterPopover() {
   secKyu.appendChild(kyuGrid);
   body.appendChild(secKyu);
 
-  // 3. Official Physical Tape Color Filter (shown on Official tab only!)
-  if (category === 'gym') {
+  // 3. Official Physical Tape Color Filter (shown only when 2+ distinct tape colors exist so Custom & Official share identical menus!)
+  const distinctTapes = category === 'gym'
+    ? new Set(state.routes.filter((r) => r.category === 'gym' && r.tapeColor).map((r) => r.tapeColor.toLowerCase()))
+    : new Set();
+  if (category === 'gym' && (distinctTapes.size >= 2 || state.tapeColorFilter)) {
     const secTape = document.createElement('div');
     secTape.className = 'island-sec';
     secTape.innerHTML = `<span class="island-sec-lbl">${escapeHtml(t('browse.tapeColorLabel'))}</span>`;
@@ -6312,7 +6479,7 @@ function renderCatalogFilterPopover() {
 function renderActiveFilterStrip() {
   const host = document.getElementById('catalog-active-filters');
   if (!host) return;
-  const cat = state.activeTab || 'gym';
+  const cat = state.activeTab || 'custom';
   const tags = [];
   const exactG = state.exactGradeFilter[cat];
   const band = state.gradeFilters[cat] || 'all';
@@ -6361,7 +6528,7 @@ function renderActiveFilterStrip() {
 function updateBrowseHeaderSummary() {
   const titleEl = document.getElementById('browse-location-title');
   const metaEl = document.getElementById('browse-location-meta');
-  const cat = state.activeTab || 'gym';
+  const cat = state.activeTab || 'custom';
   const isAdm = getCurrentIdentity().isAdmin;
   const scoped = state.routes.filter((r) => (!r.isHidden || isAdm) && r.category === cat && routeMatchesWall(r, state.wallFilter));
   const sent = scoped.filter((r) => getAscentStatus(r.id) === 'top').length;
@@ -6540,10 +6707,11 @@ function renderSingleRouteList(category, listElId) {
 }
 
 function renderRouteLists() {
-  renderSingleRouteList('gym', 'route-list-gym');
   renderSingleRouteList('custom', 'route-list-custom');
+  renderSingleRouteList('gym', 'route-list-gym');
   updateBrowseHeaderSummary();
   updateSpatialDockMorphLabel();
+  positionCategoryTabThumb(true);
 }
 
 function buildRoleLegendItems(holdsMap) {
@@ -6809,11 +6977,11 @@ function renderClimbView() {
   const cachedRankObj = state.routeMyRank.get(r.id);
   const myExactRank = myPodiumRank || (mySt === 'top' && cachedRankObj?.rank ? cachedRankObj.rank : 0);
 
-  // ---- Mobile Climb Deck Row 2: Concept A Overlapping Medal-Ring Stack (Cloud Climbs ONLY!) ----
+  // ---- Mobile Climb Deck Row 2: Concept A Overlapping Medal-Ring Stack (Consistent across Custom & Official!) ----
   const lbBar = document.getElementById('mobile-leaderboard-bar');
   const prevLbHidden = lbBar.hidden;
-  lbBar.hidden = !isCloudRoute;
-  if (isCloudRoute) {
+  lbBar.hidden = false;
+  {
     const lbLeft = document.getElementById('mobile-lb-left');
     const lbCount = document.getElementById('mobile-lb-count');
     lbLeft.innerHTML = '';
@@ -6906,10 +7074,10 @@ function renderClimbView() {
   const sep = document.getElementById('desk-legend-sep');
   if (sep) sep.hidden = legendItems.length === 0;
 
-  // Above-the-Fold Desktop Leaderboard Card — Concept A Overlapping Podium Row (Cloud climbs ONLY!)
+  // Above-the-Fold Desktop Leaderboard Card — Concept A Overlapping Podium Row (Consistent across Custom & Official!)
   const deskLbCard = document.getElementById('desk-leaderboard-card');
-  deskLbCard.hidden = !isCloudRoute;
-  if (isCloudRoute) {
+  deskLbCard.hidden = false;
+  {
     const countTxt = effTopCount > 0
       ? formatTopCount(effTopCount)
       : (zoneOnlyCount > 0 ? formatZoneCount(zoneOnlyCount) : t('climb.viewAll'));
@@ -8334,7 +8502,7 @@ function wireTabKeyboardNav(tablistEl, tabEls, onActivate) {
 function positionCategoryTabThumb(instant = false) {
   const bar = document.getElementById('category-tablist');
   const thumb = document.getElementById('category-tab-thumb');
-  const target = document.getElementById(state.activeTab === 'custom' ? 'tab-custom' : 'tab-gym');
+  const target = document.getElementById(state.activeTab === 'gym' ? 'tab-gym' : 'tab-custom');
   if (!bar || !thumb) return;
   if (!target || target.offsetWidth <= 0) {
     thumb.style.opacity = '0';
@@ -8342,21 +8510,20 @@ function positionCategoryTabThumb(instant = false) {
   }
   thumb.classList.toggle('is-instant', Boolean(instant || prefersReducedMotion()));
   thumb.style.opacity = '1';
-  thumb.style.width = `${target.offsetWidth}px`;
-  thumb.style.transform = `translate3d(${target.offsetLeft}px, 0, 0)`;
+  thumb.style.transform = `translate3d(${target.offsetLeft}px, 0, 0) scaleX(${target.offsetWidth})`;
   if (instant) {
     requestAnimationFrame(() => thumb.classList.remove('is-instant'));
   }
 }
 
 function activateCategoryTab(targetId, instant = false) {
-  const valid = targetId === 'custom' ? 'custom' : 'gym';
+  const valid = targetId === 'gym' ? 'gym' : 'custom';
   const prev = state.activeTab;
   state.activeTab = valid;
-  // Official (gym) FIRST, Custom SECOND!
+  // Custom FIRST (main), Official (gym) SECOND!
   const pairs = [
-    ['gym',    document.getElementById('tab-gym'),    document.getElementById('panel-gym')],
     ['custom', document.getElementById('tab-custom'), document.getElementById('panel-custom')],
+    ['gym',    document.getElementById('tab-gym'),    document.getElementById('panel-gym')],
   ];
   let activePanel = null;
   for (const [id, tab, panel] of pairs) {
@@ -8370,19 +8537,18 @@ function activateCategoryTab(targetId, instant = false) {
     }
   }
   if (!instant && prev !== valid && activePanel) {
-    animatePaneSwap(activePanel, valid === 'custom' ? 'next' : 'prev');
+    animatePaneSwap(activePanel, valid === 'gym' ? 'next' : 'prev');
   }
   updateBrowseHeaderSummary();
   positionCategoryTabThumb(instant);
-  requestAnimationFrame(() => positionCategoryTabThumb(true));
 }
 
 function initCategoryTabs() {
   const tablist = document.getElementById('category-tablist');
-  // Official (gym) FIRST, Custom SECOND!
+  // Custom FIRST (main), Official (gym) SECOND!
   const items = [
-    { id: 'gym',    tab: document.getElementById('tab-gym'),    panel: document.getElementById('panel-gym') },
     { id: 'custom', tab: document.getElementById('tab-custom'), panel: document.getElementById('panel-custom') },
+    { id: 'gym',    tab: document.getElementById('tab-gym'),    panel: document.getElementById('panel-gym') },
   ];
   for (const item of items) {
     item.tab?.addEventListener('click', () => { haptic(6); activateCategoryTab(item.id, false); });
@@ -8456,8 +8622,7 @@ function positionProgressModeThumb(instant = false) {
   }
   thumb.classList.toggle('is-instant', Boolean(instant || prefersReducedMotion()));
   thumb.style.opacity = '1';
-  thumb.style.width = `${target.offsetWidth}px`;
-  thumb.style.transform = `translate3d(${target.offsetLeft}px, 0, 0)`;
+  thumb.style.transform = `translate3d(${target.offsetLeft}px, 0, 0) scaleX(${target.offsetWidth})`;
   if (instant) {
     requestAnimationFrame(() => thumb.classList.remove('is-instant'));
   }
@@ -8495,6 +8660,7 @@ function activateProgressMode(mode, instant = false) {
 }
 
 function openProfileModal(tabId = 'logbook', { focusName = false } = {}) {
+  dirtyViews.accountStats = false;
   renderAccountUI();
   syncPreferencesUI();
   activateProfileTab(tabId, true);
@@ -11334,19 +11500,24 @@ async function boot() {
     }
   });
 
-  // Spark read discipline: respect 60-min TTL on tab return + retry offline ascents
+  // Spark read discipline: respect 60-min TTL on tab return + retry offline ascents + flush debounced saves
+  window.addEventListener('pagehide', flushLocalSavesNow);
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') {
       hiddenAtMs = Date.now();
-    } else if (document.visibilityState === 'visible' && isCloudReady()) {
-      const awayMs = hiddenAtMs ? Date.now() - hiddenAtMs : 0;
-      if (awayMs > 120_000 && (Date.now() - lastVisibilityRefreshAt) > 120_000) {
-        lastVisibilityRefreshAt = Date.now();
-        try {
-          const fresh = await fetchCloudRoutes({ force: false });
-          mergeCloudRoutes(fresh);
-        } catch (_) {}
-        retryDirtyAscents();
+      flushLocalSavesNow();
+    } else if (document.visibilityState === 'visible') {
+      requestRender();
+      if (isCloudReady()) {
+        const awayMs = hiddenAtMs ? Date.now() - hiddenAtMs : 0;
+        if (awayMs > 120_000 && (Date.now() - lastVisibilityRefreshAt) > 120_000) {
+          lastVisibilityRefreshAt = Date.now();
+          try {
+            const fresh = await fetchCloudRoutes({ force: false });
+            mergeCloudRoutes(fresh);
+          } catch (_) {}
+          retryDirtyAscents();
+        }
       }
     }
   });
@@ -11413,7 +11584,7 @@ async function boot() {
 
   document.getElementById('catalog-filter-reset')?.addEventListener('click', () => {
     haptic(6);
-    resetCatalogFiltersFor(state.activeTab || 'gym', { clearSearch: false });
+    resetCatalogFiltersFor(state.activeTab || 'custom', { clearSearch: false });
     state.sortBy = 'grade';
     renderRouteLists();
   });
@@ -11545,7 +11716,8 @@ async function boot() {
   document.getElementById('desk-hide-btn')?.addEventListener('click', handleToggleHideActiveRoute);
   document.getElementById('desk-delete-btn').addEventListener('click', handleDeleteActiveRoute);
 
-  // Smooth Grid-Row Mobile Beta Drawer toggle + Grade/Vote Capsule + Kyū Tray + Prev/Next stepping
+  // Smooth Grid-Row Mobile Beta Drawer toggle (defer camera offset until drawer finishes so WebGL doesn't invalidate glass mid-transition!)
+  let betaCamTimer = null;
   const toggleMobileBetaDrawer = () => {
     const btn = document.getElementById('mobile-beta-toggle');
     const drawer = document.getElementById('mobile-beta-drawer');
@@ -11554,7 +11726,8 @@ async function boot() {
     setOpenAttr(drawer, nextOpen);
     btn.setAttribute('aria-expanded', String(nextOpen));
     haptic(6);
-    updateCameraTargetOffset(false);
+    clearTimeout(betaCamTimer);
+    betaCamTimer = setTimeout(() => updateCameraTargetOffset(false), 240);
   };
   document.getElementById('mobile-beta-toggle').addEventListener('click', toggleMobileBetaDrawer);
 
@@ -12225,8 +12398,6 @@ async function boot() {
     handoffModal(adminModal, () => openProfileModal('settings'), 'pop');
   });
   document.getElementById('admin-modal-close')?.addEventListener('click', () => closeModalAnimated(adminModal));
-
-  document.getElementById('admin-seed-cloud-btn')?.addEventListener('click', seedStarterRoutesToCloud);
 
   // 2D Zoom controls
   document.getElementById('flat-zoom-in').addEventListener('click', () => { state.flatZoom = Math.min(2.6, state.flatZoom * 1.25); renderFlatStrip(); });

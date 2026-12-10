@@ -27,7 +27,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=32">
+  <link rel="stylesheet" href="./styles.css?v=35">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -242,7 +242,7 @@
               <span class="tray-trigger-title" id="tray-trigger-title" data-i18n="spatial.allClimbs">すべての課題</span>
             </span>
             <span class="tray-trigger-right">
-              <span class="tray-trigger-count tab-num" id="tray-trigger-count">8</span>
+              <span class="tray-trigger-count tab-num" id="tray-trigger-count">0</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="18 15 12 9 6 15"/>
               </svg>
@@ -342,7 +342,7 @@
               </button>
 
               <button type="button" id="mobile-beta-toggle" class="dock-title-btn" aria-expanded="false">
-                <span class="dock-climb-title" id="mobile-climb-name">D壁 プロウ・リップ越え</span>
+                <span class="dock-climb-title" id="mobile-climb-name">—</span>
                 <svg class="chevron-svg dock-title-chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
               </button>
 
@@ -351,8 +351,8 @@
               </button>
             </div>
 
-            <!-- Row 2: Concept A Overlapping Medal-Ring Podium Leaderboard (Replaces 'B-C Cheek · Gym Circuit · Beta ^') -->
-            <button type="button" id="mobile-leaderboard-bar" class="mobile-leaderboard-bar liquid-press" hidden data-i18n-aria="climb.openLeaderboardAria" aria-label="課題の完登ランキングを開く">
+            <!-- Row 2: Concept A Overlapping Medal-Ring Podium Leaderboard (Consistent across Custom & Official!) -->
+            <button type="button" id="mobile-leaderboard-bar" class="mobile-leaderboard-bar liquid-press" data-i18n-aria="climb.openLeaderboardAria" aria-label="課題の完登ランキングを開く">
               <span class="mlb-left" id="mobile-lb-left"></span>
               <span class="mlb-right">
                 <span class="mlb-count tab-num" id="mobile-lb-count"></span>
@@ -482,13 +482,13 @@
                   <span class="maps-meta-sep" aria-hidden="true">|</span>
                   <div class="maps-cat-tabs" id="category-tablist" role="tablist" data-i18n-aria="browse.categoriesAria" aria-label="課題カテゴリ">
                     <span class="maps-cat-thumb" id="category-tab-thumb" aria-hidden="true"></span>
-                    <button type="button" role="tab" id="tab-gym" aria-selected="true" aria-controls="panel-gym">
-                      <span data-i18n="browse.gymTape">公式</span>
-                      <span class="tab-count tab-num" id="count-gym">0</span>
-                    </button>
-                    <button type="button" role="tab" id="tab-custom" aria-selected="false" aria-controls="panel-custom">
+                    <button type="button" role="tab" id="tab-custom" aria-selected="true" aria-controls="panel-custom">
                       <span data-i18n="browse.custom">カスタム</span>
                       <span class="tab-count tab-num" id="count-custom">0</span>
+                    </button>
+                    <button type="button" role="tab" id="tab-gym" aria-selected="false" aria-controls="panel-gym">
+                      <span data-i18n="browse.gymTape">公式</span>
+                      <span class="tab-count tab-num" id="count-gym">0</span>
                     </button>
                   </div>
                 </div>
@@ -508,12 +508,12 @@
 
           <!-- 3. Grade-Grouped Editorial Climb List (scroll-fades cleanly behind Floating Island!) -->
           <div class="panel-scroll is-maps-scroll" id="browse-scroll">
-            <div role="tabpanel" id="panel-gym" aria-labelledby="tab-gym">
-              <div class="maps-list-host" id="route-list-gym" data-i18n-aria="browse.listGymAria" aria-label="公式課題一覧"></div>
+            <div role="tabpanel" id="panel-custom" aria-labelledby="tab-custom">
+              <div class="maps-list-host" id="route-list-custom" data-i18n-aria="browse.listCustomAria" aria-label="カスタム課題一覧"></div>
             </div>
 
-            <div role="tabpanel" id="panel-custom" aria-labelledby="tab-custom" hidden="until-found">
-              <div class="maps-list-host" id="route-list-custom" data-i18n-aria="browse.listCustomAria" aria-label="カスタム課題一覧"></div>
+            <div role="tabpanel" id="panel-gym" aria-labelledby="tab-gym" hidden="until-found">
+              <div class="maps-list-host" id="route-list-gym" data-i18n-aria="browse.listGymAria" aria-label="公式課題一覧"></div>
             </div>
           </div>
 
@@ -596,7 +596,7 @@
                   </div>
                 </div>
               </div>
-              <h1 class="inspector-title" id="desk-climb-name">D壁 プロウ・リップ越え</h1>
+              <h1 class="inspector-title" id="desk-climb-name">—</h1>
               <div class="inspector-setter-line">
                 <button type="button" id="desk-setter-btn" class="setter-link-btn">
                   <span class="avatar-dot is-xs" id="desk-setter-avatar" aria-hidden="true"></span>
@@ -655,8 +655,8 @@
               </div>
             </div>
 
-            <!-- Above-the-Fold Chronological Podium & Leaderboard Card (Cloud climbs only) -->
-            <div class="inspector-card" id="desk-leaderboard-card" hidden>
+            <!-- Above-the-Fold Chronological Podium & Leaderboard Card (Consistent across Custom & Official!) -->
+            <div class="inspector-card" id="desk-leaderboard-card">
               <div class="section-kicker-row">
                 <span class="section-kicker" data-i18n="climb.leaderboard">ランキング</span>
                 <button type="button" id="desk-ascents-open-btn" class="quiet-link-btn">
@@ -1380,13 +1380,6 @@
               </span>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
-            <button type="button" id="admin-seed-cloud-btn" class="settings-menu-row">
-              <span class="settings-row-main">
-                <span class="settings-row-title" data-i18n="settings.seedCloudBtn">初期課題をFirestoreに一括登録</span>
-                <span class="settings-row-sub" data-i18n="admin.seedCloudSub">公式スターター課題をクラウドへ同期します。</span>
-              </span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
           </div>
         </div>
       </div>
@@ -1401,7 +1394,7 @@
       <div class="modal-head-climb">
         <span class="grade-swatch" id="ascents-grade-swatch">1級</span>
         <div class="modal-head-climb-text">
-          <h1 id="ascents-modal-title">D壁 プロウ・リップ越え</h1>
+          <h1 id="ascents-modal-title">—</h1>
           <div class="ascents-meta-line">
             <button type="button" id="ascents-setter-btn" class="inline-setter-link">
               <span class="avatar-dot is-xxs" id="ascents-setter-avatar" aria-hidden="true"></span>
@@ -1771,6 +1764,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=38"></script>
+  <script type="module" src="./app.js?v=41"></script>
 </body>
 </html>

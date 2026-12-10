@@ -72,9 +72,9 @@
                        ),
                        0 0 0 0.5px light-dark(rgba(20, 25, 34, 0.06), rgba(235, 242, 255, 0.12));
 
-  /* ---- Luminous Apple Liquid Glass ---- */
-  --glass-bg:      light-dark(rgba(255, 255, 255, 0.78), rgba(24, 29, 37, 0.80));
-  --glass-bg-hov:  light-dark(rgba(255, 255, 255, 0.92), rgba(36, 43, 54, 0.90));
+  /* ---- Luminous Apple Liquid Glass (iOS 26.1 Tinted Smoked/Satin Opacity) ---- */
+  --glass-bg:      light-dark(rgba(255, 255, 255, 0.78), rgba(22, 28, 38, 0.66));
+  --glass-bg-hov:  light-dark(rgba(255, 255, 255, 0.90), rgba(34, 42, 54, 0.80));
   --glass-ink:     light-dark(#141922, #F3F6FA);
   --glass-muted:   light-dark(rgba(20, 25, 34, 0.62), rgba(243, 246, 250, 0.68));
   --glass-rim-hi:  light-dark(rgba(255, 255, 255, 0.96), rgba(235, 244, 255, 0.24));
@@ -237,24 +237,11 @@
   }
 }
 
-@supports (transition-timing-function: linear(0, 1)) {
-  :root {
-    --spring-snappy: linear(
-      0, 0.008, 0.032 2.2%, 0.118 4.8%, 0.258 7.8%, 0.432 11.2%,
-      0.612 14.9%, 0.774 19%, 0.903 23.6%, 0.992 28.8%, 1.036 34.8%,
-      1.042 41.8%, 1.024 51%, 1.005 63%, 0.998 77%, 1 100%
-    );
-    --spring-liquid: linear(
-      0, 0.007, 0.031 2%, 0.118 4.5%, 0.254 7.5%, 0.425 10.8%,
-      0.601 14.5%, 0.764 18.7%, 0.902 23.5%, 1.007 29.1%, 1.074 35.7%,
-      1.082 43.5%, 1.050 53%, 1.014 65%, 0.996 79%, 1 100%
-    );
-    --spring-detent: linear(
-      0, 0.006, 0.024 2.1%, 0.095 4.8%, 0.214 8%, 0.368 11.8%,
-      0.538 16.2%, 0.702 21.4%, 0.842 27.6%, 0.942 35%, 0.998 44%,
-      1.014 55%, 1.008 69%, 1.001 84%, 1 100%
-    );
-  }
+/* Hardware-composited Apple spring curves (zero long-tail subpixel settling!) */
+:root {
+  --spring-snappy: cubic-bezier(0.22, 1.12, 0.36, 1);
+  --spring-liquid: cubic-bezier(0.28, 1.22, 0.44, 1);
+  --spring-detent: cubic-bezier(0.22, 1.03, 0.36, 1);
 }
 
 @media (pointer: coarse) {
@@ -415,8 +402,8 @@ body[data-mode="create"] #gl-host {
   border-radius: var(--r-pill);
   background: var(--glass-bg);
   color: var(--glass-ink);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
   box-shadow: var(--shadow-glass);
   contain: layout style;
 }
@@ -1156,9 +1143,9 @@ body[data-mode="create"] .setter-wall-strip .wall-track {
   min-width: 204px;
   border: 0.75px solid light-dark(rgba(20, 25, 34, 0.11), rgba(235, 244, 255, 0.16));
   border-radius: 18px;
-  background: light-dark(rgba(255, 255, 255, 0.88), rgba(24, 29, 37, 0.88));
-  backdrop-filter: blur(26px) saturate(190%);
-  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  background: light-dark(rgba(255, 255, 255, 0.88), rgba(24, 30, 40, 0.84));
+  backdrop-filter: blur(14px) saturate(170%);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
   color: var(--text-primary);
   box-shadow: var(--shadow-modal),
               inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(235, 244, 255, 0.22));
@@ -1275,13 +1262,28 @@ body[data-mode="create"] .setter-wall-strip .wall-track {
   transition-behavior: allow-discrete;
 }
 
-.toast-pill:has(.toast-action-btn:not([hidden])) {
-  flex-wrap: wrap;
-  row-gap: 0.45rem;
+.toast-pill:is(:popover-open, .\:popover-open):has(.toast-action-btn:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.45rem 0.55rem;
+  padding: 0.68rem 0.68rem 0.68rem 0.92rem;
 }
 
 .toast-pill:has(.toast-action-btn:not([hidden])) #toast-text {
-  flex: 1 1 180px;
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.toast-pill:has(.toast-action-btn:not([hidden])) .toast-close-btn {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.toast-pill:has(.toast-action-btn:not([hidden])) .toast-action-btn {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: start;
 }
 
 body[data-mode="create"] .toast-pill {
@@ -1594,16 +1596,17 @@ body[data-mode="create"] .flat-zoom-bar {
     z-index: 25;
     height: calc(100dvh - env(safe-area-inset-top, 0px) - 4.35rem);
     border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-    background: light-dark(rgba(246, 248, 252, 0.92), rgba(19, 22, 27, 0.90));
-    backdrop-filter: blur(28px) saturate(185%);
-    -webkit-backdrop-filter: blur(28px) saturate(185%);
-    border-top: 0.75px solid light-dark(rgba(20, 25, 34, 0.10), rgba(235, 244, 255, 0.16));
+    /* High-opacity satin sheet (no full-screen backdrop-filter so nested island glass & sheet drags run locked 60-120fps!) */
+    background: light-dark(rgba(246, 248, 252, 0.94), rgba(18, 22, 29, 0.92));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-top: 0.75px solid light-dark(rgba(20, 25, 34, 0.10), rgba(235, 244, 255, 0.18));
     box-shadow: var(--shadow-sheet),
-                inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.92), rgba(235, 244, 255, 0.16));
+                inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(235, 244, 255, 0.22));
     padding-bottom: env(safe-area-inset-bottom, 0px);
     /* Pure variable-driven physics (ZERO !important so drag & flick smoothly hand off!) */
     --sheet-y: 108%;
-    --sheet-dur: 260ms;
+    --sheet-dur: 240ms;
     --sheet-ease: var(--ease-dismiss);
     --sheet-delay: 0ms;
     transform: translate3d(0, var(--sheet-y), 0);
@@ -1611,15 +1614,15 @@ body[data-mode="create"] .flat-zoom-bar {
                 visibility 0s linear var(--sheet-dur);
     visibility: hidden;
     pointer-events: none;
-    will-change: transform;
   }
 
   body[data-mode="browse"] .panel-shell {
-    --sheet-dur: 420ms;
+    --sheet-dur: 340ms;
     --sheet-ease: var(--spring-detent);
-    --sheet-delay: 30ms;
+    --sheet-delay: 20ms;
     visibility: visible;
     pointer-events: auto;
+    will-change: transform;
     transition: transform var(--sheet-dur) var(--sheet-ease) var(--sheet-delay),
                 visibility 0s;
   }
@@ -1627,17 +1630,20 @@ body[data-mode="create"] .flat-zoom-bar {
   body[data-mode="browse"] .panel-shell[data-detent="browse"] {
     --sheet-y: 26%;
     --sheet-cut: calc((100dvh - env(safe-area-inset-top, 0px) - 4.35rem) * 0.26);
+    --sheet-pad-cut: calc((100dvh - env(safe-area-inset-top, 0px) - 4.35rem) * 0.26);
   }
 
   body[data-mode="browse"] .panel-shell[data-detent="full"] {
     --sheet-y: 0%;
     --sheet-cut: 0px;
+    --sheet-pad-cut: 0px;
   }
 
   .panel-shell.is-dragging {
     transition: none !important;
     visibility: visible !important;
     pointer-events: auto !important;
+    will-change: transform;
   }
 
   .panel-inspector {
@@ -2182,8 +2188,8 @@ body[data-mode="create"] .flat-zoom-bar {
   height: 118px;
   pointer-events: none;
   background: light-dark(
-    linear-gradient(to top, rgba(242, 246, 252, 0.22) 0%, transparent 100%),
-    linear-gradient(to top, rgba(6, 10, 14, 0.24) 0%, transparent 100%)
+    linear-gradient(to top, rgba(242, 246, 252, 0.14) 0%, transparent 100%),
+    linear-gradient(to top, rgba(6, 10, 14, 0.16) 0%, transparent 100%)
   );
   z-index: 0;
 }
@@ -2209,34 +2215,34 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   pointer-events: auto;
 }
 
-/* Top Climb HUD Pills upgraded to matching True 5-Layer Smoked/Satin Crystal Glass */
+/* Top Climb HUD Pills: Lush High-Opacity Frosted Smoked/Satin Liquid Glass (fast single-pass shader!) */
 #top-bar-climb .hud-plate {
   background: light-dark(
-    linear-gradient(158deg, rgba(255, 255, 255, 0.64) 0%, rgba(240, 246, 255, 0.74) 100%),
-    linear-gradient(158deg, rgba(36, 46, 62, 0.36) 0%, rgba(16, 22, 32, 0.44) 100%)
+    linear-gradient(158deg, rgba(255, 255, 255, 0.76) 0%, rgba(240, 246, 255, 0.84) 100%),
+    linear-gradient(158deg, rgba(30, 38, 52, 0.58) 0%, rgba(16, 22, 32, 0.68) 100%)
   );
-  backdrop-filter: blur(22px) saturate(195%) brightness(light-dark(1.04, 0.96)) contrast(1.04);
-  -webkit-backdrop-filter: blur(22px) saturate(195%) brightness(light-dark(1.04, 0.96)) contrast(1.04);
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
   box-shadow: light-dark(
-    inset 0 1px 0.5px rgba(255, 255, 255, 1),
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.56)
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.98),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.50)
   ), light-dark(
-    0 10px 24px -4px rgba(15, 23, 42, 0.18),
-    0 10px 26px -4px rgba(0, 0, 0, 0.46)
-  ), 0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.42));
+    0 10px 24px -4px rgba(15, 23, 42, 0.16),
+    0 10px 26px -4px rgba(0, 0, 0, 0.44)
+  ), 0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.40));
 }
 
-/* ---- TRUE 5-LAYER APPLE iOS 26 LIQUID GLASS CLIMB DECK ---- */
+/* ---- TRUE 5-LAYER FROSTED APPLE iOS 26.1 TINTED LIQUID GLASS CLIMB DECK (60-120fps GPU fast-path!) ---- */
 .climb-deck {
-  --deck-r: 24px;
-  --deck-pad: 8px;
-  --deck-gap: 6.5px;
+  --deck-r: 26px;
+  --deck-pad: 10px;
+  --deck-gap: 9px;
   position: relative;
   z-index: 2;
   isolation: isolate;
   contain: layout style;
   border-radius: var(--deck-r);
-  padding: var(--deck-pad); /* Strict 8px symmetric framing — zero top dead space! */
+  padding: var(--deck-pad); /* Strict 10px symmetric framing — generous vertical clearance, zero dead space! */
   display: flex;
   flex-direction: column;
   gap: 0; /* Explicit margins on visible rows prevent collapsed-drawer forehead gap */
@@ -2244,20 +2250,16 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   text-shadow: light-dark(none, 0 1px 2px rgba(0, 0, 0, 0.34));
 
   background: light-dark(
-    linear-gradient(158deg, rgba(252, 254, 255, 0.64) 0%, rgba(238, 244, 252, 0.72) 100%),
-    linear-gradient(158deg, rgba(30, 38, 52, 0.36) 0%, rgba(15, 20, 29, 0.46) 100%)
+    linear-gradient(158deg, rgba(252, 254, 255, 0.78) 0%, rgba(238, 244, 252, 0.86) 100%),
+    linear-gradient(158deg, rgba(26, 33, 46, 0.58) 0%, rgba(14, 19, 29, 0.68) 100%)
   );
-  backdrop-filter: blur(24px) saturate(195%) brightness(light-dark(1.04, 0.94)) contrast(light-dark(1.02, 1.06));
-  -webkit-backdrop-filter: blur(24px) saturate(195%) brightness(light-dark(1.04, 0.94)) contrast(light-dark(1.02, 1.06));
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
 
   box-shadow:
-    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 1), rgba(255, 255, 255, 0.54)),
-    inset 0 12px 22px -10px light-dark(rgba(255, 255, 255, 0.78), rgba(225, 240, 255, 0.22)),
-    inset -1px -1px 1px light-dark(rgba(255, 255, 255, 0.74), rgba(185, 222, 255, 0.24)),
-    inset 0 -10px 18px -10px light-dark(rgba(15, 23, 42, 0.04), rgba(0, 0, 0, 0.30)),
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.50)),
     0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.14), rgba(0, 0, 0, 0.46)),
-    0 18px 40px -8px light-dark(rgba(15, 23, 42, 0.22), rgba(0, 0, 0, 0.50)),
-    0 3px 10px light-dark(rgba(15, 23, 42, 0.10), rgba(0, 0, 0, 0.26));
+    0 14px 32px -6px light-dark(rgba(15, 23, 42, 0.20), rgba(0, 0, 0, 0.48));
 }
 
 /* Layer 3: 138deg Anisotropic Fresnel Specular Rim (sparkles even over dark green floor mat!) */
@@ -2272,7 +2274,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   z-index: 4;
   background: light-dark(
     linear-gradient(138deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.62) 24%, rgba(255, 255, 255, 0.22) 52%, rgba(255, 255, 255, 0.86) 100%),
-    linear-gradient(138deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0.28) 20%, rgba(255, 255, 255, 0.06) 46%, rgba(190, 224, 255, 0.16) 76%, rgba(205, 232, 255, 0.46) 100%)
+    linear-gradient(138deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.26) 20%, rgba(255, 255, 255, 0.06) 46%, rgba(190, 224, 255, 0.16) 76%, rgba(205, 232, 255, 0.42) 100%)
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
@@ -2280,7 +2282,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   mask-composite: exclude;
 }
 
-/* Layer 5: Curved-Lens Top-Left Specular Sheen on BOTH Deck & Floating Kyū Tray */
+/* Layer 5: Curved-Lens Top-Left Specular Sheen (pure alpha compositing — zero mix-blend-mode GPU stall!) */
 .climb-deck::after,
 .kyu-tray:not(.is-desk-tray)::after {
   content: "";
@@ -2291,10 +2293,9 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   z-index: 1;
   background: light-dark(
     linear-gradient(155deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.08) 32%, transparent 60%),
-    radial-gradient(115% 68% at 16% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 44%, transparent 68%),
+    radial-gradient(115% 68% at 16% 0%, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.03) 44%, transparent 68%),
     linear-gradient(148deg, rgba(255, 255, 255, 0.08) 0%, transparent 36%, transparent 80%, rgba(185, 224, 255, 0.06) 100%)
   );
-  mix-blend-mode: light-dark(normal, screen);
 }
 
 .climb-deck > *,
@@ -2333,27 +2334,24 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   color: var(--text-primary);
   text-shadow: light-dark(none, 0 1px 2px rgba(0, 0, 0, 0.34));
   background: light-dark(
-    linear-gradient(158deg, rgba(255, 255, 255, 0.68) 0%, rgba(240, 246, 255, 0.76) 100%),
-    linear-gradient(158deg, rgba(40, 50, 66, 0.36) 0%, rgba(18, 24, 36, 0.44) 100%)
+    linear-gradient(158deg, rgba(255, 255, 255, 0.80) 0%, rgba(240, 246, 255, 0.88) 100%),
+    linear-gradient(158deg, rgba(32, 40, 56, 0.62) 0%, rgba(16, 22, 34, 0.72) 100%)
   );
-  backdrop-filter: blur(22px) saturate(195%) brightness(light-dark(1.04, 0.98)) contrast(light-dark(1.02, 1.06));
-  -webkit-backdrop-filter: blur(22px) saturate(195%) brightness(light-dark(1.04, 0.98)) contrast(light-dark(1.02, 1.06));
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
   box-shadow:
-    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 1), rgba(255, 255, 255, 0.62)),
-    inset 0 10px 18px -9px light-dark(rgba(255, 255, 255, 0.72), rgba(230, 244, 255, 0.22)),
-    inset -1px -1px 1px light-dark(rgba(255, 255, 255, 0.72), rgba(185, 222, 255, 0.24)),
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.54)),
     0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.14), rgba(0, 0, 0, 0.42)),
-    0 12px 28px -4px light-dark(rgba(15, 23, 42, 0.20), rgba(0, 0, 0, 0.46));
+    0 10px 24px -4px light-dark(rgba(15, 23, 42, 0.18), rgba(0, 0, 0, 0.44));
 }
 
 .kyu-tray-stage .kyu-tray {
   opacity: 0;
-  transform: translate3d(0, 26px, 0) scale(0.90);
+  transform: translate3d(0, 22px, 0) scale(0.92);
   transform-origin: center bottom;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 210ms var(--ease-dismiss), opacity 150ms ease-out, visibility 0s linear 210ms;
-  will-change: transform, opacity;
+  transition: transform 200ms var(--ease-dismiss), opacity 140ms ease-out, visibility 0s linear 200ms;
 }
 
 .kyu-tray-stage[data-open="true"] .kyu-tray {
@@ -2361,14 +2359,15 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   transform: translate3d(0, 0, 0) scale(1);
   visibility: visible;
   pointer-events: auto;
-  transition: transform 320ms var(--spring-snappy) 140ms, opacity 200ms ease-out 140ms, visibility 0s linear 140ms;
+  will-change: transform, opacity;
+  transition: transform 290ms var(--spring-snappy) 115ms, opacity 180ms ease-out 115ms, visibility 0s linear 115ms;
 }
 
 .kyu-tray-stage[data-open="true"][data-trigger="manual"] .kyu-tray {
   transition-delay: 0ms;
 }
 
-/* Inner focus settle separated from backdrop-filter node (zero WebKit flicker!) */
+/* Inner focus settle: 100% GPU opacity + translate3d (zero filter:blur software stall!) */
 .kyu-tray-inner {
   display: flex;
   flex-direction: column;
@@ -2377,16 +2376,14 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 
 .kyu-tray-stage .kyu-tray-inner {
   opacity: 0;
-  filter: blur(3px);
-  transform: translate3d(0, 4px, 0);
-  transition: opacity 130ms ease-out, filter 140ms ease-out, transform 180ms var(--ease-dismiss);
+  transform: translate3d(0, 5px, 0) scale(0.985);
+  transition: opacity 120ms ease-out, transform 170ms var(--ease-dismiss);
 }
 
 .kyu-tray-stage[data-open="true"] .kyu-tray-inner {
   opacity: 1;
-  filter: blur(0px);
-  transform: translate3d(0, 0, 0);
-  transition: opacity 200ms ease-out 155ms, filter 240ms var(--ease-out-quart) 155ms, transform 280ms var(--spring-detent) 155ms;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: opacity 180ms ease-out 125ms, transform 240ms var(--ease-out-quart) 125ms;
 }
 
 .kyu-tray-stage[data-open="true"][data-trigger="manual"] .kyu-tray-inner {
@@ -2429,6 +2426,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   display: flex;
   align-items: center;
   width: 100%;
+  contain: layout style;
 }
 
 .kyu-slot {
@@ -2436,7 +2434,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   min-width: 0;
   flex: 1 1 0px;
   margin-inline-end: 5px;
-  transition: flex-grow 320ms var(--spring-detent), flex-basis 320ms var(--spring-detent), margin-inline-end 280ms var(--ease-out-quart), opacity 180ms ease-out;
+  transition: flex-grow 240ms var(--ease-out-quart), flex-basis 240ms var(--ease-out-quart), margin-inline-end 220ms var(--ease-out-quart), opacity 160ms ease-out;
 }
 
 .kyu-slot[data-unavailable="true"] {
@@ -2452,8 +2450,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 }
 
 .kyu-slot.is-flank .kyu-chip {
-  transform: scale(0.76);
-  padding: 0;
+  transform: scale(0.80);
 }
 
 .kyu-tray[data-expanded="true"] .kyu-slot.is-flank:not([data-unavailable="true"]) {
@@ -2462,13 +2459,12 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   opacity: 1;
   overflow: visible;
   pointer-events: auto;
-  transition: flex-grow 320ms var(--spring-detent) 40ms, flex-basis 320ms var(--spring-detent) 40ms, margin-inline-end 280ms var(--ease-out-quart) 40ms, opacity 180ms ease-out 75ms;
+  transition: flex-grow 250ms var(--ease-out-quart) 20ms, flex-basis 250ms var(--ease-out-quart) 20ms, margin-inline-end 220ms var(--ease-out-quart) 20ms, opacity 160ms ease-out 50ms;
 }
 
 .kyu-tray[data-expanded="true"] .kyu-slot.is-flank:not([data-unavailable="true"]) .kyu-chip {
   transform: scale(1);
-  padding: 0 4px;
-  transition: transform 340ms var(--spring-liquid) 55ms, background 160ms ease, color 160ms ease;
+  transition: transform 280ms var(--spring-liquid) 35ms, background 150ms ease, color 150ms ease;
 }
 
 .kyu-chip {
@@ -2478,36 +2474,44 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   height: 40px;
   padding: 0 4px;
   border-radius: 12px; /* Strict concentric: 20px tray - 8px pad = 12px! */
-  background: light-dark(rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.10));
+  background: light-dark(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.11));
   box-shadow: light-dark(
     inset 0 1px 0.5px rgba(255, 255, 255, 0.98),
     inset 0 1px 0.5px rgba(255, 255, 255, 0.24)
-  ), 0 0 0 0.5px light-dark(rgba(16, 20, 28, 0.08), rgba(255, 255, 255, 0.06));
+  ), 0 0 0 0.5px light-dark(rgba(16, 20, 28, 0.08), rgba(255, 255, 255, 0.07));
   color: var(--text-primary);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  transition: background 160ms ease, color 160ms ease, opacity 160ms ease, transform 300ms var(--spring-snappy), box-shadow 160ms ease;
+  transition: background 150ms ease, color 150ms ease, opacity 150ms ease, transform 240ms var(--spring-snappy);
+}
+
+@keyframes lg-kyu-chip-enter {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.94); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 .kyu-tray-stage[data-open="false"] .kyu-slot.is-center .kyu-chip,
 .kyu-tray-stage[data-open="false"] .kyu-util-btn {
   opacity: 0;
   transform: translate3d(0, 5px, 0) scale(0.94);
+  transition-delay: 0ms;
 }
 
+/* One-shot keyframe entrance keeps transition-delay: 0ms for instant live taps & hovers! */
 .kyu-tray-stage[data-open="true"] .kyu-slot.is-center .kyu-chip,
 .kyu-tray-stage[data-open="true"] .kyu-util-btn {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
-  transition-delay: calc(165ms + var(--stagger-i, 0) * 28ms);
+  transition-delay: 0ms;
+  animation: lg-kyu-chip-enter 230ms var(--ease-out-quart) calc(105ms + var(--stagger-i, 0) * 24ms) backwards;
 }
 
 .kyu-tray-stage[data-open="true"][data-trigger="manual"] .kyu-slot.is-center .kyu-chip,
 .kyu-tray-stage[data-open="true"][data-trigger="manual"] .kyu-util-btn {
-  transition-delay: calc(20ms + var(--stagger-i, 0) * 18ms);
+  animation-delay: calc(15ms + var(--stagger-i, 0) * 16ms);
 }
 
 .kyu-top-line {
@@ -2605,7 +2609,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   flex: 0 0 34px;
   height: 40px;
   border-radius: 12px;
-  background: light-dark(rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.10));
+  background: light-dark(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.11));
   box-shadow: light-dark(
     inset 0 1px 0.5px rgba(255, 255, 255, 0.98),
     inset 0 1px 0.5px rgba(255, 255, 255, 0.24)
@@ -2683,14 +2687,13 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   margin: 0;
   padding: 0;
   pointer-events: none;
-  transition: grid-template-rows 220ms var(--ease-dismiss), margin-bottom 220ms var(--ease-dismiss);
+  transition: grid-template-rows 210ms var(--ease-dismiss);
 }
 
 .dock-beta-drawer[data-open="true"] {
   grid-template-rows: 1fr;
-  margin-bottom: var(--deck-gap);
   pointer-events: auto;
-  transition: grid-template-rows 340ms var(--spring-detent), margin-bottom 300ms var(--ease-out-quart);
+  transition: grid-template-rows 260ms var(--ease-out-quart);
 }
 
 .dock-beta-clip {
@@ -2699,14 +2702,15 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 }
 
 .dock-beta-inner {
-  padding: 2px 4px 10px;
+  padding: 2px 4px 12px;
+  margin-bottom: var(--deck-gap);
   border-bottom: 0.5px solid var(--rule);
   display: flex;
   flex-direction: column;
   gap: 0.46rem;
   opacity: 0;
-  transform: translate3d(0, 7px, 0);
-  transition: opacity 110ms ease-out, transform 180ms var(--ease-dismiss);
+  transform: translate3d(0, 6px, 0);
+  transition: opacity 100ms ease-out, transform 170ms var(--ease-dismiss);
 }
 
 .dock-beta-drawer[data-open="true"] .dock-beta-inner {
@@ -2748,7 +2752,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   display: flex;
   flex-direction: column;
   border-radius: 12px;
-  background: light-dark(rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.085));
+  background: light-dark(rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.09));
   border: 0.5px solid light-dark(rgba(16, 20, 28, 0.09), rgba(255, 255, 255, 0.14));
   overflow: hidden;
 }
@@ -2849,25 +2853,36 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 .climb-dock-head {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-height: 34px;
+  gap: 6px;
+  min-height: 42px;
 }
 
 .dock-nav-btn {
   position: relative;
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
-  border-radius: 15px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 42px;
+  min-height: 42px;
+  border-radius: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  background: light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.10));
+  box-shadow:
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.24)),
+    0 0 0 0.5px light-dark(rgba(16, 20, 28, 0.09), rgba(255, 255, 255, 0.11));
+  transition: background 150ms ease, color 150ms ease, opacity 150ms ease, transform 200ms var(--spring-snappy);
+}
+
+.dock-nav-btn:disabled {
+  opacity: 0.34;
+  background: light-dark(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03));
+  box-shadow: none;
 }
 
 .dock-nav-btn:hover:not(:disabled) {
-  background: light-dark(rgba(20, 26, 38, 0.06), rgba(255, 255, 255, 0.10));
+  background: light-dark(rgba(255, 255, 255, 0.60), rgba(255, 255, 255, 0.15));
   color: var(--text-primary);
 }
 
@@ -2877,8 +2892,8 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 29px;
-  padding: 0 9px;
+  height: 32px;
+  padding: 0 10px;
   border-radius: 10px;
   font-size: 0.78rem;
   font-weight: 800;
@@ -2893,7 +2908,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   box-shadow:
     inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 1), rgba(255, 255, 255, 0.32)),
     0 0 0 1px rgba(var(--grade-rgb, 96, 165, 250), light-dark(0.42, 0.58));
-  transition: transform 280ms var(--spring-liquid), box-shadow 180ms ease;
+  transition: transform 240ms var(--spring-liquid);
 }
 
 .grade-vote-btn.is-desk-grade-btn {
@@ -2921,8 +2936,9 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 .dock-title-btn {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 40px;
   text-align: left;
-  padding: 2px 4px;
+  padding: 4px 5px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2961,26 +2977,26 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   transition: transform 240ms var(--spring-snappy);
 }
 
-/* ---- Row 2: 1-Tap Podium & Leaderboard Strip (Replaces 'B-C Cheek · Gym Circuit · Beta ^') ---- */
+/* ---- Row 2: 1-Tap Podium & Leaderboard Strip (Consistent across Custom & Official!) ---- */
 .mobile-leaderboard-bar {
-  margin-top: var(--deck-gap, 6.5px);
+  margin-top: var(--deck-gap, 9px);
   width: 100%;
-  min-height: 36px;
-  padding: 0.25rem 0.64rem;
-  border-radius: 13px;
-  border: 0.5px solid light-dark(rgba(16, 20, 28, 0.10), rgba(255, 255, 255, 0.15));
-  background: light-dark(rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.085));
+  min-height: 40px;
+  padding: 0.34rem 0.72rem;
+  border-radius: 14px;
+  border: 0.5px solid light-dark(rgba(16, 20, 28, 0.09), rgba(255, 255, 255, 0.14));
+  background: light-dark(rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.09));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   text-align: left;
   color: var(--text-primary);
-  transition: background 160ms ease, border-color 160ms ease, transform 220ms var(--spring-snappy);
+  transition: background 150ms ease, border-color 150ms ease, transform 200ms var(--spring-snappy);
 }
 
 .mobile-leaderboard-bar:hover {
-  background: light-dark(rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.14));
+  background: light-dark(rgba(255, 255, 255, 0.76), rgba(255, 255, 255, 0.14));
   border-color: var(--rule-strong);
 }
 
@@ -3184,23 +3200,24 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 /* ---- Concentric Tactile Ascent Buttons + Origin-Aware Liquid Flood & Post-Top Morph ---- */
 /* ---- Variant A2 Optically Grouped Ascent Row (Translucent Glass + 60fps Choreography!) ---- */
 .climb-deck .ascent-row {
-  margin-top: var(--deck-gap, 6.5px);
+  margin-top: var(--deck-gap, 9px);
 }
 
 .ascent-row {
   display: flex;
   align-items: center;
   gap: 0; /* Explicit slot margins eliminate flex snap artifacts */
+  contain: layout style;
 }
 
 /* Left Bookmark Pill (Optically separated by 9px gap from [Zone | Top] ascent pair!) */
 .ascent-bookmark-btn {
   position: relative;
-  flex: 0 0 46px;
-  width: 46px;
-  height: 46px;
-  min-height: 46px;
-  border-radius: 16px; /* Concentric: 24px deck - 8px pad = 16px */
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  min-height: 48px;
+  border-radius: 16px; /* Concentric: 26px deck - 10px pad = 16px */
   margin-inline-end: 9px;
   display: inline-flex;
   align-items: center;
@@ -3216,14 +3233,14 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 .climb-deck .ascent-btn,
 .climb-deck .ascent-flash-btn {
   background: light-dark(
-    linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(242, 246, 254, 0.48) 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.08) 100%)
+    linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(242, 246, 254, 0.64) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.085) 100%)
   );
   box-shadow: light-dark(
     inset 0 1px 0.5px rgba(255, 255, 255, 0.98),
     inset 0 1px 0.5px rgba(255, 255, 255, 0.34)
   ), light-dark(
-    0 0 0 0.5px rgba(16, 20, 28, 0.09),
+    0 0 0 0.5px rgba(16, 20, 28, 0.10),
     inset 0 -0.5px 0 rgba(255, 255, 255, 0.08)
   );
 }
@@ -3232,8 +3249,8 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 .climb-deck .ascent-btn:hover,
 .climb-deck .ascent-flash-btn:hover {
   background: light-dark(
-    linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(245, 249, 255, 0.70) 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.12) 100%)
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(245, 249, 255, 0.78) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.13) 100%)
   );
 }
 
@@ -3307,8 +3324,8 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   overflow: hidden;
   flex: 1 1 0px; /* Explicit 0px for smooth Safari flex-basis interpolation! */
   min-width: 0;
-  height: 46px;
-  min-height: 46px;
+  height: 48px;
+  min-height: 48px;
   padding: 0 12px;
   border-radius: 16px;
   background: var(--surface-subtle);
@@ -3366,22 +3383,20 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   min-width: 0;
 }
 
-/* BEAT 2 (T = 60ms): Post-Top Zone -> 46px Implied Emerald ◆ Pill */
+/* BEAT 2 (T = 60ms): Post-Top Zone -> 48px Implied Emerald ◆ Pill (pure monotonic flex-basis, no width snap!) */
 .ascent-row.is-topped-morph .ascent-btn.is-zone-btn {
-  flex: 0 0 46px;
-  width: 46px;
-  min-width: 46px;
+  flex: 0 0 48px;
   padding: 0;
   background: var(--status-top-bg);
   color: var(--status-top);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px var(--status-top-ring);
   transition:
-    flex-grow 280ms var(--spring-detent) 60ms,
-    flex-basis 280ms var(--spring-detent) 60ms,
-    padding 240ms var(--ease-out-quart) 60ms,
-    background-color 220ms ease-out 80ms,
-    color 200ms ease-out 80ms,
-    transform 320ms var(--spring-liquid);
+    flex-grow 250ms var(--ease-out-quart) 50ms,
+    flex-basis 250ms var(--ease-out-quart) 50ms,
+    padding 220ms var(--ease-out-quart) 50ms,
+    background-color 200ms ease-out 70ms,
+    color 180ms ease-out 70ms,
+    transform 260ms var(--spring-liquid);
 }
 
 .ascent-row.is-topped-morph .ascent-btn.is-zone-btn .ascent-btn-label-clip {
@@ -3417,17 +3432,17 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 }
 
 .ascent-row.is-topped-morph .ascent-flash-slot {
-  flex-basis: 46px;
+  flex-basis: 48px;
   margin-inline-start: 6px;
   pointer-events: auto;
-  transition: flex-basis 320ms var(--spring-snappy) 60ms, margin-inline-start 300ms var(--spring-snappy) 60ms;
+  transition: flex-basis 260ms var(--ease-out-quart) 50ms, margin-inline-start 240ms var(--ease-out-quart) 50ms;
 }
 
 .ascent-flash-btn {
   width: 100%;
   min-width: 0;
-  height: 46px;
-  min-height: 46px;
+  height: 48px;
+  min-height: 48px;
   padding: 0;
   border-radius: 16px;
   background: var(--surface-subtle);
@@ -3484,40 +3499,45 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   opacity: 0.9;
 }
 
-/* Layer 1 (::after): Origin-Aware Perceptual Radial Liquid Flood */
+/* Layer 1 (::after): 100% GPU-Composited Origin-Aware Radial Liquid Flood (replaces CPU clip-path!) */
 .ascent-btn::after {
   content: "";
   position: absolute;
-  inset: 0;
+  left: var(--tx, 50%);
+  top: var(--ty, 50%);
+  width: 240%;
+  aspect-ratio: 1;
   z-index: 0;
-  border-radius: inherit;
-  clip-path: circle(0% at var(--tx, 50%) var(--ty, 50%));
-  transition: clip-path 240ms var(--ease-dismiss);
+  border-radius: 50%;
   pointer-events: none;
-  will-change: clip-path;
+  transform: translate3d(-50%, -50%, 0) scale(0);
+  opacity: 0;
+  transition: transform 210ms var(--ease-dismiss), opacity 150ms ease-out;
+  will-change: transform, opacity;
 }
 
 .ascent-btn.is-top-btn::after {
   background: radial-gradient(
-    circle at var(--tx, 50%) var(--ty, 50%),
-    rgba(52, 211, 153, 0.90) 0%,
-    rgba(27, 146, 82, 0.84) 56%,
-    rgba(14, 96, 52, 0.80) 100%
+    circle,
+    rgba(52, 211, 153, 0.92) 0%,
+    rgba(27, 146, 82, 0.86) 56%,
+    rgba(14, 96, 52, 0.82) 100%
   );
 }
 
 .ascent-btn.is-zone-btn::after {
   background: radial-gradient(
-    circle at var(--tx, 50%) var(--ty, 50%),
-    rgba(148, 132, 248, 0.40) 0%,
-    rgba(148, 132, 248, 0.22) 76%
+    circle,
+    rgba(148, 132, 248, 0.42) 0%,
+    rgba(148, 132, 248, 0.24) 76%
   );
 }
 
 .ascent-btn.is-top-btn[aria-pressed="true"]::after,
 .ascent-btn.is-zone-btn[aria-pressed="true"]::after {
-  clip-path: circle(155% at var(--tx, 50%) var(--ty, 50%));
-  transition: clip-path 420ms var(--ease-out-quart);
+  transform: translate3d(-50%, -50%, 0) scale(1);
+  opacity: 1;
+  transition: transform 360ms var(--ease-out-quart), opacity 130ms ease-out;
 }
 
 /* Layer 2 (::before): GPU Backlit Glass Radiance Bloom */
@@ -4127,12 +4147,18 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background: light-dark(rgba(15, 20, 28, 0.42), rgba(0, 0, 0, 0.66));
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: light-dark(rgba(15, 20, 28, 0.48), rgba(0, 0, 0, 0.72));
   opacity: 0;
-  transition: opacity 220ms ease-out, display 220ms, overlay 220ms;
+  transition: opacity 200ms ease-out, display 200ms, overlay 200ms;
   transition-behavior: allow-discrete;
+}
+
+@media (min-width: 960px) {
+  dialog::backdrop {
+    background: light-dark(rgba(15, 20, 28, 0.42), rgba(0, 0, 0, 0.64));
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
 }
 
 dialog[open]::backdrop {
@@ -4159,6 +4185,7 @@ dialog[data-closing]::backdrop {
   color: var(--text-primary);
   box-shadow: var(--shadow-modal);
   overflow: hidden;
+  contain: layout style paint;
   opacity: 0;
   transform: translate3d(0, 16px, 0) scale(0.96);
   transition: transform 220ms var(--ease-dismiss), opacity 180ms ease-out, display 220ms, overlay 220ms;
@@ -6668,17 +6695,16 @@ dialog[data-closing]::backdrop {
   gap: 0.24rem;
 }
 
-/* Subtle Mobile Stage Recession when a full bottom-sheet dialog opens */
+/* Subtle Mobile Stage Recession (pure GPU transform, no border-radius rasterization or global body:has!) */
 .app-shell {
-  transition: transform 340ms var(--spring-detent), border-radius 280ms ease-out;
+  transition: transform 280ms var(--ease-out-quart);
   transform-origin: center top;
 }
 
 @media (max-width: 959px) and (prefers-reduced-motion: no-preference) {
-  body:has(dialog.modal-dialog[open]:not(.is-compact):not([data-closing])) .app-shell,
+  body.has-sheet-modal .app-shell,
   body.is-modal-handoff .app-shell {
     transform: scale(0.974);
-    border-radius: 18px;
   }
 }
 
@@ -6885,11 +6911,14 @@ dialog[data-closing]::backdrop {
   position: absolute;
   left: 0;
   bottom: -0.53rem;
+  width: 1px;
   height: 2px;
   border-radius: 2px;
   background: var(--accent);
   pointer-events: none;
-  transition: transform 280ms var(--spring-detent), width 260ms var(--spring-detent);
+  transform-origin: left center;
+  transition: transform 240ms var(--ease-out-quart), opacity 140ms ease;
+  will-change: transform;
 }
 
 .editorial-underline-tabs.is-modal-tabs {
@@ -7732,11 +7761,14 @@ dialog[data-closing]::backdrop {
   position: absolute;
   left: 0;
   bottom: 0;
+  width: 1px;
   height: 2px;
   border-radius: 2px;
   background: var(--accent);
   pointer-events: none;
-  transition: transform 280ms var(--spring-detent), width 260ms var(--spring-detent), opacity 140ms ease;
+  transform-origin: left center;
+  transition: transform 240ms var(--ease-out-quart), opacity 140ms ease;
+  will-change: transform;
 }
 
 .maps-cat-thumb.is-instant {
@@ -7808,11 +7840,12 @@ dialog[data-closing]::backdrop {
 }
 
 .maps-wall-dot {
-  width: 4.5px;
+  width: 18px;
   height: 4.5px;
   border-radius: 999px;
   background: transparent;
-  transition: width 240ms var(--spring-detent), height 200ms ease, background-color 180ms ease;
+  transform: scaleX(0.25);
+  transition: transform 220ms var(--ease-out-quart), background-color 160ms ease;
 }
 
 .maps-wall-btn.is-wall-started .maps-wall-dot {
@@ -7824,8 +7857,7 @@ dialog[data-closing]::backdrop {
 }
 
 .maps-wall-btn[aria-pressed="true"] .maps-wall-dot {
-  width: 18px;
-  height: 2.5px;
+  transform: scaleX(1) scaleY(0.56);
   background: var(--accent);
 }
 
@@ -7866,11 +7898,9 @@ dialog[data-closing]::backdrop {
   font-size: 0.7rem;
 }
 
-/* Scrollable Editorial List with Bottom Fade-Out Behind Floating Glass Island */
+/* Scrollable Editorial List (zero per-frame layout/mask thrash during live sheet drag!) */
 .panel-scroll.is-maps-scroll {
-  padding: 0.34rem 1rem calc(5.4rem + env(safe-area-inset-bottom, 0px) + var(--sheet-cut, 0px));
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 76px - var(--sheet-cut, 0px)), rgba(0, 0, 0, 0.22) calc(100% - 26px - var(--sheet-cut, 0px)), transparent calc(100% - var(--sheet-cut, 0px)));
-  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 76px - var(--sheet-cut, 0px)), rgba(0, 0, 0, 0.22) calc(100% - 26px - var(--sheet-cut, 0px)), transparent calc(100% - var(--sheet-cut, 0px)));
+  padding: 0.34rem 1rem calc(5.4rem + env(safe-area-inset-bottom, 0px) + var(--sheet-pad-cut, 0px));
 }
 
 @media (min-width: 960px) {
@@ -8073,8 +8103,25 @@ dialog[data-closing]::backdrop {
   gap: 0.5rem;
   pointer-events: none;
   transform: translate3d(0, calc(-1 * var(--sheet-cut, 0px)), 0);
-  transition: transform 420ms var(--spring-detent);
+  transition: transform var(--sheet-dur, 340ms) var(--sheet-ease, var(--spring-detent)) var(--sheet-delay, 0ms);
   will-change: transform;
+}
+
+.maps-glass-island::before {
+  content: "";
+  position: absolute;
+  left: -0.85rem;
+  right: -0.85rem;
+  bottom: calc(-1 * max(0.75rem, env(safe-area-inset-bottom, 0px)));
+  height: calc(5.1rem + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    light-dark(rgba(246, 248, 252, 0.72), rgba(18, 22, 29, 0.76)) 56%,
+    light-dark(rgba(246, 248, 252, 0.96), rgba(18, 22, 29, 0.96)) 100%
+  );
 }
 
 .panel-shell.is-dragging .maps-glass-island {
@@ -8084,9 +8131,9 @@ dialog[data-closing]::backdrop {
 .maps-search-capsule,
 .maps-glass-orb {
   pointer-events: auto;
-  background: light-dark(rgba(255, 255, 255, 0.84), rgba(24, 29, 37, 0.82));
-  backdrop-filter: blur(26px) saturate(195%);
-  -webkit-backdrop-filter: blur(26px) saturate(195%);
+  background: light-dark(rgba(255, 255, 255, 0.84), rgba(24, 30, 40, 0.76));
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
   border: 0.75px solid light-dark(rgba(20, 25, 34, 0.11), rgba(235, 244, 255, 0.16));
   box-shadow:
     light-dark(0 10px 28px rgba(20, 25, 34, 0.13), 0 12px 34px rgba(0, 0, 0, 0.52)),
@@ -8200,9 +8247,9 @@ dialog[data-closing]::backdrop {
 
 /* Upward-Rising Liquid Glass Island Popovers */
 .action-popover.is-island-popover {
-  background: light-dark(rgba(255, 255, 255, 0.91), rgba(24, 29, 37, 0.91));
-  backdrop-filter: blur(28px) saturate(195%);
-  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  background: light-dark(rgba(255, 255, 255, 0.92), rgba(24, 30, 40, 0.88));
+  backdrop-filter: blur(14px) saturate(170%);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
   border: 0.75px solid light-dark(rgba(20, 25, 34, 0.11), rgba(235, 244, 255, 0.16));
   box-shadow:
     0 20px 52px rgba(0, 0, 0, 0.42),
@@ -8439,22 +8486,27 @@ dialog[data-closing]::backdrop {
   .util-btn,
   .sub-chip,
   .mobile-leaderboard-bar {
-    min-height: 40px;
+    min-height: 42px;
   }
 
-  /* Keep .dock-nav-btn visually tight (34px) with invisible 44x46px touch hit-slop! */
+  /* Dedicated 40x42px nav pads with outer-biased hit-slop so left/right taps NEVER collide with Grade, Title, or Row 2! */
   .dock-nav-btn {
-    min-height: 34px;
+    min-height: 42px;
   }
-  .dock-nav-btn::after {
+  #mobile-prev-btn::after {
     content: "";
     position: absolute;
-    inset: -6px -5px;
+    inset: -6px -1px -3px -8px;
+  }
+  #mobile-next-btn::after {
+    content: "";
+    position: absolute;
+    inset: -6px -8px -3px -1px;
   }
   .grade-vote-btn::after {
     content: "";
     position: absolute;
-    inset: -7px -2px;
+    inset: -5px 0;
   }
 }
 
@@ -8507,7 +8559,7 @@ dialog[data-closing]::backdrop {
     animation: none !important;
   }
   .ascent-btn::after {
-    clip-path: none !important;
+    transform: translate3d(-50%, -50%, 0) scale(1) !important;
     opacity: 0;
     transition: opacity 90ms ease-out !important;
   }
