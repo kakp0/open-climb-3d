@@ -27,7 +27,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=35">
+  <link rel="stylesheet" href="./styles.css?v=37">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -470,36 +470,47 @@
       </div>
 
       <div class="panel-views-stack">
-        <!-- VIEW A: APPLE MAPS · LIQUID GLASS ISLAND CLIMBS HUB -->
-        <div class="panel-browse is-maps-hub" id="panel-browse" data-active="true">
-          <!-- 1. Editorial Location Anchor + Hairline Official|Custom Tabs + Circular + -->
-          <div class="browse-head is-maps-head" id="browse-head">
-            <div class="maps-head-top">
-              <div class="maps-head-title-col">
-                <h2 class="maps-location-title" id="browse-location-title" data-i18n="browse.allWalls">すべての壁</h2>
-                <div class="maps-meta-row">
-                  <span class="maps-summary-meta tab-num" id="browse-location-meta">0 課題 · 0 完登</span>
-                  <span class="maps-meta-sep" aria-hidden="true">|</span>
-                  <div class="maps-cat-tabs" id="category-tablist" role="tablist" data-i18n-aria="browse.categoriesAria" aria-label="課題カテゴリ">
-                    <span class="maps-cat-thumb" id="category-tab-thumb" aria-hidden="true"></span>
-                    <button type="button" role="tab" id="tab-custom" aria-selected="true" aria-controls="panel-custom">
-                      <span data-i18n="browse.custom">カスタム</span>
-                      <span class="tab-count tab-num" id="count-custom">0</span>
-                    </button>
-                    <button type="button" role="tab" id="tab-gym" aria-selected="false" aria-controls="panel-gym">
-                      <span data-i18n="browse.gymTape">公式</span>
-                      <span class="tab-count tab-num" id="count-gym">0</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
+        <!-- VIEW A: ROUTE BOOK — SPATIAL DECK FUSION (Option A Apple Title + 1C Spotlight + 1B Bubbles) -->
+        <div class="panel-browse is-maps-hub is-routebook" id="panel-browse" data-active="true">
+          <!-- 1. Option A Apple Find My / Reminders "Route Book" Header -->
+          <div class="browse-head is-maps-head is-rb-head" id="browse-head">
+            <div class="rb-title-row">
+              <h2 class="rb-title" id="browse-location-title">
+                <span class="rb-title-ico" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
+                </span>
+                <span class="rb-title-text" data-i18n="browse.routeBook">課題帳</span>
+              </h2>
 
-              <button type="button" id="create-route-btn" class="maps-set-orb liquid-press" data-i18n-aria="browse.setBtnAria" data-i18n-title="browse.setBtn" aria-label="新しい課題を作成" title="作成">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-              </button>
+              <div class="rb-head-actions">
+                <span class="rb-prog-wrap" title="">
+                  <span class="rb-prog-ring" id="rb-progress-ring" aria-hidden="true"></span>
+                  <span class="rb-prog-text tab-num" id="browse-location-meta">0/0</span>
+                </span>
+                <button type="button" id="browse-bookmarks-btn" class="rb-icon-orb liquid-press" aria-pressed="false" data-i18n-aria="browse.bookmarksAria" data-i18n-title="browse.bookmarksAria" aria-label="保存した課題のみ表示" title="保存した課題のみ表示">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                </button>
+                <button type="button" id="create-route-btn" class="maps-set-orb liquid-press" data-i18n-aria="browse.setBtnAria" data-i18n-title="browse.setBtn" aria-label="新しい課題を作成" title="作成">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                </button>
+              </div>
             </div>
 
-            <!-- 2. Hairline Wall Micro-Index with Subliminal Completion Dots (Zero Pill Track!) -->
+            <div class="rb-seg-row">
+              <div class="maps-cat-tabs is-rb-seg" id="category-tablist" role="tablist" data-i18n-aria="browse.categoriesAria" aria-label="課題カテゴリ">
+                <span class="maps-cat-thumb" id="category-tab-thumb" aria-hidden="true"></span>
+                <button type="button" role="tab" id="tab-custom" aria-selected="true" aria-controls="panel-custom">
+                  <span data-i18n="browse.custom">カスタム</span>
+                  <span class="tab-count tab-num" id="count-custom">0</span>
+                </button>
+                <button type="button" role="tab" id="tab-gym" aria-selected="false" aria-controls="panel-gym">
+                  <span data-i18n="browse.gymTape">公式</span>
+                  <span class="tab-count tab-num" id="count-gym">0</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 2. Clean Single-Line Wall Micro-Index -->
             <nav class="maps-wall-rail" id="tray-wall-bar" data-i18n-aria="tray.filterWallAria" aria-label="壁で課題を絞り込む"></nav>
 
             <!-- Active Filter Summary Strip (0px when unfiltered) -->
@@ -521,7 +532,7 @@
           <div class="maps-glass-island" id="browse-glass-island">
             <div class="maps-search-capsule">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
-              <input id="catalog-search-input" class="maps-search-input" type="search" data-i18n-placeholder="browse.searchPlaceholder" data-i18n-aria="browse.searchToggleAria" placeholder="課題・セッターを検索…" aria-label="課題を検索">
+              <input id="catalog-search-input" class="maps-search-input" type="search" data-i18n-placeholder="browse.searchRouteBookPlaceholder" data-i18n-aria="browse.searchToggleAria" placeholder="課題帳を検索…" aria-label="課題を検索">
               <button type="button" id="catalog-search-clear" class="maps-search-clear" hidden data-i18n-aria="browse.clearSearchAria" aria-label="検索をクリア">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
               </button>
@@ -864,16 +875,50 @@
       </div>
 
       <div role="tabpanel" id="spane-card" aria-labelledby="stab-card" class="share-pane" hidden>
-        <div class="card-ratio-row" role="group">
-          <button type="button" class="filter-chip" id="card-ratio-story" data-card-ratio="story" aria-pressed="true" data-i18n="card.ratioStory">ストーリー (9:16)</button>
-          <button type="button" class="filter-chip" id="card-ratio-post" data-card-ratio="post" aria-pressed="false" data-i18n="card.ratioPost">投稿 (4:5)</button>
+        <!-- 4 Luxury Machined Slab Styles (Default: Chrono Titanium) -->
+        <div class="card-style-grid" id="card-style-bar" role="group" aria-label="Share card style">
+          <button type="button" class="card-style-pill" data-card-style="titanium" aria-pressed="true">
+            <span class="style-swatch is-sw-titanium" aria-hidden="true"></span>
+            <span data-i18n="card.styleTitanium">クロノチタン</span>
+          </button>
+          <button type="button" class="card-style-pill" data-card-style="aluminum" aria-pressed="false">
+            <span class="style-swatch is-sw-aluminum" aria-hidden="true"></span>
+            <span data-i18n="card.styleAluminum">アルミシルバー</span>
+          </button>
+          <button type="button" class="card-style-pill" data-card-style="ceramic" aria-pressed="false">
+            <span class="style-swatch is-sw-ceramic" aria-hidden="true"></span>
+            <span data-i18n="card.styleCeramic">セラミック黒</span>
+          </button>
+          <button type="button" class="card-style-pill" data-card-style="carbon" aria-pressed="false">
+            <span class="style-swatch is-sw-carbon" aria-hidden="true"></span>
+            <span data-i18n="card.styleCarbon">カーボン計測</span>
+          </button>
         </div>
-        <div class="story-card-stage">
+
+        <!-- Compact Controls: Aspect Ratio + Problem/Ascent Mode + 1-Tap Video Sticker (Alpha PNG) -->
+        <div class="card-controls-row">
+          <div class="card-ratio-row" role="group">
+            <button type="button" class="filter-chip" id="card-ratio-story" data-card-ratio="story" aria-pressed="true" data-i18n="card.ratioStory">9:16</button>
+            <button type="button" class="filter-chip" id="card-ratio-post" data-card-ratio="post" aria-pressed="false" data-i18n="card.ratioPost">4:5</button>
+            <button type="button" class="filter-chip" id="card-ratio-square" data-card-ratio="square" aria-pressed="false" data-i18n="card.ratioSquare">1:1</button>
+          </div>
+          <div class="card-mode-row" id="card-mode-group" role="group" hidden>
+            <button type="button" class="filter-chip" id="card-mode-problem" data-card-mode="problem" aria-pressed="true" data-i18n="card.modeProblem">課題</button>
+            <button type="button" class="filter-chip" id="card-mode-ascent" data-card-mode="ascent" aria-pressed="false" data-i18n="card.modeAscent">登攀記録</button>
+          </div>
+          <button type="button" class="filter-chip is-sticker-chip" id="card-sticker-btn" aria-pressed="false">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+            <span data-i18n="card.stickerToggle">透過ステッカー</span>
+          </button>
+        </div>
+
+        <div class="story-card-stage" id="story-card-stage">
           <canvas id="story-card-canvas" class="story-card-preview" width="540" height="960"></canvas>
         </div>
-        <div class="modal-footer-stack">
-          <button type="button" id="story-card-share-btn" class="btn-primary btn-full liquid-press" hidden data-i18n="card.shareImage">SNSで共有</button>
-          <button type="button" id="story-card-download-btn" class="btn-primary btn-full liquid-press" data-i18n="card.downloadPng">画像を保存 (PNG)</button>
+        <div class="modal-footer-stack story-card-actions">
+          <button type="button" id="story-card-copy-btn" class="btn-tonal liquid-press" hidden data-i18n="card.copySticker">ステッカーをコピー</button>
+          <button type="button" id="story-card-share-btn" class="btn-primary liquid-press" hidden data-i18n="card.shareImage">SNSで共有</button>
+          <button type="button" id="story-card-download-btn" class="btn-primary liquid-press" data-i18n="card.downloadPng">画像を保存 (PNG)</button>
         </div>
       </div>
     </div>
@@ -886,6 +931,9 @@
     <div class="modal-head has-tabs">
       <h2 id="account-modal-title" data-i18n="profile.title">プロフィール</h2>
       <div class="modal-head-actions">
+        <button type="button" class="icon-close-btn" id="profile-share-card-btn" data-i18n-aria="profile.shareCardAria" data-i18n-title="profile.shareCardAria" aria-label="ログブック画像カードを共有" title="ログブック画像カードを共有">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
+        </button>
         <button type="button" class="icon-close-btn" id="profile-share-qr-btn" hidden data-i18n-aria="crew.shareProfileAria" data-i18n-title="crew.shareProfileAria" aria-label="プロフィールQRを共有" title="プロフィールQRを共有">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>
         </button>
@@ -1764,6 +1812,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=41"></script>
+  <script type="module" src="./app.js?v=44"></script>
 </body>
 </html>

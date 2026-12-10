@@ -66,10 +66,7 @@
 
   /* ---- Elevated Active Segment Pill (Fixes Dark Mode inverted elevation!) ---- */
   --seg-active-bg:     light-dark(#FFFFFF, #363F4D);
-  --seg-active-shadow: light-dark(
-                         0 2px 7px rgba(20, 25, 34, 0.12),
-                         0 2px 8px rgba(0, 0, 0, 0.44)
-                       ),
+  --seg-active-shadow: 0 2px 8px light-dark(rgba(20, 25, 34, 0.12), rgba(0, 0, 0, 0.44)),
                        0 0 0 0.5px light-dark(rgba(20, 25, 34, 0.06), rgba(235, 242, 255, 0.12));
 
   /* ---- Luminous Apple Liquid Glass (iOS 26.1 Tinted Smoked/Satin Opacity) ---- */
@@ -147,15 +144,12 @@
   --r-sheet:   24px;
   --r-deck:    26px;
 
-  --shadow-glass: light-dark(
-                    0 6px 24px rgba(20, 25, 34, 0.10),
-                    0 10px 28px rgba(0, 0, 0, 0.46)
-                  ),
+  --shadow-glass: 0 8px 26px light-dark(rgba(20, 25, 34, 0.10), rgba(0, 0, 0, 0.46)),
                   inset 0 1px 0.5px var(--glass-rim-hi),
                   0 0 0 0.5px light-dark(rgba(20, 25, 34, 0.08), rgba(235, 244, 255, 0.12));
-  --shadow-card:  light-dark(0 1px 3px rgba(20, 25, 34, 0.05), 0 1px 4px rgba(0, 0, 0, 0.30));
-  --shadow-sheet: light-dark(0 -8px 34px rgba(20, 25, 34, 0.12), 0 -12px 42px rgba(0, 0, 0, 0.62));
-  --shadow-modal: light-dark(0 18px 52px rgba(20, 25, 34, 0.18), 0 24px 66px rgba(0, 0, 0, 0.70));
+  --shadow-card:  0 1px 4px light-dark(rgba(20, 25, 34, 0.05), rgba(0, 0, 0, 0.30));
+  --shadow-sheet: 0 -10px 38px light-dark(rgba(20, 25, 34, 0.12), rgba(0, 0, 0, 0.62));
+  --shadow-modal: 0 22px 60px light-dark(rgba(20, 25, 34, 0.18), rgba(0, 0, 0, 0.70));
 
   /* ---- Spring & Brisk Dismiss Physics Curves ---- */
   --spring-snappy:  cubic-bezier(0.32, 1.22, 0.56, 1);
@@ -1410,7 +1404,7 @@ body[data-mode="create"] #flat-host {
 .flat-panel-card {
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: light-dark(0 6px 18px rgba(20, 25, 34, 0.13), 0 6px 20px rgba(0, 0, 0, 0.30));
+  box-shadow: 0 6px 19px light-dark(rgba(20, 25, 34, 0.13), rgba(0, 0, 0, 0.30));
   background: var(--surface-card);
 }
 
@@ -1425,7 +1419,7 @@ body[data-mode="create"] #flat-host {
 }
 
 .flat-panel-card.is-cheek-card.is-dim-cheek {
-  opacity: light-dark(0.86, 0.94);
+  opacity: 0.90;
   transition: opacity 180ms ease;
 }
 
@@ -1588,21 +1582,28 @@ body[data-mode="create"] .flat-zoom-bar {
 }
 
 @media (max-width: 959px) {
+  /* EXACT 1:1 .climb-deck 5-LAYER LIQUID GLASS PARITY on Mobile Route Book Sheet! */
   .panel-shell {
     position: fixed;
-    left: 0;
-    right: 0;
+    left: 0.45rem;
+    right: 0.45rem;
     bottom: 0;
     z-index: 25;
+    isolation: isolate;
     height: calc(100dvh - env(safe-area-inset-top, 0px) - 4.35rem);
-    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-    /* High-opacity satin sheet (no full-screen backdrop-filter so nested island glass & sheet drags run locked 60-120fps!) */
-    background: light-dark(rgba(246, 248, 252, 0.94), rgba(18, 22, 29, 0.92));
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    border-top: 0.75px solid light-dark(rgba(20, 25, 34, 0.10), rgba(235, 244, 255, 0.18));
-    box-shadow: var(--shadow-sheet),
-                inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(235, 244, 255, 0.22));
+    border-radius: 28px 28px 0 0;
+    background: linear-gradient(
+      158deg,
+      light-dark(rgba(252, 254, 255, 0.78), rgba(26, 33, 46, 0.58)) 0%,
+      light-dark(rgba(238, 244, 252, 0.86), rgba(14, 19, 29, 0.68)) 100%
+    );
+    backdrop-filter: blur(16px) saturate(175%);
+    -webkit-backdrop-filter: blur(16px) saturate(175%);
+    text-shadow: 0 1px 2px light-dark(transparent, rgba(0, 0, 0, 0.34));
+    box-shadow:
+      inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.50)),
+      0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.14), rgba(0, 0, 0, 0.46)),
+      0 -12px 34px -4px light-dark(rgba(15, 23, 42, 0.18), rgba(0, 0, 0, 0.50));
     padding-bottom: env(safe-area-inset-bottom, 0px);
     /* Pure variable-driven physics (ZERO !important so drag & flick smoothly hand off!) */
     --sheet-y: 108%;
@@ -1611,9 +1612,62 @@ body[data-mode="create"] .flat-zoom-bar {
     --sheet-delay: 0ms;
     transform: translate3d(0, var(--sheet-y), 0);
     transition: transform var(--sheet-dur) var(--sheet-ease) var(--sheet-delay),
+                background 220ms ease,
                 visibility 0s linear var(--sheet-dur);
     visibility: hidden;
     pointer-events: none;
+  }
+
+  /* Layer 3: Exact .climb-deck 138deg Anisotropic Fresnel Specular Rim */
+  .panel-shell::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    z-index: 30;
+    background: linear-gradient(
+      138deg,
+      light-dark(rgba(255, 255, 255, 1),    rgba(255, 255, 255, 0.78)) 0%,
+      light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.26)) 22%,
+      light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06)) 48%,
+      light-dark(rgba(255, 255, 255, 0.52), rgba(190, 224, 255, 0.16)) 76%,
+      light-dark(rgba(255, 255, 255, 0.86), rgba(205, 232, 255, 0.42)) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+  }
+
+  /* Layer 5: Exact .climb-deck Curved-Lens Top-Left Specular Sheen */
+  .panel-shell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 1;
+    background:
+      radial-gradient(
+        115% 68% at 16% 0%,
+        light-dark(rgba(255, 255, 255, 0.40), rgba(255, 255, 255, 0.17)) 0%,
+        light-dark(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03)) 44%,
+        transparent 68%
+      ),
+      linear-gradient(
+        148deg,
+        light-dark(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08)) 0%,
+        transparent 36%,
+        transparent 80%,
+        light-dark(rgba(255, 255, 255, 0.14), rgba(185, 224, 255, 0.06)) 100%
+      );
+  }
+
+  .panel-shell > * {
+    position: relative;
+    z-index: 2;
   }
 
   body[data-mode="browse"] .panel-shell {
@@ -1624,6 +1678,7 @@ body[data-mode="create"] .flat-zoom-bar {
     pointer-events: auto;
     will-change: transform;
     transition: transform var(--sheet-dur) var(--sheet-ease) var(--sheet-delay),
+                background 220ms ease,
                 visibility 0s;
   }
 
@@ -1637,6 +1692,11 @@ body[data-mode="create"] .flat-zoom-bar {
     --sheet-y: 0%;
     --sheet-cut: 0px;
     --sheet-pad-cut: 0px;
+    background: linear-gradient(
+      158deg,
+      light-dark(rgba(252, 254, 255, 0.86), rgba(22, 28, 40, 0.72)) 0%,
+      light-dark(rgba(240, 246, 253, 0.92), rgba(12, 16, 25, 0.82)) 100%
+    );
   }
 
   .panel-shell.is-dragging {
@@ -1653,8 +1713,18 @@ body[data-mode="create"] .flat-zoom-bar {
 
 @media (min-width: 960px) {
   .panel-shell {
+    position: relative;
+    isolation: isolate;
     height: 100dvh;
-    border-left: 1px solid var(--rule);
+    background: linear-gradient(
+      158deg,
+      light-dark(rgba(252, 254, 255, 0.86), rgba(24, 30, 42, 0.82)) 0%,
+      light-dark(rgba(238, 244, 252, 0.92), rgba(14, 19, 29, 0.88)) 100%
+    );
+    backdrop-filter: blur(16px) saturate(175%);
+    -webkit-backdrop-filter: blur(16px) saturate(175%);
+    border-left: 1px solid light-dark(rgba(15, 23, 42, 0.10), rgba(235, 244, 255, 0.14));
+    box-shadow: inset 1px 0 0 light-dark(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.18));
   }
   .tray-mobile-chrome {
     display: none !important;
@@ -2128,20 +2198,20 @@ body[data-mode="create"] .flat-zoom-bar {
   font-size: 0.72rem;
 }
 
-/* Individual Japanese Kyū / Dan Color Tokens (12 distinct colors + WCAG jewel/backlit glass tokens) */
-.grade-8q     { --grade-rail: light-dark(#D63878, #F472B6); --grade-ink: light-dark(#A62B63, #F5A3C7); --grade-bg: light-dark(#FCE8F1, #3D1F2D); --grade-rgb: 244, 114, 182; --grade-solid-rgb: 190, 24, 93;  --grade-jewel-ink: light-dark(#9D174D, #FCE7F3); }
-.grade-7q     { --grade-rail: light-dark(#D9940B, #FBBF24); --grade-ink: light-dark(#8C6008, #F4D27A); --grade-bg: light-dark(#FBF0D1, #3B2E12); --grade-rgb: 251, 191, 36;  --grade-solid-rgb: 180, 83, 9;   --grade-jewel-ink: light-dark(#854D0E, #FEF3C7); }
-.grade-6q     { --grade-rail: light-dark(#16A34A, #4ADE80); --grade-ink: light-dark(#16683C, #7FE0A8); --grade-bg: light-dark(#E2F4E9, #183625); --grade-rgb: 74, 222, 128;  --grade-solid-rgb: 21, 128, 61;  --grade-jewel-ink: light-dark(#14532D, #DCFCE7); }
-.grade-5q     { --grade-rail: light-dark(#2563EB, #60A5FA); --grade-ink: light-dark(#1A5AA8, #8BC0FA); --grade-bg: light-dark(#E2EFFC, #192E47); --grade-rgb: 96, 165, 250;  --grade-solid-rgb: 37, 99, 235;  --grade-jewel-ink: light-dark(#1E40AF, #DBEAFE); }
-.grade-4q     { --grade-rail: light-dark(#EA580C, #FB923C); --grade-ink: light-dark(#B54708, #F7AE78); --grade-bg: light-dark(#FDEBD9, #402614); --grade-rgb: 251, 146, 60;  --grade-solid-rgb: 217, 79, 12;  --grade-jewel-ink: light-dark(#9A3412, #FFEDD5); }
-.grade-3q     { --grade-rail: light-dark(#DC2626, #F87171); --grade-ink: light-dark(#B42318, #F89B96); --grade-bg: light-dark(#FCE4E2, #401C1A); --grade-rgb: 248, 113, 113; --grade-solid-rgb: 220, 38, 38;  --grade-jewel-ink: light-dark(#991B1B, #FEE2E2); }
-.grade-2q     { --grade-rail: light-dark(#7C3AED, #A78BFA); --grade-ink: light-dark(#5B36B8, #C2B0FA); --grade-bg: light-dark(#EEEAFB, #2B2147); --grade-rgb: 167, 139, 250; --grade-solid-rgb: 109, 40, 217; --grade-jewel-ink: light-dark(#5B21B6, #EDE9FE); }
-.grade-1q     { --grade-rail: light-dark(#525B6B, #E2E8F0); --grade-ink: light-dark(#242C3A, #EEF2F7); --grade-bg: light-dark(#E6EBF2, #2E3440); --grade-rgb: 203, 213, 225; --grade-solid-rgb: 71, 85, 105;  --grade-jewel-ink: light-dark(#1E293B, #F8FAFC); }
-.grade-shodan { --grade-rail: light-dark(#CA8A04, #FACC15); --grade-ink: light-dark(#A16207, #F5D57C); --grade-bg: light-dark(#1B1E26, #2F2A22); --grade-rgb: 250, 204, 21;  --grade-solid-rgb: 161, 98, 7;   --grade-jewel-ink: light-dark(#854D0E, #FEF08A); }
-.grade-2dan   { --grade-rail: light-dark(#C026D3, #E879F9); --grade-ink: light-dark(#A21CAF, #F0ABFC); --grade-bg: light-dark(#1B1E26, #301E36); --grade-rgb: 232, 121, 249; --grade-solid-rgb: 162, 28, 175; --grade-jewel-ink: light-dark(#86198F, #FAE8FF); }
-.grade-3dan   { --grade-rail: light-dark(#E11D48, #FB7185); --grade-ink: light-dark(#BE123C, #FDA4AF); --grade-bg: light-dark(#1B1E26, #321E24); --grade-rgb: 251, 113, 133; --grade-solid-rgb: 190, 18, 60;  --grade-jewel-ink: light-dark(#9F1239, #FFE4E8); }
-.grade-4dan   { --grade-rail: light-dark(#0891B2, #22D3EE); --grade-ink: light-dark(#0E7490, #67E8F9); --grade-bg: light-dark(#1B1E26, #1A2C32); --grade-rgb: 34, 211, 238;  --grade-solid-rgb: 14, 116, 144; --grade-jewel-ink: light-dark(#155E75, #CFFAFE); }
-.grade-dan    { --grade-rail: light-dark(#C026D3, #E879F9); --grade-ink: light-dark(#A21CAF, #F0ABFC); --grade-bg: light-dark(#1B1E26, #301E36); --grade-rgb: 232, 121, 249; --grade-solid-rgb: 162, 28, 175; --grade-jewel-ink: light-dark(#86198F, #FAE8FF); }
+/* Individual Japanese Kyū / Dan Color Tokens (12 distinct colors + always-luminous cap ink for Dark/Light AAA contrast!) */
+.grade-8q     { --grade-rail: light-dark(#D63878, #F472B6); --grade-ink: light-dark(#A62B63, #F5A3C7); --grade-cap-ink: #F5A3C7; --grade-bg: light-dark(#FCE8F1, #3D1F2D); --grade-rgb: 244, 114, 182; --grade-solid-rgb: 190, 24, 93;  --grade-jewel-ink: light-dark(#9D174D, #FCE7F3); }
+.grade-7q     { --grade-rail: light-dark(#D9940B, #FBBF24); --grade-ink: light-dark(#8C6008, #F4D27A); --grade-cap-ink: #F4D27A; --grade-bg: light-dark(#FBF0D1, #3B2E12); --grade-rgb: 251, 191, 36;  --grade-solid-rgb: 180, 83, 9;   --grade-jewel-ink: light-dark(#854D0E, #FEF3C7); }
+.grade-6q     { --grade-rail: light-dark(#16A34A, #4ADE80); --grade-ink: light-dark(#16683C, #7FE0A8); --grade-cap-ink: #7FE0A8; --grade-bg: light-dark(#E2F4E9, #183625); --grade-rgb: 74, 222, 128;  --grade-solid-rgb: 21, 128, 61;  --grade-jewel-ink: light-dark(#14532D, #DCFCE7); }
+.grade-5q     { --grade-rail: light-dark(#2563EB, #60A5FA); --grade-ink: light-dark(#1A5AA8, #8BC0FA); --grade-cap-ink: #8BC0FA; --grade-bg: light-dark(#E2EFFC, #192E47); --grade-rgb: 96, 165, 250;  --grade-solid-rgb: 37, 99, 235;  --grade-jewel-ink: light-dark(#1E40AF, #DBEAFE); }
+.grade-4q     { --grade-rail: light-dark(#EA580C, #FB923C); --grade-ink: light-dark(#B54708, #F7AE78); --grade-cap-ink: #F7AE78; --grade-bg: light-dark(#FDEBD9, #402614); --grade-rgb: 251, 146, 60;  --grade-solid-rgb: 217, 79, 12;  --grade-jewel-ink: light-dark(#9A3412, #FFEDD5); }
+.grade-3q     { --grade-rail: light-dark(#DC2626, #F87171); --grade-ink: light-dark(#B42318, #F89B96); --grade-cap-ink: #F89B96; --grade-bg: light-dark(#FCE4E2, #401C1A); --grade-rgb: 248, 113, 113; --grade-solid-rgb: 220, 38, 38;  --grade-jewel-ink: light-dark(#991B1B, #FEE2E2); }
+.grade-2q     { --grade-rail: light-dark(#7C3AED, #A78BFA); --grade-ink: light-dark(#5B36B8, #C2B0FA); --grade-cap-ink: #C2B0FA; --grade-bg: light-dark(#EEEAFB, #2B2147); --grade-rgb: 167, 139, 250; --grade-solid-rgb: 109, 40, 217; --grade-jewel-ink: light-dark(#5B21B6, #EDE9FE); }
+.grade-1q     { --grade-rail: light-dark(#525B6B, #E2E8F0); --grade-ink: light-dark(#242C3A, #EEF2F7); --grade-cap-ink: #EEF2F7; --grade-bg: light-dark(#E6EBF2, #2E3440); --grade-rgb: 203, 213, 225; --grade-solid-rgb: 71, 85, 105;  --grade-jewel-ink: light-dark(#1E293B, #F8FAFC); }
+.grade-shodan { --grade-rail: light-dark(#CA8A04, #FACC15); --grade-ink: light-dark(#A16207, #F5D57C); --grade-cap-ink: #F5D57C; --grade-bg: light-dark(#1B1E26, #2F2A22); --grade-rgb: 250, 204, 21;  --grade-solid-rgb: 161, 98, 7;   --grade-jewel-ink: light-dark(#854D0E, #FEF08A); }
+.grade-2dan   { --grade-rail: light-dark(#C026D3, #E879F9); --grade-ink: light-dark(#A21CAF, #F0ABFC); --grade-cap-ink: #F0ABFC; --grade-bg: light-dark(#1B1E26, #301E36); --grade-rgb: 232, 121, 249; --grade-solid-rgb: 162, 28, 175; --grade-jewel-ink: light-dark(#86198F, #FAE8FF); }
+.grade-3dan   { --grade-rail: light-dark(#E11D48, #FB7185); --grade-ink: light-dark(#BE123C, #FDA4AF); --grade-cap-ink: #FDA4AF; --grade-bg: light-dark(#1B1E26, #321E24); --grade-rgb: 251, 113, 133; --grade-solid-rgb: 190, 18, 60;  --grade-jewel-ink: light-dark(#9F1239, #FFE4E8); }
+.grade-4dan   { --grade-rail: light-dark(#0891B2, #22D3EE); --grade-ink: light-dark(#0E7490, #67E8F9); --grade-cap-ink: #67E8F9; --grade-bg: light-dark(#1B1E26, #1A2C32); --grade-rgb: 34, 211, 238;  --grade-solid-rgb: 14, 116, 144; --grade-jewel-ink: light-dark(#155E75, #CFFAFE); }
+.grade-dan    { --grade-rail: light-dark(#C026D3, #E879F9); --grade-ink: light-dark(#A21CAF, #F0ABFC); --grade-cap-ink: #F0ABFC; --grade-bg: light-dark(#1B1E26, #301E36); --grade-rgb: 232, 121, 249; --grade-solid-rgb: 162, 28, 175; --grade-jewel-ink: light-dark(#86198F, #FAE8FF); }
 
 .grade-swatch.grade-8q,
 .grade-swatch.grade-7q,
@@ -2187,9 +2257,10 @@ body[data-mode="create"] .flat-zoom-bar {
   bottom: 0;
   height: 118px;
   pointer-events: none;
-  background: light-dark(
-    linear-gradient(to top, rgba(242, 246, 252, 0.14) 0%, transparent 100%),
-    linear-gradient(to top, rgba(6, 10, 14, 0.16) 0%, transparent 100%)
+  background: linear-gradient(
+    to top,
+    light-dark(rgba(242, 246, 252, 0.14), rgba(6, 10, 14, 0.16)) 0%,
+    transparent 100%
   );
   z-index: 0;
 }
@@ -2217,19 +2288,17 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 
 /* Top Climb HUD Pills: Lush High-Opacity Frosted Smoked/Satin Liquid Glass (fast single-pass shader!) */
 #top-bar-climb .hud-plate {
-  background: light-dark(
-    linear-gradient(158deg, rgba(255, 255, 255, 0.76) 0%, rgba(240, 246, 255, 0.84) 100%),
-    linear-gradient(158deg, rgba(30, 38, 52, 0.58) 0%, rgba(16, 22, 32, 0.68) 100%)
+  background: linear-gradient(
+    158deg,
+    light-dark(rgba(255, 255, 255, 0.76), rgba(30, 38, 52, 0.58)) 0%,
+    light-dark(rgba(240, 246, 255, 0.84), rgba(16, 22, 32, 0.68)) 100%
   );
   backdrop-filter: blur(16px) saturate(175%);
   -webkit-backdrop-filter: blur(16px) saturate(175%);
-  box-shadow: light-dark(
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.98),
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.50)
-  ), light-dark(
-    0 10px 24px -4px rgba(15, 23, 42, 0.16),
-    0 10px 26px -4px rgba(0, 0, 0, 0.44)
-  ), 0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.40));
+  box-shadow:
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.50)),
+    0 10px 25px -4px light-dark(rgba(15, 23, 42, 0.16), rgba(0, 0, 0, 0.44)),
+    0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.40));
 }
 
 /* ---- TRUE 5-LAYER FROSTED APPLE iOS 26.1 TINTED LIQUID GLASS CLIMB DECK (60-120fps GPU fast-path!) ---- */
@@ -2247,11 +2316,12 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   flex-direction: column;
   gap: 0; /* Explicit margins on visible rows prevent collapsed-drawer forehead gap */
   color: var(--text-primary);
-  text-shadow: light-dark(none, 0 1px 2px rgba(0, 0, 0, 0.34));
+  text-shadow: 0 1px 2px light-dark(transparent, rgba(0, 0, 0, 0.34));
 
-  background: light-dark(
-    linear-gradient(158deg, rgba(252, 254, 255, 0.78) 0%, rgba(238, 244, 252, 0.86) 100%),
-    linear-gradient(158deg, rgba(26, 33, 46, 0.58) 0%, rgba(14, 19, 29, 0.68) 100%)
+  background: linear-gradient(
+    158deg,
+    light-dark(rgba(252, 254, 255, 0.78), rgba(26, 33, 46, 0.58)) 0%,
+    light-dark(rgba(238, 244, 252, 0.86), rgba(14, 19, 29, 0.68)) 100%
   );
   backdrop-filter: blur(16px) saturate(175%);
   -webkit-backdrop-filter: blur(16px) saturate(175%);
@@ -2272,9 +2342,13 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   padding: 1px;
   pointer-events: none;
   z-index: 4;
-  background: light-dark(
-    linear-gradient(138deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.62) 24%, rgba(255, 255, 255, 0.22) 52%, rgba(255, 255, 255, 0.86) 100%),
-    linear-gradient(138deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.26) 20%, rgba(255, 255, 255, 0.06) 46%, rgba(190, 224, 255, 0.16) 76%, rgba(205, 232, 255, 0.42) 100%)
+  background: linear-gradient(
+    138deg,
+    light-dark(rgba(255, 255, 255, 1),    rgba(255, 255, 255, 0.78)) 0%,
+    light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.26)) 22%,
+    light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06)) 48%,
+    light-dark(rgba(255, 255, 255, 0.52), rgba(190, 224, 255, 0.16)) 76%,
+    light-dark(rgba(255, 255, 255, 0.86), rgba(205, 232, 255, 0.42)) 100%
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
@@ -2291,11 +2365,20 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   border-radius: inherit;
   pointer-events: none;
   z-index: 1;
-  background: light-dark(
-    linear-gradient(155deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.08) 32%, transparent 60%),
-    radial-gradient(115% 68% at 16% 0%, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.03) 44%, transparent 68%),
-    linear-gradient(148deg, rgba(255, 255, 255, 0.08) 0%, transparent 36%, transparent 80%, rgba(185, 224, 255, 0.06) 100%)
-  );
+  background:
+    radial-gradient(
+      115% 68% at 16% 0%,
+      light-dark(rgba(255, 255, 255, 0.40), rgba(255, 255, 255, 0.17)) 0%,
+      light-dark(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03)) 44%,
+      transparent 68%
+    ),
+    linear-gradient(
+      148deg,
+      light-dark(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08)) 0%,
+      transparent 36%,
+      transparent 80%,
+      light-dark(rgba(255, 255, 255, 0.14), rgba(185, 224, 255, 0.06)) 100%
+    );
 }
 
 .climb-deck > *,
@@ -2332,10 +2415,11 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   border-radius: 20px;
   padding: 8px;
   color: var(--text-primary);
-  text-shadow: light-dark(none, 0 1px 2px rgba(0, 0, 0, 0.34));
-  background: light-dark(
-    linear-gradient(158deg, rgba(255, 255, 255, 0.80) 0%, rgba(240, 246, 255, 0.88) 100%),
-    linear-gradient(158deg, rgba(32, 40, 56, 0.62) 0%, rgba(16, 22, 34, 0.72) 100%)
+  text-shadow: 0 1px 2px light-dark(transparent, rgba(0, 0, 0, 0.34));
+  background: linear-gradient(
+    158deg,
+    light-dark(rgba(255, 255, 255, 0.80), rgba(32, 40, 56, 0.62)) 0%,
+    light-dark(rgba(240, 246, 255, 0.88), rgba(16, 22, 34, 0.72)) 100%
   );
   backdrop-filter: blur(16px) saturate(175%);
   -webkit-backdrop-filter: blur(16px) saturate(175%);
@@ -2475,10 +2559,9 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   padding: 0 4px;
   border-radius: 12px; /* Strict concentric: 20px tray - 8px pad = 12px! */
   background: light-dark(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.11));
-  box-shadow: light-dark(
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.98),
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.24)
-  ), 0 0 0 0.5px light-dark(rgba(16, 20, 28, 0.08), rgba(255, 255, 255, 0.07));
+  box-shadow:
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.24)),
+    0 0 0 0.5px light-dark(rgba(16, 20, 28, 0.08), rgba(255, 255, 255, 0.07));
   color: var(--text-primary);
   display: flex;
   flex-direction: column;
@@ -2610,10 +2693,7 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   height: 40px;
   border-radius: 12px;
   background: light-dark(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.11));
-  box-shadow: light-dark(
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.98),
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.24)
-  );
+  box-shadow: inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.24));
   color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
@@ -2901,13 +2981,16 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
   white-space: nowrap;
   flex-shrink: 0;
   color: var(--grade-jewel-ink, var(--grade-ink));
-  background: light-dark(
-    linear-gradient(180deg, rgba(var(--grade-rgb, 96, 165, 250), 0.18) 0%, rgba(var(--grade-rgb, 96, 165, 250), 0.10) 100%),
-    linear-gradient(180deg, rgba(var(--grade-rgb, 96, 165, 250), 0.36) 0%, rgba(var(--grade-rgb, 96, 165, 250), 0.22) 100%)
-  ), light-dark(rgba(255, 255, 255, 0.80), rgba(10, 14, 22, 0.44));
+  background:
+    linear-gradient(
+      180deg,
+      light-dark(rgba(var(--grade-rgb, 96, 165, 250), 0.18), rgba(var(--grade-rgb, 96, 165, 250), 0.36)) 0%,
+      light-dark(rgba(var(--grade-rgb, 96, 165, 250), 0.10), rgba(var(--grade-rgb, 96, 165, 250), 0.22)) 100%
+    ),
+    light-dark(rgba(255, 255, 255, 0.80), rgba(10, 14, 22, 0.44));
   box-shadow:
     inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 1), rgba(255, 255, 255, 0.32)),
-    0 0 0 1px rgba(var(--grade-rgb, 96, 165, 250), light-dark(0.42, 0.58));
+    0 0 0 1px light-dark(rgba(var(--grade-rgb, 96, 165, 250), 0.42), rgba(var(--grade-rgb, 96, 165, 250), 0.58));
   transition: transform 240ms var(--spring-liquid);
 }
 
@@ -3232,25 +3315,23 @@ body[data-mode="climb"] .mobile-climb-dock .climb-deck {
 .climb-deck .ascent-bookmark-btn,
 .climb-deck .ascent-btn,
 .climb-deck .ascent-flash-btn {
-  background: light-dark(
-    linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(242, 246, 254, 0.64) 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.085) 100%)
+  background: linear-gradient(
+    180deg,
+    light-dark(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.14)) 0%,
+    light-dark(rgba(242, 246, 254, 0.64), rgba(255, 255, 255, 0.085)) 100%
   );
-  box-shadow: light-dark(
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.98),
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.34)
-  ), light-dark(
-    0 0 0 0.5px rgba(16, 20, 28, 0.10),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08)
-  );
+  box-shadow:
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.34)),
+    0 0 0 0.5px light-dark(rgba(16, 20, 28, 0.10), rgba(255, 255, 255, 0.08));
 }
 
 .climb-deck .ascent-bookmark-btn:hover,
 .climb-deck .ascent-btn:hover,
 .climb-deck .ascent-flash-btn:hover {
-  background: light-dark(
-    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(245, 249, 255, 0.78) 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.13) 100%)
+  background: linear-gradient(
+    180deg,
+    light-dark(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.21)) 0%,
+    light-dark(rgba(245, 249, 255, 0.78), rgba(255, 255, 255, 0.13)) 100%
   );
 }
 
@@ -6296,29 +6377,129 @@ dialog[data-closing]::backdrop {
   gap: 0.8rem;
 }
 
-.card-ratio-row {
-  display: flex;
+/* 4-Style Machined Slab Share Card Switcher & Broadcast Video Sticker Stage */
+.card-style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.36rem;
+}
+
+.card-style-pill {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  gap: 0.4rem;
+  gap: 0.42rem;
+  height: 34px;
+  padding: 0 0.62rem;
+  border-radius: 10px;
+  border: 0.75px solid var(--rule);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.card-style-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--rule-strong);
+}
+
+.card-style-pill[aria-pressed="true"] {
+  background: light-dark(rgba(20, 25, 34, 0.08), rgba(255, 255, 255, 0.14));
+  border-color: var(--accent);
+  color: var(--text-primary);
+  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.22));
+}
+
+.style-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex: 0 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.style-swatch.is-sw-titanium { background: linear-gradient(135deg, #323842, #14171D); }
+.style-swatch.is-sw-aluminum { background: linear-gradient(135deg, #ECECE9, #C8C8C4); border-color: rgba(20, 25, 34, 0.28); }
+.style-swatch.is-sw-ceramic  { background: #121316; border-color: #C9B28A; }
+.style-swatch.is-sw-carbon   { background: repeating-linear-gradient(135deg, #1E232B 0 2px, #0D0F14 2px 4px); }
+
+.card-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.36rem;
+}
+
+.card-ratio-row,
+.card-mode-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.filter-chip.is-sticker-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.filter-chip.is-sticker-chip[aria-pressed="true"] {
+  background: rgba(200, 176, 138, 0.22);
+  border-color: rgba(200, 176, 138, 0.65);
+  color: light-dark(#7C5A24, #F4E6CE);
 }
 
 .story-card-stage {
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 0.4rem;
+  padding: 0.42rem;
   border-radius: 16px;
   background: var(--surface-subtle);
+  transition: background 180ms ease;
+}
+
+.story-card-stage.is-alpha-checker {
+  background-color: #161A22;
+  background-image:
+    linear-gradient(45deg, #242A37 25%, transparent 25%),
+    linear-gradient(-45deg, #242A37 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #242A37 75%),
+    linear-gradient(-45deg, transparent 75%, #242A37 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
 .story-card-preview {
   display: block;
-  max-height: 360px;
+  max-height: min(39dvh, 332px);
   max-width: 100%;
   width: auto;
   height: auto;
   border-radius: 12px;
   box-shadow: var(--shadow-modal);
+}
+
+.story-card-stage.is-alpha-checker .story-card-preview {
+  box-shadow: none;
+}
+
+.story-card-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.46rem;
+}
+
+.story-card-actions > button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 0.72rem;
+  font-size: 0.84rem;
 }
 
 /* Profile: Today's Session, Mastery Badges, Calendar, Crew & Height */
@@ -7591,7 +7772,7 @@ dialog[data-closing]::backdrop {
   .text-input:focus { background: #171B22; }
   .google-btn:hover { background: #202530; }
   @media (max-width: 959px) {
-    .panel-shell { background: rgba(19, 22, 27, 0.94); border-top-color: rgba(235, 244, 255, 0.16); }
+    .panel-shell { background: linear-gradient(158deg, rgba(26, 33, 46, 0.58) 0%, rgba(14, 19, 29, 0.68) 100%); }
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.66); }
   .google-btn { background: #131314; color: #E3E3E3; border: 1px solid rgba(255, 255, 255, 0.22); }
@@ -7623,7 +7804,7 @@ dialog[data-closing]::backdrop {
   html[data-theme="light"] .text-input:focus { background: #FFFFFF; }
   html[data-theme="light"] .google-btn:hover { background: #F1F5FA; }
   @media (max-width: 959px) {
-    html[data-theme="light"] .panel-shell { background: rgba(246, 248, 252, 0.95); border-top-color: rgba(20, 25, 34, 0.10); }
+    html[data-theme="light"] .panel-shell { background: linear-gradient(158deg, rgba(252, 254, 255, 0.78) 0%, rgba(238, 244, 252, 0.86) 100%); }
   }
   html[data-theme="light"] dialog::backdrop { background: rgba(15, 20, 28, 0.42); }
   html[data-theme="light"] .google-btn { background: #FFFFFF; color: #1F1F1F; border-color: rgba(20, 25, 34, 0.16); }
@@ -7644,130 +7825,161 @@ dialog[data-closing]::backdrop {
 /* ============================================================================
    APPLE MAPS · LIQUID GLASS ISLAND CLIMBS HUB (v17)
    ============================================================================ */
+/* ============================================================================
+   ROUTE BOOK — OPTION A APPLE SHEET TITLE + SPATIAL DECK FUSION ROWS (v29)
+   ============================================================================ */
 .panel-browse.is-maps-hub {
   position: relative;
 }
 
-.browse-head.is-maps-head {
+.browse-head.is-maps-head.is-rb-head {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 0.56rem;
-  padding: 0.16rem 1rem 0;
+  gap: 0.44rem;
+  padding: 0.12rem 0.92rem 0;
 }
 
 @media (min-width: 960px) {
-  .browse-head.is-maps-head {
-    padding: 0.96rem 1.08rem 0;
+  .browse-head.is-maps-head.is-rb-head {
+    padding: 0.96rem 1.05rem 0;
   }
 }
 
-.maps-head-top {
+.rb-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
-  min-width: 0;
+  gap: 0.6rem;
+  min-height: 36px;
 }
 
-.maps-head-title-col {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.maps-location-title {
+.rb-title {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
   font-family: var(--font-display);
-  font-size: 1.24rem;
-  font-weight: 750;
-  letter-spacing: -0.028em;
-  line-height: 1.18;
+  font-size: 1.14rem;
+  font-weight: 760;
+  letter-spacing: -0.026em;
+  line-height: 1.16;
   color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
 }
 
-.maps-meta-row {
-  display: flex;
+.rb-title-ico {
+  display: inline-grid;
+  place-items: center;
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.rb-head-actions {
+  display: inline-flex;
   align-items: center;
   gap: 0.48rem;
-  margin-top: 0.22rem;
-  min-width: 0;
-  flex-wrap: nowrap;
+  flex: 0 0 auto;
 }
 
-.maps-summary-meta {
+.rb-prog-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   font-size: 0.74rem;
-  font-weight: 500;
+  font-weight: 660;
   color: var(--text-secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
-.maps-meta-sep {
-  color: var(--rule-strong);
-  font-size: 0.72rem;
-  user-select: none;
-  flex-shrink: 0;
+.rb-prog-ring {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: conic-gradient(var(--status-top) var(--pct, 0%), light-dark(rgba(15, 23, 42, 0.10), rgba(255, 255, 255, 0.12)) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent 60%, #000 63%);
+  mask: radial-gradient(farthest-side, transparent 60%, #000 63%);
 }
 
-/* Hairline Underline Official | Custom Tabs (Zero pill box!) */
-.maps-cat-tabs {
+.rb-icon-orb {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0.5px solid light-dark(rgba(15, 23, 42, 0.10), rgba(255, 255, 255, 0.14));
+  background: light-dark(rgba(15, 23, 42, 0.06), rgba(255, 255, 255, 0.085));
+  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.rb-icon-orb:hover {
+  color: var(--text-primary);
+}
+
+.rb-icon-orb[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  color: var(--accent);
+}
+
+.rb-icon-orb[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+.rb-seg-row {
+  display: flex;
+  align-items: center;
+}
+
+/* Satin Segmented Pill (Custom First, Official Second) */
+.maps-cat-tabs.is-rb-seg {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.78rem;
-  min-width: 0;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  background: light-dark(rgba(15, 23, 42, 0.065), rgba(255, 255, 255, 0.085));
+  border: 0.5px solid light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.10));
 }
 
-.maps-cat-tabs [role="tab"] {
+.maps-cat-tabs.is-rb-seg [role="tab"] {
   position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
-  gap: 0.28rem;
-  padding: 0.14rem 0.06rem 0.24rem;
+  gap: 0.3rem;
+  height: 28px;
+  padding: 0 0.72rem;
+  border-radius: 999px;
   background: transparent;
   border: 0;
-  border-radius: 4px;
   font-size: 0.77rem;
-  font-weight: 600;
-  color: var(--text-tertiary);
+  font-weight: 660;
+  color: var(--text-secondary);
   white-space: nowrap;
   transition: color 160ms ease;
 }
 
-.maps-cat-tabs [role="tab"]:hover {
-  color: var(--text-secondary);
-}
-
-.maps-cat-tabs [role="tab"][aria-selected="true"] {
+.maps-cat-tabs.is-rb-seg [role="tab"][aria-selected="true"] {
   color: var(--text-primary);
-  font-weight: 700;
+  font-weight: 720;
 }
 
-.maps-cat-tabs .tab-count {
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--text-tertiary);
-}
-
-.maps-cat-tabs [role="tab"][aria-selected="true"] .tab-count {
-  color: var(--text-secondary);
-}
-
-.maps-cat-thumb {
+.maps-cat-tabs.is-rb-seg .maps-cat-thumb {
   position: absolute;
   left: 0;
-  bottom: 0;
-  width: 1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
+  top: 3px;
+  bottom: 3px;
+  height: auto;
+  z-index: 1;
+  border-radius: 999px;
+  background: light-dark(rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.18));
+  box-shadow: 0 1px 4px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.24)),
+              inset 0 0.5px 0 light-dark(#FFFFFF, rgba(255, 255, 255, 0.24));
   pointer-events: none;
-  transform-origin: left center;
-  transition: transform 240ms var(--ease-out-quart), opacity 140ms ease;
+  transition: transform 240ms var(--ease-out-quart), width 240ms var(--ease-out-quart), opacity 140ms ease;
   will-change: transform;
 }
 
@@ -7947,34 +8159,110 @@ dialog[data-closing]::backdrop {
   padding: 0;
   display: flex;
   flex-direction: column;
+  gap: 7px; /* Trait 2 (1B): crisp bubbled card rhythm, zero divider lines! */
 }
 
 .maps-tier-list > li + li {
-  border-top: 0.5px solid var(--rule);
+  border-top: 0;
 }
 
-/* Apple Maps Quiet Editorial Climb Row with Individual-Kyu 3.5px Color Rail */
-.maps-route-row {
+/* SPATIAL DECK FUSION ROW = Baseline 2-line hierarchy + 1C Live Wall Spotlight + 1B Bubbled Satin Card */
+.maps-route-row.is-fusion-row {
   width: 100%;
-  min-height: 56px;
-  padding: 0.56rem 0.18rem;
+  min-height: 70px;
+  padding: 7px 11px 7px 7px;
   display: flex;
   align-items: center;
-  gap: 0.68rem;
+  gap: 11px;
   text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: 10px;
-  transition: background-color 140ms ease;
+  border-radius: 16px;
+  contain: layout style paint;
+  background: linear-gradient(
+    98deg,
+    rgba(var(--grade-rgb), 0.12) 0%,
+    light-dark(rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0.072)) 48%,
+    light-dark(rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.036)) 100%
+  );
+  border: 0.5px solid light-dark(rgba(15, 23, 42, 0.09), rgba(235, 244, 255, 0.12));
+  box-shadow:
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.14)),
+    0 1px 3px light-dark(rgba(15, 23, 42, 0.055), rgba(0, 0, 0, 0.22));
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.maps-route-row:hover {
-  background: light-dark(rgba(20, 25, 34, 0.035), rgba(235, 244, 255, 0.05));
+.maps-route-row.is-fusion-row:hover {
+  border-color: light-dark(rgba(15, 23, 42, 0.16), rgba(235, 244, 255, 0.20));
+  background: linear-gradient(
+    98deg,
+    light-dark(rgba(var(--grade-rgb), 0.16), rgba(var(--grade-rgb), 0.17)) 0%,
+    light-dark(rgba(255, 255, 255, 0.90), rgba(255, 255, 255, 0.105)) 48%,
+    light-dark(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.06)) 100%
+  );
 }
 
-.maps-route-row:active:not(:disabled) {
+.maps-route-row.is-fusion-row:active:not(:disabled) {
   transform: none;
-  background: light-dark(rgba(20, 25, 34, 0.065), rgba(235, 244, 255, 0.085));
+  border-color: light-dark(rgba(15, 23, 42, 0.20), rgba(235, 244, 255, 0.24));
+}
+
+/* Trait 1 (1C): 52x56px Live Wall Spotlight Picture — exact 9px concentric radius (16px - 7px = 9px) */
+.spot-thumb {
+  position: relative;
+  width: 52px;
+  height: 56px;
+  flex: 0 0 52px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #231E1A;
+  box-shadow:
+    inset 0 0 0 0.75px light-dark(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.18)),
+    0 2px 7px light-dark(rgba(15, 23, 42, 0.16), rgba(0, 0, 0, 0.30));
+}
+
+.spot-thumb-img {
+  display: block;
+  width: 52px;
+  height: 56px;
+  object-fit: cover;
+}
+
+/* Fused Bottom-Left Kyū Grade Cap — exact 6px concentric radius (9px - 3px = 6px), ALWAYS AAA contrast! */
+.spot-grade-cap {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  height: 18px;
+  padding: 0 5px 0 7px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(12, 16, 24, 0.90);
+  box-shadow: inset 3px 0 0 var(--grade-rail);
+  font-family: var(--font-jp);
+  font-size: 0.65rem;
+  font-weight: 820;
+  letter-spacing: -0.02em;
+  color: var(--grade-cap-ink, #F3F6FA);
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.maps-micro-status.is-bm {
+  color: var(--accent);
+}
+
+.maps-micro-status.is-bm svg {
+  fill: currentColor;
+}
+
+.maps-micro-status.is-fa {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: light-dark(rgba(180, 83, 9, 0.10), rgba(244, 213, 122, 0.16));
+  font-size: 0.65rem;
+  font-weight: 720;
 }
 
 .maps-grade-rail {
@@ -8119,8 +8407,8 @@ dialog[data-closing]::backdrop {
   background: linear-gradient(
     to bottom,
     transparent 0%,
-    light-dark(rgba(246, 248, 252, 0.72), rgba(18, 22, 29, 0.76)) 56%,
-    light-dark(rgba(246, 248, 252, 0.96), rgba(18, 22, 29, 0.96)) 100%
+    light-dark(rgba(238, 244, 252, 0.48), rgba(14, 19, 29, 0.44)) 54%,
+    light-dark(rgba(238, 244, 252, 0.76), rgba(14, 19, 29, 0.68)) 100%
   );
 }
 
@@ -8130,14 +8418,19 @@ dialog[data-closing]::backdrop {
 
 .maps-search-capsule,
 .maps-glass-orb {
+  position: relative;
   pointer-events: auto;
-  background: light-dark(rgba(255, 255, 255, 0.84), rgba(24, 30, 40, 0.76));
+  background: linear-gradient(
+    158deg,
+    light-dark(rgba(255, 255, 255, 0.82), rgba(32, 40, 56, 0.64)) 0%,
+    light-dark(rgba(240, 246, 255, 0.90), rgba(16, 22, 34, 0.74)) 100%
+  );
   backdrop-filter: blur(16px) saturate(175%);
   -webkit-backdrop-filter: blur(16px) saturate(175%);
-  border: 0.75px solid light-dark(rgba(20, 25, 34, 0.11), rgba(235, 244, 255, 0.16));
+  border: 0.5px solid light-dark(rgba(15, 23, 42, 0.14), rgba(235, 244, 255, 0.22));
   box-shadow:
-    light-dark(0 10px 28px rgba(20, 25, 34, 0.13), 0 12px 34px rgba(0, 0, 0, 0.52)),
-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(235, 244, 255, 0.24));
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.44)),
+    0 10px 24px -4px light-dark(rgba(15, 23, 42, 0.18), rgba(0, 0, 0, 0.48));
 }
 
 .maps-search-capsule {
@@ -8156,7 +8449,7 @@ dialog[data-closing]::backdrop {
 .maps-search-capsule:focus-within {
   border-color: color-mix(in srgb, var(--accent) 65%, transparent);
   box-shadow:
-    light-dark(0 10px 28px rgba(20, 25, 34, 0.15), 0 12px 34px rgba(0, 0, 0, 0.55)),
+    0 11px 30px light-dark(rgba(20, 25, 34, 0.15), rgba(0, 0, 0, 0.55)),
     0 0 0 2px var(--accent-soft),
     inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(235, 244, 255, 0.28));
 }
@@ -8169,13 +8462,14 @@ dialog[data-closing]::backdrop {
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-ui);
-  font-size: 0.85rem;
+  font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
   font-weight: 500;
   outline: none;
 }
 
 .maps-search-input::placeholder {
   color: var(--text-tertiary);
+  font-size: 0.86rem;
 }
 
 .maps-search-input::-webkit-search-cancel-button {
