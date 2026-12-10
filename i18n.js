@@ -168,6 +168,16 @@ const DICT = {
     'climb.podiumFaBy': '初登: {name}',
     'climb.podiumFaByFlash': '初登: {name}・一撃',
 
+    // Variant A2 Post-Top Floating Kyū Rating Tray
+    'kyuTray.prompt': '体感は何級でしたか？',
+    'kyuTray.soft': '甘め',
+    'kyuTray.solid': '適正',
+    'kyuTray.hard': '辛め',
+    'kyuTray.moreAria': 'ほかの級を表示',
+    'kyuTray.closeAria': '体感グレード評価を閉じる',
+    'kyuTray.rateTag': '評価',
+    'kyuTray.reopenAria': '体感グレードを編集',
+
     // Ascent Buttons & Flash
     'ascent.zone': 'ゾーン',
     'ascent.zoned': 'ゾーン済',
@@ -911,6 +921,16 @@ const DICT = {
     'climb.podiumThirdOpenSub': '3rd slot open — top to claim',
     'climb.podiumFaBy': 'First ascent by {name}',
     'climb.podiumFaByFlash': 'FA by {name} · Flash',
+
+    // Variant A2 Post-Top Floating Kyū Rating Tray
+    'kyuTray.prompt': 'What Kyū did it feel like?',
+    'kyuTray.soft': 'Soft',
+    'kyuTray.solid': 'Solid',
+    'kyuTray.hard': 'Hard',
+    'kyuTray.moreAria': 'More grades',
+    'kyuTray.closeAria': 'Close Kyū rating',
+    'kyuTray.rateTag': 'Rate',
+    'kyuTray.reopenAria': 'Edit felt Kyū',
 
     // Ascent Buttons & Flash
     'ascent.zone': 'Zone',

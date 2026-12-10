@@ -27,7 +27,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=31">
+  <link rel="stylesheet" href="./styles.css?v=32">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -110,12 +110,6 @@
             </div>
 
             <div class="top-actions">
-              <button type="button" id="climb-bookmark-btn" class="hud-plate hud-btn icon-only-plate mobile-only-hud" aria-pressed="false" data-i18n-aria="climb.bookmarkAdd" data-i18n-title="climb.bookmarkAdd" aria-label="宿題に保存" title="宿題に保存">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>
-                </svg>
-              </button>
-
               <button type="button" id="climb-share-btn" class="hud-plate hud-btn icon-only-plate mobile-only-hud" data-i18n-aria="hud.shareAria" data-i18n-title="hud.shareTitle" aria-label="課題を共有・QRコード" title="共有 / QR">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
@@ -265,99 +259,137 @@
       </section>
 
       <!-- ==================================================================
-           STATE 3 (MOBILE): CONCENTRIC LIQUID GLASS CLIMB DECK
+           STATE 3 (MOBILE): VARIANT A2 TRUE 5-LAYER LIQUID GLASS CLIMB DECK
            ================================================================== -->
       <section class="mobile-climb-dock" id="mobile-climb-dock" inert data-i18n-aria="climb.controlsAria" aria-label="課題の操作">
-        <div class="climb-deck">
-          <!-- Smooth Grid-Row Accordion Beta + Hold Key + Setter Drawer -->
-          <div class="dock-beta-drawer" id="mobile-beta-drawer" data-open="false" inert>
-            <div class="dock-beta-inner" id="mobile-beta-inner">
-              <div class="drawer-legend-strip" id="mobile-role-legend"></div>
-              <p class="beta-notes-text" id="mobile-beta-notes"></p>
+        <div class="climb-deck-anchor" id="mobile-climb-deck-anchor">
 
-              <!-- Interactive Setter Row -->
-              <div class="drawer-social-stack">
-                <button type="button" id="mobile-setter-btn" class="drawer-social-row">
-                  <span class="drawer-social-left">
-                    <span class="avatar-dot is-xs" id="mobile-setter-avatar" aria-hidden="true"></span>
-                    <span class="drawer-social-text" id="mobile-setter-label">ジム常設課題</span>
-                  </span>
-                  <svg class="drawer-chev" id="mobile-setter-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-                </button>
-              </div>
-
-              <!-- Quiet Post-Top Feedback Disclosure (Recommend + Felt Grade + Beta Tip/Video) -->
-              <details class="climb-disclosure" id="mobile-feedback-fold" hidden>
-                <summary id="mobile-feedback-summary" data-i18n="feedback.toggleOpen">おすすめ・体感グレード・動画を添える</summary>
-                <div class="feedback-panel" id="mobile-feedback-panel"></div>
-              </details>
-
-              <!-- Spoiler-Gated Community Beta Videos & Tips -->
-              <details class="climb-disclosure" id="mobile-beta-videos-fold" hidden>
-                <summary id="mobile-beta-videos-summary" data-i18n="beta.spoilerBtn">完登動画・ムーブヒントを見る（ネタバレ注意）</summary>
-                <div class="beta-videos-list" id="mobile-beta-videos-list"></div>
-              </details>
-
-              <div class="drawer-meta-foot" id="mobile-drawer-foot" hidden>
-                <span class="spacer"></span>
-                <button type="button" id="mobile-beta-edit-btn" class="inline-edit-chip" hidden data-i18n="climb.edit">編集</button>
+          <!-- FLOATING POST-TOP KYŪ ACCESSORY TRAY (A2 2-Row Prompt · Emerges from behind deck top rim!) -->
+          <div class="kyu-tray-stage" id="mobile-kyu-tray-stage" data-open="false" data-trigger="auto" inert>
+            <div class="kyu-tray is-two-row" id="mobile-kyu-tray" data-expanded="false" role="group" data-i18n-aria="kyuTray.prompt" aria-label="体感は何級でしたか？">
+              <div class="kyu-tray-inner">
+                <div class="kyu-tray-head">
+                  <span class="kyu-tray-prompt" data-i18n="kyuTray.prompt">体感は何級でしたか？</span>
+                  <button type="button" id="mobile-kyu-close-btn" class="kyu-close-btn liquid-press" data-i18n-aria="kyuTray.closeAria" aria-label="体感グレード評価を閉じる">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                  </button>
+                </div>
+                <div class="kyu-strip" id="mobile-kyu-strip">
+                  <div class="kyu-slot is-flank" data-offset="-2"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="-2"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">7級</span></span></button></div>
+                  <div class="kyu-slot is-center" data-offset="-1" style="--stagger-i:0"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="-1"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">6級</span></span><span class="kyu-sub-clip"><span data-i18n="kyuTray.soft">甘め</span></span></button></div>
+                  <div class="kyu-slot is-center" data-offset="0" style="--stagger-i:1"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="0"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">5級</span></span><span class="kyu-sub-clip"><span data-i18n="kyuTray.solid">適正</span></span></button></div>
+                  <div class="kyu-slot is-center" data-offset="1" style="--stagger-i:2"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="1"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">4級</span></span><span class="kyu-sub-clip"><span data-i18n="kyuTray.hard">辛め</span></span></button></div>
+                  <div class="kyu-slot is-flank" data-offset="2"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="2"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">3級</span></span></button></div>
+                  <button type="button" id="mobile-kyu-more-btn" class="kyu-util-btn liquid-press" style="--stagger-i:3" aria-expanded="false" data-i18n-aria="kyuTray.moreAria" aria-label="ほかの級を表示">
+                    <span class="kyu-more-glyph" aria-hidden="true">±</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- Row 1: Prev | Grade + Title + Meta + Beta ⌃ | Next -->
-          <div class="climb-dock-head">
-            <button type="button" id="mobile-prev-btn" class="dock-nav-btn liquid-press" data-i18n-aria="climb.prevAria" aria-label="前の課題">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
+          <div class="climb-deck">
+            <!-- Zero-Ghost-Gap Grid-Row Accordion Beta + Wall Meta + Hold Key + Setter Drawer -->
+            <div class="dock-beta-drawer" id="mobile-beta-drawer" data-open="false" inert>
+              <div class="dock-beta-clip">
+                <div class="dock-beta-inner" id="mobile-beta-inner">
+                  <div class="drawer-meta-bar">
+                    <span class="sub-meta dock-meta-span" id="mobile-climb-meta">D壁 · 6ホールド</span>
+                  </div>
+                  <div class="drawer-legend-strip" id="mobile-role-legend"></div>
+                  <p class="beta-notes-text" id="mobile-beta-notes"></p>
 
-            <button type="button" id="mobile-beta-toggle" class="dock-title-btn" aria-expanded="false">
-              <div class="dock-title-line">
-                <span class="grade-swatch" id="mobile-climb-grade">1級</span>
+                  <!-- Interactive Setter Row -->
+                  <div class="drawer-social-stack">
+                    <button type="button" id="mobile-setter-btn" class="drawer-social-row">
+                      <span class="drawer-social-left">
+                        <span class="avatar-dot is-xs" id="mobile-setter-avatar" aria-hidden="true"></span>
+                        <span class="drawer-social-text" id="mobile-setter-label">ジム常設課題</span>
+                      </span>
+                      <svg class="drawer-chev" id="mobile-setter-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                    </button>
+                  </div>
+
+                  <!-- Quiet Post-Top Feedback Disclosure (Recommend + Felt Grade + Beta Tip/Video) -->
+                  <details class="climb-disclosure" id="mobile-feedback-fold" hidden>
+                    <summary id="mobile-feedback-summary" data-i18n="feedback.toggleOpen">おすすめ・体感グレード・動画を添える</summary>
+                    <div class="feedback-panel" id="mobile-feedback-panel"></div>
+                  </details>
+
+                  <!-- Spoiler-Gated Community Beta Videos & Tips -->
+                  <details class="climb-disclosure" id="mobile-beta-videos-fold" hidden>
+                    <summary id="mobile-beta-videos-summary" data-i18n="beta.spoilerBtn">完登動画・ムーブヒントを見る（ネタバレ注意）</summary>
+                    <div class="beta-videos-list" id="mobile-beta-videos-list"></div>
+                  </details>
+
+                  <div class="drawer-meta-foot" id="mobile-drawer-foot" hidden>
+                    <span class="spacer"></span>
+                    <button type="button" id="mobile-beta-edit-btn" class="inline-edit-chip" hidden data-i18n="climb.edit">編集</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Row 1: Prev | [Jewel Grade / Vote Capsule] | Title + ⌃ Beta Toggle | Next -->
+            <div class="climb-dock-head">
+              <button type="button" id="mobile-prev-btn" class="dock-nav-btn liquid-press" data-i18n-aria="climb.prevAria" aria-label="前の課題">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+
+              <button type="button" id="mobile-grade-vote-btn" class="grade-vote-btn liquid-press" aria-expanded="false">
+                <span class="grade-vote-base" id="mobile-climb-grade">1級</span>
+                <span class="vote-tag" id="mobile-grade-vote-tag" hidden></span>
+              </button>
+
+              <button type="button" id="mobile-beta-toggle" class="dock-title-btn" aria-expanded="false">
                 <span class="dock-climb-title" id="mobile-climb-name">D壁 プロウ・リップ越え</span>
+                <svg class="chevron-svg dock-title-chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+              </button>
+
+              <button type="button" id="mobile-next-btn" class="dock-nav-btn liquid-press" data-i18n-aria="climb.nextAria" aria-label="次の課題">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+
+            <!-- Row 2: Concept A Overlapping Medal-Ring Podium Leaderboard (Replaces 'B-C Cheek · Gym Circuit · Beta ^') -->
+            <button type="button" id="mobile-leaderboard-bar" class="mobile-leaderboard-bar liquid-press" hidden data-i18n-aria="climb.openLeaderboardAria" aria-label="課題の完登ランキングを開く">
+              <span class="mlb-left" id="mobile-lb-left"></span>
+              <span class="mlb-right">
+                <span class="mlb-count tab-num" id="mobile-lb-count"></span>
+                <svg class="mlb-chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </span>
+            </button>
+
+            <!-- Row 3: Variant A2 Optically Grouped Bottom Action Row (Bookmark | Zone -> ◆ | Top | ⚡ Flash) -->
+            <div class="ascent-row" id="mobile-ascent-row" data-has-zone="false">
+              <button type="button" id="climb-bookmark-btn" class="ascent-bookmark-btn is-bookmark-btn liquid-press" aria-pressed="false" data-i18n-aria="climb.bookmarkAdd" data-i18n-title="climb.bookmarkAdd" aria-label="宿題に保存" title="宿題に保存">
+                <svg width="16.5" height="16.5" viewBox="0 0 24 24" fill="transparent" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>
+                </svg>
+              </button>
+
+              <button type="button" id="mobile-btn-zone" class="ascent-btn is-zone-btn liquid-press" aria-pressed="false">
+                <svg class="ascent-ico" width="15" height="15" viewBox="0 0 24 24" fill="transparent" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z"/>
+                </svg>
+                <span class="ascent-btn-label-clip"><span class="ascent-btn-label" id="mobile-zone-label" data-i18n="ascent.zone">ゾーン</span></span>
+              </button>
+
+              <button type="button" id="mobile-btn-top" class="ascent-btn is-top-btn liquid-press" aria-pressed="false">
+                <svg class="ascent-ico" width="15" height="15" viewBox="0 0 24 24" fill="transparent" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path class="ascent-check-path" pathLength="24" d="M20 6 9 17l-5-5"/>
+                </svg>
+                <span class="ascent-btn-label-clip"><span class="ascent-btn-label" id="mobile-top-label" data-i18n="ascent.top">完登</span></span>
+              </button>
+
+              <div class="ascent-flash-slot" id="mobile-flash-slot" inert>
+                <button type="button" id="mobile-flash-btn" class="ascent-flash-btn liquid-press" aria-pressed="false" data-i18n-aria="ascent.flashTapAddAria" data-i18n-title="ascent.flashTitle" aria-label="一撃（1トライ目）として記録" title="一撃（フラッシュ）">
+                  <svg width="16.5" height="16.5" viewBox="0 0 24 24" fill="transparent" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/>
+                  </svg>
+                </button>
               </div>
-              <div class="dock-climb-sub">
-                <span class="sub-meta dock-meta-span" id="mobile-climb-meta">D壁 · 6ホールド</span>
-                <span class="dock-info-cue">
-                  <span data-i18n="climb.betaCue">詳細</span>
-                  <svg class="chevron-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
-                </span>
-              </div>
-            </button>
-
-            <button type="button" id="mobile-next-btn" class="dock-nav-btn liquid-press" data-i18n-aria="climb.nextAria" aria-label="次の課題">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          </div>
-
-          <!-- Row 2: 1-Tap Podium & Leaderboard Strip (Cloud climbs only) -->
-          <button type="button" id="mobile-leaderboard-bar" class="mobile-leaderboard-bar" hidden data-i18n-aria="climb.openLeaderboardAria" aria-label="課題の完登ランキングを開く">
-            <span class="mlb-left" id="mobile-lb-left"></span>
-            <span class="mlb-right">
-              <span class="mlb-count tab-num" id="mobile-lb-count"></span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-            </span>
-          </button>
-
-          <!-- Row 3: Concentric Tactile Ascent Buttons + Post-Top Morph (Zone->◆ + ⚡ Flash) -->
-          <div class="ascent-row" id="mobile-ascent-row">
-            <button type="button" id="mobile-btn-zone" class="ascent-btn is-zone-btn liquid-press" aria-pressed="false">
-              <svg class="ascent-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z"/>
-              </svg>
-              <span class="ascent-btn-label" id="mobile-zone-label" data-i18n="ascent.zone">ゾーン</span>
-            </button>
-            <button type="button" id="mobile-btn-top" class="ascent-btn is-top-btn liquid-press" aria-pressed="false">
-              <svg class="ascent-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20 6 9 17l-5-5"/>
-              </svg>
-              <span class="ascent-btn-label" id="mobile-top-label" data-i18n="ascent.top">完登</span>
-            </button>
-            <button type="button" id="mobile-flash-btn" class="ascent-flash-btn liquid-press" aria-pressed="false" data-i18n-aria="ascent.flashTapAddAria" data-i18n-title="ascent.flashTitle" aria-label="一撃（1トライ目）として記録" title="一撃（フラッシュ）" hidden>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/>
-              </svg>
-            </button>
+            </div>
           </div>
         </div>
       </section>
@@ -551,7 +583,10 @@
                 <span class="maps-grade-rail is-inspector-rail" id="desk-grade-rail" aria-hidden="true"></span>
                 <div class="inspector-grade-stack">
                   <div class="inspector-grade-line">
-                    <span class="grade-swatch is-lg is-editorial-grade" id="desk-climb-grade">1級</span>
+                    <button type="button" id="desk-grade-vote-btn" class="grade-vote-btn is-desk-grade-btn liquid-press" aria-expanded="false">
+                      <span class="grade-vote-base" id="desk-climb-grade">1級</span>
+                      <span class="vote-tag" id="desk-grade-vote-tag" hidden></span>
+                    </button>
                     <div class="inspector-meta-inline">
                       <span class="inspector-meta-token" id="desk-wall-tag">D壁</span>
                       <span class="inspector-meta-token is-official-token" id="desk-official-tag" hidden data-i18n="climb.officialBadge">公式</span>
@@ -560,9 +595,6 @@
                     </div>
                   </div>
                 </div>
-                <button type="button" id="desk-bookmark-btn" class="pager-btn is-bookmark-btn" aria-pressed="false" data-i18n-aria="climb.bookmarkAdd" data-i18n-title="climb.bookmarkAdd" aria-label="宿題に保存" title="宿題に保存">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></svg>
-                </button>
               </div>
               <h1 class="inspector-title" id="desk-climb-name">D壁 プロウ・リップ越え</h1>
               <div class="inspector-setter-line">
@@ -574,26 +606,54 @@
               </div>
             </div>
 
-            <div class="ascent-row inspector-ascent" id="desk-ascent-row">
+            <div class="ascent-row inspector-ascent" id="desk-ascent-row" data-has-zone="false">
+              <button type="button" id="desk-bookmark-btn" class="ascent-bookmark-btn is-bookmark-btn liquid-press" aria-pressed="false" data-i18n-aria="climb.bookmarkAdd" data-i18n-title="climb.bookmarkAdd" aria-label="宿題に保存" title="宿題に保存">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="transparent" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></svg>
+              </button>
               <button type="button" id="desk-btn-zone" class="ascent-btn is-zone-btn liquid-press" aria-pressed="false">
-                <svg class="ascent-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="ascent-ico" width="15" height="15" viewBox="0 0 24 24" fill="transparent" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z"/>
                 </svg>
-                <span class="ascent-btn-label" id="desk-zone-label" data-i18n="ascent.zone">ゾーン</span>
+                <span class="ascent-btn-label-clip"><span class="ascent-btn-label" id="desk-zone-label" data-i18n="ascent.zone">ゾーン</span></span>
               </button>
               <button type="button" id="desk-btn-top" class="ascent-btn is-top-btn liquid-press" aria-pressed="false">
-                <svg class="ascent-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M20 6 9 17l-5-5"/>
+                <svg class="ascent-ico" width="15" height="15" viewBox="0 0 24 24" fill="transparent" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path class="ascent-check-path" pathLength="24" d="M20 6 9 17l-5-5"/>
                 </svg>
-                <span class="ascent-btn-label" id="desk-top-label" data-i18n="ascent.top">完登</span>
+                <span class="ascent-btn-label-clip"><span class="ascent-btn-label" id="desk-top-label" data-i18n="ascent.top">完登</span></span>
               </button>
+              <div class="ascent-flash-slot" id="desk-flash-slot" inert>
+                <button type="button" id="desk-flash-btn" class="ascent-flash-btn liquid-press" aria-pressed="false" data-i18n-aria="ascent.flashTapAddAria" data-i18n-title="ascent.flashTitle" aria-label="一撃（1トライ目）として記録" title="一撃（フラッシュ）">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="transparent" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></svg>
+                </button>
+              </div>
             </div>
 
-            <!-- Quiet non-blocking Flash toggle (only visible after Topping!) -->
-            <button type="button" id="desk-flash-btn" class="flash-toggle-chip is-desk" aria-pressed="false" hidden>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></svg>
-              <span id="desk-flash-label" data-i18n="ascent.flashTag">一撃（1トライ目）</span>
-            </button>
+            <!-- Inline Concentric Post-Top Kyū Rating Tray (Desktop Parity with Mobile Variant A2!) -->
+            <div class="desk-kyu-tray-wrap" id="desk-kyu-tray-stage" data-open="false" data-trigger="auto" inert>
+              <div class="desk-kyu-tray-clip">
+                <div class="kyu-tray is-two-row is-desk-tray" id="desk-kyu-tray" data-expanded="false" role="group" data-i18n-aria="kyuTray.prompt" aria-label="体感は何級でしたか？">
+                  <div class="kyu-tray-inner">
+                    <div class="kyu-tray-head">
+                      <span class="kyu-tray-prompt" data-i18n="kyuTray.prompt">体感は何級でしたか？</span>
+                      <button type="button" id="desk-kyu-close-btn" class="kyu-close-btn liquid-press" data-i18n-aria="kyuTray.closeAria" aria-label="体感グレード評価を閉じる">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                      </button>
+                    </div>
+                    <div class="kyu-strip" id="desk-kyu-strip">
+                      <div class="kyu-slot is-flank" data-offset="-2"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="-2"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">7級</span></span></button></div>
+                      <div class="kyu-slot is-center" data-offset="-1" style="--stagger-i:0"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="-1"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">6級</span></span><span class="kyu-sub-clip"><span data-i18n="kyuTray.soft">甘め</span></span></button></div>
+                      <div class="kyu-slot is-center" data-offset="0" style="--stagger-i:1"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="0"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">5級</span></span><span class="kyu-sub-clip"><span data-i18n="kyuTray.solid">適正</span></span></button></div>
+                      <div class="kyu-slot is-center" data-offset="1" style="--stagger-i:2"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="1"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">4級</span></span><span class="kyu-sub-clip"><span data-i18n="kyuTray.hard">辛め</span></span></button></div>
+                      <div class="kyu-slot is-flank" data-offset="2"><button type="button" class="kyu-chip liquid-press" data-kyu-slot="2"><span class="kyu-top-line"><span class="kyu-dot"></span><span class="kyu-lbl">3級</span></span></button></div>
+                      <button type="button" id="desk-kyu-more-btn" class="kyu-util-btn liquid-press" style="--stagger-i:3" aria-expanded="false" data-i18n-aria="kyuTray.moreAria" aria-label="ほかの級を表示">
+                        <span class="kyu-more-glyph" aria-hidden="true">±</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
 
             <!-- Above-the-Fold Chronological Podium & Leaderboard Card (Cloud climbs only) -->
             <div class="inspector-card" id="desk-leaderboard-card" hidden>
@@ -1711,6 +1771,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=37"></script>
+  <script type="module" src="./app.js?v=38"></script>
 </body>
 </html>

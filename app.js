@@ -30,7 +30,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=31';
+} from './i18n.js?v=32';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -2240,11 +2240,11 @@ function getUnobstructedWindow() {
       const dock = document.getElementById('mobile-climb-dock');
       const measuredH = dock ? dock.offsetHeight : 0;
       const lbBar = document.getElementById('mobile-leaderboard-bar');
-      const lbExtra = (lbBar && !lbBar.hidden) ? 38 : 0;
+      const lbExtra = (lbBar && !lbBar.hidden) ? 36 : 0;
       const betaDrawer = document.getElementById('mobile-beta-drawer');
       const betaInner = document.getElementById('mobile-beta-inner');
       const extraBeta = (betaDrawer?.dataset.open === 'true' && betaInner) ? betaInner.scrollHeight : 0;
-      bottomPad = Math.max(measuredH + 6, 136 + lbExtra + extraBeta);
+      bottomPad = Math.max(measuredH + 6, 120 + lbExtra + extraBeta);
     } else if (state.appMode === 'create') {
       const dock = document.getElementById('setter-dock-wrap');
       const dockH = dock ? dock.offsetHeight : 156;
@@ -3444,14 +3444,17 @@ function enterClimbMode(route, { fly = true, slideDir = 0 } = {}) {
   state.activeRouteId = route.id;
   state.selected = { ...(route.holds || {}) };
 
-  // Reset mobile Beta drawer cleanly via smooth accordion attribute!
+  // Reset mobile Beta drawer & Floating Kyū Tray cleanly via smooth accordion attributes!
   const betaDrawer = document.getElementById('mobile-beta-drawer');
   const betaToggle = document.getElementById('mobile-beta-toggle');
   setOpenAttr(betaDrawer, false);
   if (betaToggle) betaToggle.setAttribute('aria-expanded', 'false');
+  setKyuTrayOpen(false, { resetDismissed: true });
 
-  // Suppress ascent liquid flood on programmatic climb entry / stepping!
+  // Suppress ascent liquid flood & tray bounces on programmatic climb entry / stepping!
+  const deckAnchor = document.getElementById('mobile-climb-deck-anchor');
   const ascRows = [document.getElementById('mobile-ascent-row'), document.getElementById('desk-ascent-row')];
+  deckAnchor?.classList.add('is-no-anim');
   for (const row of ascRows) {
     if (!row) continue;
     row.classList.add('is-no-anim');
@@ -3467,6 +3470,7 @@ function enterClimbMode(route, { fly = true, slideDir = 0 } = {}) {
 
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
+      deckAnchor?.classList.remove('is-no-anim');
       for (const row of ascRows) row?.classList.remove('is-no-anim');
     });
   });
@@ -5411,10 +5415,8 @@ async function toggleProjectBookmark(route) {
     for (const id of ['climb-bookmark-btn', 'desk-bookmark-btn']) {
       const btn = document.getElementById(id);
       if (!btn) continue;
-      btn.classList.remove('is-bm-popping');
-      void btn.offsetWidth;
-      btn.classList.add('is-bm-popping');
-      btn.addEventListener('animationend', () => btn.classList.remove('is-bm-popping'), { once: true });
+      replayAnimClass(btn, exists ? 'is-bm-unsaving' : 'is-bm-saving', 450);
+      if (!exists) replayAnimClass(btn, 'is-bm-blooming', 480);
     }
   }
   renderRouteLists();
@@ -5491,14 +5493,165 @@ function syncMyPublicProfileQuietly() {
   }).catch(() => {});
 }
 
+const kyuTrayState = {
+  open: false,
+  dismissed: false,
+  expanded: false,
+  timer: null,
+};
+
+function replayAnimClass(el, cls, fallbackMs = 540) {
+  if (!el || prefersReducedMotion()) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+  const cleanup = () => el.classList.remove(cls);
+  el.addEventListener('animationend', cleanup, { once: true });
+  setTimeout(cleanup, fallbackMs);
+}
+
 function setButtonFloodOrigin(btn, evt) {
   if (!btn || !evt) return;
   const r = btn.getBoundingClientRect();
   if (!r.width || !r.height) return;
-  const x = evt.clientX ? evt.clientX - r.left : r.width / 2;
-  const y = evt.clientY ? evt.clientY - r.top : r.height / 2;
+  const isKeyboard = evt.detail === 0 || (evt.clientX === 0 && evt.clientY === 0);
+  const x = isKeyboard ? r.width / 2 : Math.max(0, Math.min(r.width, evt.clientX - r.left));
+  const y = isKeyboard ? r.height / 2 : Math.max(0, Math.min(r.height, evt.clientY - r.top));
   btn.style.setProperty('--tx', `${Math.round(x)}px`);
   btn.style.setProperty('--ty', `${Math.round(y)}px`);
+}
+
+function setKyuTrayOpen(open, { trigger = 'auto', resetDismissed = false } = {}) {
+  clearTimeout(kyuTrayState.timer);
+  kyuTrayState.open = Boolean(open);
+  if (resetDismissed) kyuTrayState.dismissed = false;
+  if (open) kyuTrayState.dismissed = false;
+
+  for (const prefix of ['mobile', 'desk']) {
+    const stage = document.getElementById(`${prefix}-kyu-tray-stage`);
+    const tray = document.getElementById(`${prefix}-kyu-tray`);
+    const gradeBtn = document.getElementById(`${prefix}-grade-vote-btn`);
+    if (stage) {
+      stage.dataset.trigger = trigger;
+      stage.dataset.open = String(kyuTrayState.open);
+      stage.inert = !kyuTrayState.open;
+    }
+    if (gradeBtn) gradeBtn.setAttribute('aria-expanded', String(kyuTrayState.open));
+    if (!kyuTrayState.open && tray) {
+      setTimeout(() => {
+        if (!kyuTrayState.open) {
+          kyuTrayState.expanded = false;
+          tray.dataset.expanded = 'false';
+          tray.classList.remove('is-confirming');
+          document.getElementById(`${prefix}-kyu-more-btn`)?.setAttribute('aria-expanded', 'false');
+        }
+      }, prefersReducedMotion() ? 0 : 220);
+    }
+  }
+}
+
+function populateKyuTray(route) {
+  if (!route) return;
+  const asc = state.ascents[route.id] || {};
+  const curFelt = typeof asc.feltGrade === 'number' ? asc.feltGrade : null;
+  const baseIdx = Math.max(0, Math.min(11, Number(route.gradeIndex || 0)));
+
+  for (const prefix of ['mobile', 'desk']) {
+    const tray = document.getElementById(`${prefix}-kyu-tray`);
+    if (!tray) continue;
+    tray.dataset.expanded = String(kyuTrayState.expanded);
+    const moreBtn = document.getElementById(`${prefix}-kyu-more-btn`);
+    if (moreBtn) moreBtn.setAttribute('aria-expanded', String(kyuTrayState.expanded));
+
+    let hasAnyFlank = false;
+    for (const slot of tray.querySelectorAll('.kyu-slot')) {
+      const off = Number(slot.dataset.offset);
+      const targetIdx = baseIdx + off;
+      const valid = targetIdx >= 0 && targetIdx <= 11;
+      slot.dataset.unavailable = String(!valid);
+      if (valid && Math.abs(off) === 2) hasAnyFlank = true;
+      const chip = slot.querySelector('.kyu-chip');
+      if (!chip || !valid) continue;
+      const g = getGradeInfo(targetIdx);
+      chip.className = `kyu-chip liquid-press ${g.cls}${curFelt === targetIdx ? ' is-chosen' : ''}`;
+      chip.dataset.gradeIdx = String(targetIdx);
+      chip.setAttribute('aria-pressed', String(curFelt === targetIdx));
+      const lbl = chip.querySelector('.kyu-lbl');
+      if (lbl) lbl.textContent = g.short;
+    }
+    if (moreBtn) moreBtn.hidden = !hasAnyFlank;
+  }
+}
+
+function updateGradeVoteCapsules(route, { landPop = false } = {}) {
+  if (!route) return;
+  const g = getGradeInfo(route.gradeIndex);
+  const isTopped = getAscentStatus(route.id) === 'top';
+  const asc = state.ascents[route.id] || {};
+  const curFelt = typeof asc.feltGrade === 'number' ? asc.feltGrade : null;
+  const votedG = curFelt !== null ? getGradeInfo(curFelt) : null;
+
+  for (const prefix of ['mobile', 'desk']) {
+    const btn = document.getElementById(`${prefix}-grade-vote-btn`);
+    const baseEl = document.getElementById(`${prefix}-climb-grade`);
+    const tagEl = document.getElementById(`${prefix}-grade-vote-tag`);
+    if (!btn || !baseEl || !tagEl) continue;
+
+    btn.className = `grade-vote-btn${prefix === 'desk' ? ' is-desk-grade-btn' : ''} liquid-press ${g.cls}`;
+    baseEl.innerHTML = formatGradeHtml(g);
+
+    if (!isTopped) {
+      tagEl.hidden = true;
+      tagEl.className = 'vote-tag';
+      tagEl.textContent = '';
+      btn.setAttribute('aria-label', g.short);
+      btn.setAttribute('aria-expanded', 'false');
+    } else if (votedG) {
+      tagEl.hidden = false;
+      tagEl.className = `vote-tag ${votedG.cls}`;
+      tagEl.textContent = curFelt === route.gradeIndex ? '✓' : `▸ ${votedG.short}`;
+      tagEl.style.color = curFelt === route.gradeIndex ? '' : 'var(--grade-jewel-ink, var(--grade-ink))';
+      btn.setAttribute('aria-label', `${g.short} · ${t('kyuTray.reopenAria')}`);
+      btn.setAttribute('aria-expanded', String(kyuTrayState.open));
+      if (landPop) replayAnimClass(btn, 'is-landing', 390);
+    } else if (kyuTrayState.dismissed && !kyuTrayState.open) {
+      tagEl.hidden = false;
+      tagEl.className = 'vote-tag';
+      tagEl.textContent = t('kyuTray.rateTag');
+      tagEl.style.color = 'var(--accent)';
+      btn.setAttribute('aria-label', `${g.short} · ${t('kyuTray.reopenAria')}`);
+      btn.setAttribute('aria-expanded', 'false');
+    } else {
+      tagEl.hidden = true;
+      tagEl.className = 'vote-tag';
+      tagEl.textContent = '';
+      btn.setAttribute('aria-label', `${g.short} · ${t('kyuTray.reopenAria')}`);
+      btn.setAttribute('aria-expanded', String(kyuTrayState.open));
+    }
+  }
+}
+
+function handleKyuTrayVote(route, kIdx, clickedChipEl) {
+  if (!route || getAscentStatus(route.id) !== 'top') return;
+  clearTimeout(kyuTrayState.timer);
+  haptic(8);
+
+  savePostTopFeedback(route, { feltGrade: kIdx });
+
+  const tray = clickedChipEl?.closest('.kyu-tray');
+  if (tray) {
+    tray.classList.add('is-confirming');
+    for (const c of tray.querySelectorAll('.kyu-chip')) {
+      c.classList.toggle('is-chosen', Number(c.dataset.gradeIdx) === kIdx);
+    }
+  }
+  if (clickedChipEl) replayAnimClass(clickedChipEl, 'is-ring-flashing', 340);
+
+  const beatMs = prefersReducedMotion() ? 40 : 290;
+  kyuTrayState.timer = setTimeout(() => {
+    setKyuTrayOpen(false, { resetDismissed: true });
+    updateGradeVoteCapsules(route, { landPop: true });
+  }, beatMs);
 }
 
 /** Serialize ascent/flash/feedback Firestore writes per route so rapid Top + ⚡ Flash never race! (FIX-5) */
@@ -5571,18 +5724,24 @@ async function retryDirtyAscents() {
   renderAccountModalStats();
 }
 
-async function savePostTopFeedback(route, { recommend, feltGrade, videoUrl, betaTip }) {
+async function savePostTopFeedback(route, { recommend, feltGrade, videoUrl, betaTip } = {}) {
   if (!route || getAscentStatus(route.id) !== 'top') return false;
-  const cleanVid = String(videoUrl || '').trim();
+  const asc = state.ascents[route.id];
+  if (!asc) return false;
+
+  const rawVid = videoUrl === undefined ? (asc.videoUrl || '') : videoUrl;
+  const cleanVid = String(rawVid || '').trim();
   if (cleanVid && !isValidBetaVideoUrl(cleanVid)) {
     showToast(t('save.betaUrlInvalid'), 2400);
     return false;
   }
-  const cleanTip = String(betaTip || '').trim().slice(0, 140);
-  const nextRec = Boolean(recommend);
-  const nextFelt = typeof feltGrade === 'number' ? feltGrade : null;
+  const rawTip = betaTip === undefined ? (asc.betaTip || '') : betaTip;
+  const cleanTip = String(rawTip || '').trim().slice(0, 140);
+  const nextRec = recommend === undefined ? Boolean(asc.recommend) : Boolean(recommend);
+  const nextFelt = feltGrade === undefined
+    ? (typeof asc.feltGrade === 'number' ? asc.feltGrade : null)
+    : (typeof feltGrade === 'number' ? feltGrade : null);
 
-  const asc = state.ascents[route.id];
   const prevRec = Boolean(asc.recommend);
   const prevFelt = typeof asc.feltGrade === 'number' ? asc.feltGrade : null;
 
@@ -5779,6 +5938,28 @@ async function toggleAscent(kind, evt = null) {
   renderRouteLists();
   renderAccountModalStats();
 
+  // Variant A2 60fps Post-Top / Zone Choreography (0ms flood -> 60ms Zone->◆ & Flash -> 140ms Kyū Tray)
+  if (next === 'top') {
+    for (const prefix of ['mobile', 'desk']) {
+      replayAnimClass(document.getElementById(`${prefix}-btn-top`), 'is-glow-blooming', 540);
+      replayAnimClass(document.getElementById(`${prefix}-btn-top`), 'is-ico-popping', 400);
+      if (routeHasZoneHold(route)) replayAnimClass(document.getElementById(`${prefix}-btn-zone`), 'is-implied-nod', 440);
+    }
+    const alreadyVoted = typeof state.ascents[route.id]?.feltGrade === 'number';
+    if (!alreadyVoted) setKyuTrayOpen(true, { trigger: 'auto', resetDismissed: true });
+    updateGradeVoteCapsules(route);
+  } else if (next === 'zone') {
+    for (const prefix of ['mobile', 'desk']) {
+      replayAnimClass(document.getElementById(`${prefix}-btn-zone`), 'is-glow-blooming', 540);
+      replayAnimClass(document.getElementById(`${prefix}-btn-zone`), 'is-ico-popping', 400);
+    }
+    setKyuTrayOpen(false, { resetDismissed: true });
+    updateGradeVoteCapsules(route);
+  } else {
+    setKyuTrayOpen(false, { resetDismissed: true });
+    updateGradeVoteCapsules(route);
+  }
+
   if (next === 'top') {
     if (route.source === 'cloud' && !me.isVerifiedCloud) {
       showToast(t('auth.localSavedSignInHint'), 3800, {
@@ -5866,6 +6047,11 @@ async function toggleFlash() {
   saveLocalAscents();
   haptic(10);
   renderClimbView();
+  if (nextFlash) {
+    for (const id of ['mobile-flash-btn', 'desk-flash-btn']) {
+      replayAnimClass(document.getElementById(id), 'is-flash-popping', 380);
+    }
+  }
   renderRouteLists();
   renderAccountModalStats();
   showToast(nextFlash ? t('toast.flashOn') : t('toast.flashOff'), 1500);
@@ -6587,10 +6773,7 @@ function renderClimbView() {
   if (mChev) mChev.hidden = !canInspectSetter;
   if (dChev) dChev.hidden = !canInspectSetter;
 
-  // ---- Mobile Climb Deck Row 1 ----
-  const mGrade = document.getElementById('mobile-climb-grade');
-  mGrade.className = `grade-swatch ${g.cls}`;
-  mGrade.innerHTML = formatGradeHtml(g);
+  // ---- Mobile Climb Deck Row 1 (Jewel Grade / Vote Capsule + Title) ----
   document.getElementById('mobile-climb-name').textContent = r.name;
 
   const cleanTapeHex = sanitizeHexColor(r.tapeColor) || '#16A34A';
@@ -6598,7 +6781,7 @@ function renderClimbView() {
     ? `<span class="tape-dot" style="background:${cleanTapeHex}"></span>${escapeHtml(r.tapeLabel)} · `
     : '';
   document.getElementById('mobile-climb-meta').innerHTML =
-    `${tapeInline}${escapeHtml(wallTxt)} · ${escapeHtml(setterLabelTxt)}`;
+    `${tapeInline}${escapeHtml(wallTxt)} · ${escapeHtml(setterLabelTxt)} · ${escapeHtml(formatHoldCount(holdN))}`;
   document.getElementById('mobile-beta-notes').textContent = notesText;
   document.getElementById('mobile-beta-edit-btn').hidden = !editable;
   document.getElementById('mobile-drawer-foot').hidden = !editable;
@@ -6676,9 +6859,6 @@ function renderClimbView() {
   // ---- Desktop Inspector Hero, Above-the-Fold Leaderboard Card & Merged Beta/Holds Card ----
   const dRail = document.getElementById('desk-grade-rail');
   if (dRail) dRail.className = `maps-grade-rail is-inspector-rail ${g.cls}`;
-  const dGrade = document.getElementById('desk-climb-grade');
-  dGrade.className = `grade-swatch is-lg is-editorial-grade ${g.cls}`;
-  dGrade.innerHTML = formatGradeHtml(g);
   document.getElementById('desk-wall-tag').textContent = wallTxt;
   const dTape = document.getElementById('desk-tape-pill');
   if (r.category === 'gym' && r.tapeLabel) {
@@ -6795,11 +6975,16 @@ function renderClimbView() {
     if (rankBtn) rankBtn.hidden = true;
   }
 
-  // ---- Ascent Keys + Post-Top Morph (Zone->Diamond + Topped · Rank + Flash SVG) ----
+  // ---- Ascent Keys + Post-Top Morph (Zone->Diamond + Topped · Rank + Elastic Flash Slot) ----
   const isTopped = st === 'top';
   const isZonedOnly = st === 'zone';
-  document.getElementById('mobile-ascent-row')?.classList.toggle('is-topped-morph', isTopped);
-  document.getElementById('desk-ascent-row')?.classList.toggle('is-topped-morph', isTopped);
+  for (const prefix of ['mobile', 'desk']) {
+    const row = document.getElementById(`${prefix}-ascent-row`);
+    if (row) {
+      row.dataset.hasZone = String(hasZone);
+      row.classList.toggle('is-topped-morph', isTopped);
+    }
+  }
 
   const earnedRankHtml = isTopped
     ? (myPodiumRank > 0
@@ -6829,18 +7014,18 @@ function renderClimbView() {
       topLblEl.textContent = hasZone ? t('ascent.top') : t('ascent.markTopped');
     }
 
+    const flSlot = document.getElementById(`${prefix}-flash-slot`);
+    if (flSlot) flSlot.inert = !isTopped;
     const flBtn = document.getElementById(`${prefix}-flash-btn`);
     if (flBtn) {
-      flBtn.hidden = !isTopped;
-      flBtn.setAttribute('aria-pressed', String(flashed));
-      if (prefix === 'mobile') {
-        flBtn.setAttribute('aria-label', flashed ? t('ascent.flashTapRemoveAria') : t('ascent.flashTapAddAria'));
-      } else {
-        const flLbl = document.getElementById('desk-flash-label');
-        if (flLbl) flLbl.textContent = flashed ? t('ascent.flashTagged') : t('ascent.flashTag');
-      }
+      flBtn.setAttribute('aria-pressed', String(isTopped && flashed));
+      flBtn.setAttribute('aria-label', flashed ? t('ascent.flashTapRemoveAria') : t('ascent.flashTapAddAria'));
     }
   }
+
+  // Keep Variant A2 Kyū Accessory Tray & Jewel Grade/Vote Capsules synced!
+  populateKyuTray(r);
+  updateGradeVoteCapsules(r);
 
   const canHide = Boolean(me.isAdmin && isCloudRoute);
   document.getElementById('pop-edit-btn').hidden = !editable;
@@ -11360,16 +11545,74 @@ async function boot() {
   document.getElementById('desk-hide-btn')?.addEventListener('click', handleToggleHideActiveRoute);
   document.getElementById('desk-delete-btn').addEventListener('click', handleDeleteActiveRoute);
 
-  // Smooth Grid-Row Mobile Beta Drawer toggle + Prev/Next climb stepping
-  document.getElementById('mobile-beta-toggle').addEventListener('click', (e) => {
-    const btn = e.currentTarget;
+  // Smooth Grid-Row Mobile Beta Drawer toggle + Grade/Vote Capsule + Kyū Tray + Prev/Next stepping
+  const toggleMobileBetaDrawer = () => {
+    const btn = document.getElementById('mobile-beta-toggle');
     const drawer = document.getElementById('mobile-beta-drawer');
+    if (!btn || !drawer) return;
     const nextOpen = drawer.dataset.open !== 'true';
     setOpenAttr(drawer, nextOpen);
     btn.setAttribute('aria-expanded', String(nextOpen));
     haptic(6);
     updateCameraTargetOffset(false);
+  };
+  document.getElementById('mobile-beta-toggle').addEventListener('click', toggleMobileBetaDrawer);
+
+  // Jewel Grade / Post-Top Vote Re-entry Capsule (Mobile + Desktop)
+  for (const prefix of ['mobile', 'desk']) {
+    document.getElementById(`${prefix}-grade-vote-btn`)?.addEventListener('click', () => {
+      const r = getActiveRoute();
+      if (!r) return;
+      if (getAscentStatus(r.id) !== 'top') {
+        if (prefix === 'mobile') toggleMobileBetaDrawer();
+        return;
+      }
+      haptic(6);
+      const nextOpen = !kyuTrayState.open;
+      if (!nextOpen) kyuTrayState.dismissed = true;
+      setKyuTrayOpen(nextOpen, { trigger: 'manual' });
+      updateGradeVoteCapsules(r);
+    });
+
+    document.getElementById(`${prefix}-kyu-close-btn`)?.addEventListener('click', () => {
+      const r = getActiveRoute();
+      kyuTrayState.dismissed = true;
+      setKyuTrayOpen(false);
+      haptic(5);
+      if (r) updateGradeVoteCapsules(r);
+    });
+
+    document.getElementById(`${prefix}-kyu-more-btn`)?.addEventListener('click', () => {
+      kyuTrayState.expanded = !kyuTrayState.expanded;
+      haptic(6);
+      for (const p of ['mobile', 'desk']) {
+        const tray = document.getElementById(`${p}-kyu-tray`);
+        const mb = document.getElementById(`${p}-kyu-more-btn`);
+        if (tray) tray.dataset.expanded = String(kyuTrayState.expanded);
+        if (mb) mb.setAttribute('aria-expanded', String(kyuTrayState.expanded));
+      }
+    });
+
+    document.getElementById(`${prefix}-kyu-strip`)?.addEventListener('click', (e) => {
+      const chip = e.target.closest('.kyu-chip');
+      if (!chip || chip.dataset.gradeIdx === undefined) return;
+      const r = getActiveRoute();
+      if (!r) return;
+      handleKyuTrayVote(r, Number(chip.dataset.gradeIdx), chip);
+    });
+  }
+
+  // Reliable mobile touch press squish for .liquid-press controls
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.liquid-press');
+    if (el && !el.disabled) el.dataset.pressing = 'true';
   });
+  const clearLiquidPress = () => {
+    for (const el of document.querySelectorAll('[data-pressing="true"]')) delete el.dataset.pressing;
+  };
+  document.addEventListener('pointerup', clearLiquidPress);
+  document.addEventListener('pointercancel', clearLiquidPress);
+
   document.getElementById('mobile-prev-btn').addEventListener('click', () => stepClimb(-1));
   document.getElementById('mobile-next-btn').addEventListener('click', () => stepClimb(1));
   document.getElementById('desktop-prev-btn').addEventListener('click', () => stepClimb(-1));
@@ -12058,7 +12301,14 @@ async function boot() {
         e.preventDefault();
         requestExitSetterMode();
       } else if (state.appMode === 'climb') {
-        // 4. Open mobile beta drawer collapses before leaving Climb mode
+        // 4. Open Floating Kyū Tray dismisses first, then Beta drawer, before leaving Climb mode
+        if (kyuTrayState.open) {
+          e.preventDefault();
+          kyuTrayState.dismissed = true;
+          setKyuTrayOpen(false);
+          updateGradeVoteCapsules(getActiveRoute());
+          return;
+        }
         const betaDrawer = document.getElementById('mobile-beta-drawer');
         if (betaDrawer && betaDrawer.dataset.open === 'true') {
           e.preventDefault();
