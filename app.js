@@ -355,7 +355,7 @@ const THEME_KEY   = 'open_climb_theme_v10';
 const PREFS_KEY   = 'open_climb_prefs_v10';
 const LAST_WALL_KEY = 'open_climb_last_wall_v10';
 const DRAFT_KEY   = 'open_climb_setter_draft_v10';
-const ASSET_VER   = 'v13';
+const ASSET_VER   = 'v14';
 
 const isCoarsePointer = () => window.matchMedia('(pointer: coarse)').matches;
 const isDesktopLayout = () => window.matchMedia('(min-width: 960px)').matches;
