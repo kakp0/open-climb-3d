@@ -706,38 +706,131 @@ body[data-mode="create"] #top-bar-create > * {
   flex-shrink: 0;
 }
 
+/* ---- CONCEPT 1 TOP BAR: EXACT 1:1 5-LAYER LIQUID GLASS ORBS (38px Uniform Height, Zero Ghost Gap!) ---- */
+#top-bar-browse {
+  transition: opacity 200ms ease-out, transform 240ms var(--ease-out-quart);
+}
+
+body.is-stage-orbiting #top-bar-browse {
+  opacity: 0.72;
+  transform: translate3d(0, -3px, 0);
+  pointer-events: none;
+}
+
+#top-bar-browse .hud-plate.is-lg5-top {
+  position: relative;
+  isolation: isolate;
+  height: 38px;
+  min-height: 38px;
+  background: linear-gradient(
+    158deg,
+    light-dark(rgba(255, 255, 255, 0.76), rgba(30, 38, 52, 0.58)) 0%,
+    light-dark(rgba(240, 246, 255, 0.84), rgba(16, 22, 32, 0.68)) 100%
+  );
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
+  text-shadow: 0 1px 2px light-dark(transparent, rgba(0, 0, 0, 0.34));
+  box-shadow:
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.50)),
+    0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.42)),
+    0 10px 24px -4px light-dark(rgba(15, 23, 42, 0.16), rgba(0, 0, 0, 0.44));
+}
+
+#top-bar-browse .hud-plate.is-lg5-top::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(
+    138deg,
+    light-dark(rgba(255, 255, 255, 1),    rgba(255, 255, 255, 0.78)) 0%,
+    light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.26)) 22%,
+    light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06)) 48%,
+    light-dark(rgba(255, 255, 255, 0.52), rgba(190, 224, 255, 0.16)) 76%,
+    light-dark(rgba(255, 255, 255, 0.86), rgba(205, 232, 255, 0.42)) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+#top-bar-browse .hud-plate.is-lg5-top::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(
+      115% 68% at 16% 0%,
+      light-dark(rgba(255, 255, 255, 0.40), rgba(255, 255, 255, 0.17)) 0%,
+      light-dark(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03)) 44%,
+      transparent 68%
+    ),
+    linear-gradient(
+      148deg,
+      light-dark(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08)) 0%,
+      transparent 36%,
+      transparent 80%,
+      light-dark(rgba(255, 255, 255, 0.14), rgba(185, 224, 255, 0.06)) 100%
+    );
+}
+
+#top-bar-browse .hud-plate.is-lg5-top > * {
+  position: relative;
+  z-index: 3;
+}
+
+#top-bar-browse .icon-only-plate {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+}
+
 #fit-cam-btn {
-  transition: opacity 180ms ease-out, transform 260ms var(--spring-snappy), visibility 0s, background-color 150ms ease-out;
+  transition: width 240ms var(--spring-detent), margin-inline-end 240ms var(--spring-detent), opacity 180ms ease-out, transform 240ms var(--spring-snappy), visibility 0s;
 }
 
 #fit-cam-btn[data-visible="false"] {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  margin-inline-end: -0.45rem;
   opacity: 0;
-  transform: scale(0.82);
+  transform: scale(0.74);
   visibility: hidden;
+  overflow: hidden;
   pointer-events: none !important;
-  transition: opacity 150ms ease-out, transform 180ms var(--ease-dismiss), visibility 0s linear 150ms;
+  transition: width 200ms var(--ease-dismiss), margin-inline-end 200ms var(--ease-dismiss), opacity 140ms ease-out, transform 180ms var(--ease-dismiss), visibility 0s linear 200ms;
 }
 
 .brand-plate {
   display: inline-flex;
   align-items: center;
-  gap: 0.52rem;
-  min-height: 40px;
-  padding: 0 0.92rem 0 0.72rem;
+  gap: 0.44rem;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 0.78rem 0 0.58rem;
   flex-shrink: 0;
 }
 
 .brand-plate .brand-glyph {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
 }
 
 .brand-name {
   font-family: var(--font-display);
-  font-size: 0.9375rem;
+  font-size: 0.9rem;
   font-weight: 700;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.024em;
 }
 
 .hud-btn {
@@ -768,8 +861,27 @@ body[data-mode="create"] #top-bar-create > * {
 }
 
 .profile-plate {
-  padding: 0 0.86rem 0 0.36rem;
-  gap: 0.48rem;
+  padding: 0 0.74rem 0 0.25rem;
+  gap: 0.44rem;
+}
+
+#top-bar-browse .profile-plate .avatar-dot {
+  width: 30px;
+  height: 30px;
+}
+
+/* Mobile (<960px): Avatar-Only 38x38px Concentric Ring Orb (reclaims ~95px sky, zero 375px crowd!) */
+@media (max-width: 959px) {
+  #top-bar-browse .profile-plate {
+    width: 38px;
+    min-width: 38px;
+    padding: 4px;
+    gap: 0;
+    border-radius: 50%;
+  }
+  #top-bar-browse .profile-plate-name {
+    display: none;
+  }
 }
 
 .profile-plate-name {
@@ -777,8 +889,8 @@ body[data-mode="create"] #top-bar-create > * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: 0.84rem;
+  font-weight: 620;
 }
 
 /* ---- Avatar / Custom Climber Badge ---- */
@@ -997,8 +1109,8 @@ body[data-mode="create"] .setter-wall-strip .wall-track {
 }
 
 /* ============================================================================
-   STATE 1: APPLE LIQUID GLASS SPATIAL DOCK + CIRCULAR TERRACOTTA '+' ORB
-   (Asymmetric Dock <-> Sheet Choreography + Pointer-Event Lockdown!)
+   STATE 1: CONCEPT 1 — APPLE MAPS / iOS 26 UNIFIED CONTROL ISLAND
+   (1:1 .climb-deck 5-Layer Liquid Glass Slab: Wall Trough + Route Book + Concentric '+')
    ============================================================================ */
 .spatial-dock-wrap {
   position: absolute;
@@ -1006,36 +1118,137 @@ body[data-mode="create"] .setter-wall-strip .wall-track {
   right: 0;
   bottom: 0;
   z-index: 20;
-  padding: 0 0.8rem calc(env(safe-area-inset-bottom, 0px) + 0.8rem);
+  padding: 0 0.625rem calc(env(safe-area-inset-bottom, 0px) + 0.65rem);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
   pointer-events: none;
   visibility: visible;
   transform: translate3d(0, 0, 0);
   opacity: 1;
-  transition: transform 360ms var(--spring-detent) 95ms, opacity 220ms ease-out 95ms, visibility 0s;
+  transition: transform 340ms var(--spring-detent) 85ms, opacity 220ms ease-out 85ms, visibility 0s;
   will-change: transform, opacity;
 }
 
+/* Layer 1: Soft localized bottom canvas scrim (exact .mobile-climb-dock::before parity!) */
+.spatial-dock-wrap::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 110px;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    light-dark(rgba(242, 246, 252, 0.14), rgba(6, 10, 14, 0.16)) 0%,
+    transparent 100%
+  );
+  z-index: 0;
+}
+
 .spatial-dock-wrap > * {
+  position: relative;
+  z-index: 1;
   pointer-events: auto;
 }
 
 .spatial-dock-wrap.is-orbiting {
-  transform: translate3d(0, 6px, 0);
-  opacity: 0.68;
-  transition: transform 200ms ease-out, opacity 180ms ease-out;
+  transform: translate3d(0, 8px, 0) scale(0.985);
+  opacity: 0.46;
+  pointer-events: none;
+  transition: transform 190ms ease-out, opacity 180ms ease-out;
+}
+
+.spatial-dock-wrap.is-orbiting > * {
+  pointer-events: none;
+}
+
+/* Single Sculpted 26px 5-Layer Liquid Glass Control Deck (exact twin of .climb-deck!) */
+.spatial-control-deck {
+  position: relative;
+  isolation: isolate;
+  contain: layout style;
+  width: min(404px, 100%);
+  border-radius: 26px;
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-primary);
+  text-shadow: 0 1px 2px light-dark(transparent, rgba(0, 0, 0, 0.34));
+  background: linear-gradient(
+    158deg,
+    light-dark(rgba(252, 254, 255, 0.78), rgba(26, 33, 46, 0.58)) 0%,
+    light-dark(rgba(238, 244, 252, 0.86), rgba(14, 19, 29, 0.68)) 100%
+  );
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
+  box-shadow:
+    inset 0 1px 0.5px light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.50)),
+    0 0 0 0.5px light-dark(rgba(15, 23, 42, 0.14), rgba(0, 0, 0, 0.46)),
+    0 14px 32px -6px light-dark(rgba(15, 23, 42, 0.20), rgba(0, 0, 0, 0.48));
+}
+
+/* Layer 3: 138deg Anisotropic Fresnel Specular Rim */
+.spatial-control-deck::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(
+    138deg,
+    light-dark(rgba(255, 255, 255, 1),    rgba(255, 255, 255, 0.78)) 0%,
+    light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.26)) 22%,
+    light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06)) 48%,
+    light-dark(rgba(255, 255, 255, 0.52), rgba(190, 224, 255, 0.16)) 76%,
+    light-dark(rgba(255, 255, 255, 0.86), rgba(205, 232, 255, 0.42)) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+/* Layer 5: Curved-Lens Top-Left Specular Sheen */
+.spatial-control-deck::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(
+      115% 68% at 16% 0%,
+      light-dark(rgba(255, 255, 255, 0.40), rgba(255, 255, 255, 0.17)) 0%,
+      light-dark(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03)) 44%,
+      transparent 68%
+    ),
+    linear-gradient(
+      148deg,
+      light-dark(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08)) 0%,
+      transparent 36%,
+      transparent 80%,
+      light-dark(rgba(255, 255, 255, 0.14), rgba(185, 224, 255, 0.06)) 100%
+    );
+}
+
+.spatial-control-deck > * {
+  position: relative;
+  z-index: 3;
 }
 
 @media (max-width: 959px) {
   body:not([data-mode="spatial"]) .spatial-dock-wrap {
-    transform: translate3d(0, 26px, 0);
+    transform: translate3d(0, 20px, 0) scale(0.97);
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transition: transform 170ms var(--ease-dismiss) 0ms, opacity 140ms ease-out 0ms, visibility 0s linear 170ms;
+    transition: transform 160ms var(--ease-dismiss) 0ms, opacity 135ms ease-out 0ms, visibility 0s linear 160ms;
   }
   body:not([data-mode="spatial"]) .spatial-dock-wrap > * {
     pointer-events: none;
@@ -1047,7 +1260,21 @@ body[data-mode="create"] .setter-wall-strip .wall-track {
     display: none !important;
   }
   .spatial-dock-wrap {
-    padding-bottom: 1.05rem;
+    padding-bottom: 1.1rem;
+  }
+  /* Desktop contracts cleanly to a single-row 5-layer Liquid Glass wall pill centered on the 3D stage */
+  .spatial-control-deck {
+    width: auto;
+    min-width: 318px;
+    padding: 4px;
+    border-radius: 999px;
+    gap: 0;
+  }
+  .spatial-wall-trough {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    height: 36px;
   }
   body[data-mode="climb"] .spatial-dock-wrap,
   body[data-mode="create"] .spatial-dock-wrap {
@@ -1064,65 +1291,185 @@ body[data-mode="create"] .setter-wall-strip .wall-track {
 }
 
 .wall-scrubber-wrap {
+  width: 100%;
   display: flex;
   justify-content: center;
-  max-width: 100%;
 }
 
+/* Row 1: Recessed Concentric Satin Wall Scrubber Trough (26px - 7px = 19px!) */
+.spatial-wall-trough {
+  width: 100%;
+  height: 36px;
+  padding: 3px;
+  border-radius: 19px;
+  background: light-dark(rgba(15, 23, 42, 0.055), rgba(255, 255, 255, 0.075));
+  border: 0.5px solid light-dark(rgba(15, 23, 42, 0.07), rgba(255, 255, 255, 0.09));
+  display: grid;
+  grid-template-columns: 1.38fr repeat(6, 1fr);
+  align-items: center;
+  gap: 0;
+  overflow: visible;
+}
+
+.spatial-wall-trough .wall-seg {
+  min-width: 0;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 4px;
+  border-radius: 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5px;
+  font-size: 0.8125rem;
+  font-weight: 640;
+  line-height: 1;
+  color: light-dark(rgba(20, 25, 34, 0.58), rgba(243, 246, 250, 0.62));
+  transition: color 150ms ease;
+}
+
+.spatial-wall-trough .wall-seg:hover {
+  color: var(--text-primary);
+}
+
+.spatial-wall-trough .wall-seg[aria-pressed="true"] {
+  color: var(--text-primary);
+  font-weight: 740;
+}
+
+.spatial-wall-lbl {
+  line-height: 1;
+}
+
+.spatial-wall-dot {
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: transparent;
+  transition: background-color 160ms ease, opacity 160ms ease;
+}
+
+.spatial-wall-trough .wall-seg.is-wall-started .spatial-wall-dot {
+  background: var(--status-flash);
+}
+
+.spatial-wall-trough .wall-seg.is-wall-done .spatial-wall-dot {
+  background: var(--status-top-fill);
+}
+
+/* Option A Satin Liquid Pill Active Thumb (replaces stark opaque black/white block!) */
+.liquid-thumb.is-satin-thumb {
+  top: 3px;
+  bottom: 3px;
+  border-radius: 15px;
+  background: light-dark(rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.19));
+  box-shadow:
+    0 1px 5px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.28)),
+    inset 0 0.5px 0 light-dark(#FFFFFF, rgba(255, 255, 255, 0.28));
+}
+
+@media (min-width: 960px) {
+  .liquid-thumb.is-satin-thumb {
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+  }
+  .spatial-wall-trough .wall-seg {
+    height: 36px;
+    min-height: 36px;
+    border-radius: 999px;
+  }
+}
+
+/* Row 2: Concentric Integrated Action Row (44px tall, r=19px matches 26px - 7px!) */
 .spatial-action-row {
   width: 100%;
-  max-width: 404px;
+  height: 44px;
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 7px;
 }
 
 .tray-trigger-pill {
   flex: 1 1 auto;
-  min-height: 52px;
-  padding: 0 1.05rem;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 19px;
+  padding: 0 12px 0 13px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
+  gap: 0.5rem;
   touch-action: none;
+  color: var(--text-primary);
+  background: light-dark(rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.085));
+  border: 0.5px solid light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.11));
+  box-shadow:
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.14)),
+    0 1px 2px light-dark(rgba(15, 23, 42, 0.05), rgba(0, 0, 0, 0.16));
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.tray-trigger-pill:hover {
+  background: light-dark(rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.13));
+}
+
+.tray-rb-ico {
+  color: var(--accent);
+  flex-shrink: 0;
 }
 
 .tray-trigger-left,
 .tray-trigger-right {
   display: inline-flex;
   align-items: center;
-  gap: 0.52rem;
+  gap: 0.48rem;
+  min-width: 0;
+}
+
+.tray-trigger-right {
+  flex-shrink: 0;
 }
 
 .tray-trigger-title {
   font-family: var(--font-display);
-  font-size: 0.96875rem;
-  font-weight: 600;
-  letter-spacing: -0.018em;
+  font-size: 0.9375rem;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tray-trigger-count {
-  padding: 2px 8px;
+  height: 22px;
+  min-width: 24px;
+  padding: 0 7px;
   border-radius: var(--r-pill);
-  background: light-dark(rgba(20, 25, 34, 0.08), rgba(235, 244, 255, 0.14));
-  font-size: 0.78rem;
-  font-weight: 600;
+  background: light-dark(rgba(15, 23, 42, 0.075), rgba(255, 255, 255, 0.13));
+  font-size: 0.76rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-/* Detached Circular Cool River Blue '+' Orb (WCAG AA solid fill) */
+/* Integrated Concentric River Blue '+' Squircle-Pill (26px - 7px = 19px!) */
 .set-orb-btn {
-  flex: 0 0 auto;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 19px;
   background: linear-gradient(155deg, light-dark(#2486F2, #3292FA), var(--accent-fill));
   color: #FFFFFF;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 22px light-dark(rgba(14, 110, 214, 0.34), rgba(0, 0, 0, 0.56)),
-              inset 0 1px 0.5px rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 6px 16px light-dark(rgba(14, 110, 214, 0.32), rgba(0, 0, 0, 0.44)),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.40);
 }
 
 .set-orb-btn:hover {
@@ -6113,7 +6460,7 @@ dialog[data-closing]::backdrop {
 .hold-lookup-pill {
   position: absolute;
   left: 50%;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 8.3rem);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 7.5rem);
   transform: translate3d(-50%, 0, 0);
   z-index: 24;
   width: min(440px, calc(100% - 1.5rem));
@@ -7759,7 +8106,9 @@ dialog[data-closing]::backdrop {
 
   .set-orb-btn { background: linear-gradient(155deg, #3292FA, #1F7AE0); }
   .toast-pill { background: rgba(28, 34, 44, 0.96); border: 1px solid rgba(235, 244, 255, 0.16); }
-  .climb-deck { background: linear-gradient(158deg, rgba(30, 38, 52, 0.42) 0%, rgba(15, 20, 29, 0.52) 100%); }
+  .climb-deck,
+  .spatial-control-deck { background: linear-gradient(158deg, rgba(26, 33, 46, 0.58) 0%, rgba(14, 19, 29, 0.68) 100%); }
+  #top-bar-browse .hud-plate.is-lg5-top { background: linear-gradient(158deg, rgba(30, 38, 52, 0.58) 0%, rgba(16, 22, 32, 0.68) 100%); }
   .setter-dock { background: rgba(24, 29, 37, 0.92); }
   .action-popover,
   .action-popover.is-island-popover { background: rgba(24, 29, 37, 0.94); border-color: rgba(235, 244, 255, 0.16); }
@@ -7791,7 +8140,9 @@ dialog[data-closing]::backdrop {
   .grade-4dan { --grade-rail: #22D3EE; --grade-ink: #67E8F9; --grade-bg: #1A2C32; }
 
   html[data-theme="light"] .toast-pill { background: rgba(20, 25, 34, 0.94); border-color: rgba(20, 25, 34, 0.10); }
-  html[data-theme="light"] .climb-deck { background: linear-gradient(158deg, rgba(252, 254, 255, 0.68) 0%, rgba(238, 244, 252, 0.76) 100%); }
+  html[data-theme="light"] .climb-deck,
+  html[data-theme="light"] .spatial-control-deck { background: linear-gradient(158deg, rgba(252, 254, 255, 0.78) 0%, rgba(238, 244, 252, 0.86) 100%); }
+  html[data-theme="light"] #top-bar-browse .hud-plate.is-lg5-top { background: linear-gradient(158deg, rgba(255, 255, 255, 0.76) 0%, rgba(240, 246, 255, 0.84) 100%); }
   html[data-theme="light"] .setter-dock { background: rgba(255, 255, 255, 0.94); }
   html[data-theme="light"] .action-popover,
   html[data-theme="light"] .action-popover.is-island-popover { background: rgba(255, 255, 255, 0.95); border-color: rgba(20, 25, 34, 0.12); }
@@ -8772,7 +9123,7 @@ dialog[data-closing]::backdrop {
     inset: -7px;
   }
 
-  .wall-seg,
+  .wall-seg:not(.spatial-wall-trough .wall-seg),
   .maps-wall-btn,
   .island-chip,
   .island-kyu-btn,
@@ -8781,6 +9132,22 @@ dialog[data-closing]::backdrop {
   .sub-chip,
   .mobile-leaderboard-bar {
     min-height: 42px;
+  }
+
+  /* Keep Unified Control Island 30px visual trough while giving 44px vertical touch hit-slop! */
+  .spatial-wall-trough .wall-seg {
+    position: relative;
+    min-height: 30px;
+    height: 30px;
+  }
+  .spatial-wall-trough .wall-seg::after {
+    content: "";
+    position: absolute;
+    inset: -7px 0;
+  }
+  /* 38px top orbs get 44px touch hit-slop via invisible pseudo-target (without disturbing ::before/::after glass layers) */
+  #top-bar-browse .hud-plate.is-lg5-top {
+    touch-action: manipulation;
   }
 
   /* Dedicated 40x42px nav pads with outer-biased hit-slop so left/right taps NEVER collide with Grade, Title, or Row 2! */
@@ -8810,6 +9177,7 @@ dialog[data-closing]::backdrop {
 @media (prefers-reduced-transparency: reduce) {
   .hud-plate,
   .climb-deck,
+  .spatial-control-deck,
   .kyu-tray,
   .setter-dock,
   .action-popover,
@@ -8823,6 +9191,8 @@ dialog[data-closing]::backdrop {
     background: var(--surface-card) !important;
   }
   .climb-deck::after,
+  .spatial-control-deck::after,
+  #top-bar-browse .hud-plate.is-lg5-top::after,
   .kyu-tray::after {
     display: none !important;
   }
@@ -8904,7 +9274,7 @@ dialog[data-closing]::backdrop {
 }
 
 @media (forced-colors: active) {
-  .hud-plate, .climb-deck, .setter-dock, .modal-dialog, .action-popover, .maps-search-capsule, .maps-glass-orb {
+  .hud-plate, .climb-deck, .spatial-control-deck, .setter-dock, .modal-dialog, .action-popover, .maps-search-capsule, .maps-glass-orb {
     border: 1px solid CanvasText;
   }
 }

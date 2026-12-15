@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'b-river-v31-routebook-slabs';
+const CACHE_VERSION = 'b-river-v32-unified-island';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -23,8 +23,8 @@ const SHELL_URLS = [
   './',
   './index.html',
   './init-theme.js?v=30',
-  './styles.css?v=37',
-  './app.js?v=44',
+  './styles.css?v=38',
+  './app.js?v=45',
   './share-cards.js?v=1',
   './icons.js?v=30',
   './i18n.js?v=33',

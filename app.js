@@ -889,6 +889,7 @@ function renderAvatarBadge(el, {
   avatarIcon = 'initials',
   useGooglePhoto = true,
   fallbackChar = '',
+  fallbackSvg = '',
 } = {}) {
   if (!el) return;
   const cleanName = String(name || 'Climber').trim();
@@ -914,6 +915,8 @@ function renderAvatarBadge(el, {
   el.style.color = ink;
   if (iconDef && iconDef.svg) {
     el.innerHTML = iconDef.svg;
+  } else if (fallbackSvg) {
+    el.innerHTML = fallbackSvg;
   } else {
     const ch = fallbackChar || (cleanName ? cleanName.charAt(0).toUpperCase() : 'C');
     el.textContent = ch;
@@ -2440,8 +2443,8 @@ function getUnobstructedWindow() {
       bottomPad = Math.max(112, Math.min(H - topPad - 130, visSheetH + 6));
     } else if (state.appMode === 'spatial') {
       const dock = document.getElementById('spatial-dock-wrap');
-      const dockH = dock ? dock.offsetHeight : 112;
-      bottomPad = Math.max(112, dockH + 8);
+      const dockH = dock ? dock.offsetHeight : 104;
+      bottomPad = Math.max(104, dockH + 8);
     } else if (state.appMode === 'browse') {
       const visSheetH = getBrowseSheetTargetHeightPx();
       bottomPad = Math.max(120, Math.min(H - topPad - 130, visSheetH + 6));
@@ -2878,6 +2881,23 @@ function initThree() {
   let downInfo = null;
   let lastTap = { time: 0, x: 0, y: 0 };
   const spatialDock = document.getElementById('spatial-dock-wrap');
+  let orbitReleaseTimer = null;
+  const setOrbitRecede = (active) => {
+    if (active) {
+      if (orbitReleaseTimer) { clearTimeout(orbitReleaseTimer); orbitReleaseTimer = null; }
+      spatialDock?.classList.add('is-orbiting');
+      document.body.classList.add('is-stage-orbiting');
+    } else {
+      if (orbitReleaseTimer) clearTimeout(orbitReleaseTimer);
+      orbitReleaseTimer = setTimeout(() => {
+        orbitReleaseTimer = null;
+        if (activePointers.size === 0) {
+          spatialDock?.classList.remove('is-orbiting');
+          document.body.classList.remove('is-stage-orbiting');
+        }
+      }, 180);
+    }
+  };
 
   /** WYSIWYG raycaster: intersects hold panels AND solid architectural backings so backfaces block clicks! */
   function raycastAt(clientX, clientY) {
@@ -2901,7 +2921,7 @@ function initThree() {
         state.userOrbited = true;
         syncFitButton();
       }
-      spatialDock?.classList.add('is-orbiting');
+      setOrbitRecede(true);
       return;
     }
     gestureWasMulti = false;
@@ -2927,7 +2947,7 @@ function initThree() {
         syncFitButton();
       }
       if (state.lookupHoldId) dismissHoldLookup();
-      spatialDock?.classList.add('is-orbiting');
+      setOrbitRecede(true);
     }
   });
 
@@ -2936,7 +2956,7 @@ function initThree() {
     activePointers.delete(pointerId);
     if (activePointers.size === 0) {
       gestureWasMulti = false;
-      spatialDock?.classList.remove('is-orbiting');
+      setOrbitRecede(false);
     }
   };
   window.addEventListener('pointerup', (e) => {
@@ -4398,7 +4418,7 @@ function updateSpatialDockMorphLabel() {
   countEl.textContent = String(matchingAll);
 }
 
-function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
+function setWallFilter(wallKey, { fly = true, instantThumb = false, deferListRender = false } = {}) {
   state.wallFilter = wallKey || 'overview';
   try { localStorage.setItem(LAST_WALL_KEY, state.wallFilter); } catch (_) {}
 
@@ -4416,15 +4436,19 @@ function setWallFilter(wallKey, { fly = true, instantThumb = false } = {}) {
     { instant: instantThumb }
   );
 
-  renderRouteLists();
+  if (deferListRender && state.appMode === 'spatial' && !isDesktopLayout()) {
+    routeListsDirty = true;
+  } else {
+    renderRouteLists();
+  }
   updateSpatialDockMorphLabel();
   if (fly) flyCameraTo(state.wallFilter);
 }
 
 /** Enable live thumb-scrubbing across any segmented wall track WITHOUT duplicating listeners on language switch! (FIX-7) */
-function attachThumbScrub(trackEl, btnMap, onSelect) {
+function attachThumbScrub(trackEl, btnMap, onSelect, { onEnd = null } = {}) {
   if (!trackEl) return;
-  trackEl._scrubState = { btnMap, onSelect };
+  trackEl._scrubState = { btnMap, onSelect, onEnd };
   if (trackEl.dataset.scrubBound === '1') return;
   trackEl.dataset.scrubBound = '1';
 
@@ -4440,10 +4464,14 @@ function attachThumbScrub(trackEl, btnMap, onSelect) {
     if (!cachedRects.length) return null;
     if (clientX <= cachedRects[0].left) return cachedRects[0].key;
     if (clientX >= cachedRects[cachedRects.length - 1].right) return cachedRects[cachedRects.length - 1].key;
+    let bestKey = null;
+    let bestDist = Infinity;
     for (const item of cachedRects) {
       if (clientX >= item.left && clientX <= item.right) return item.key;
+      const d = Math.abs(clientX - item.cx);
+      if (d < bestDist) { bestDist = d; bestKey = item.key; }
     }
-    return null;
+    return bestKey;
   };
 
   trackEl.addEventListener('pointerdown', (e) => {
@@ -4456,7 +4484,7 @@ function attachThumbScrub(trackEl, btnMap, onSelect) {
     downPointerId = e.pointerId;
     cachedRects = Object.entries(st.btnMap).map(([key, btn]) => {
       const r = btn.getBoundingClientRect();
-      return { key, left: r.left, right: r.right };
+      return { key, left: r.left, right: r.right, cx: (r.left + r.right) * 0.5 };
     });
     activeKey = hitAtX(e.clientX);
   });
@@ -4478,7 +4506,8 @@ function attachThumbScrub(trackEl, btnMap, onSelect) {
 
   const endScrub = (e) => {
     if (!pointerDown) return;
-    if (didScrub) {
+    const wasScrub = didScrub;
+    if (wasScrub) {
       suppressClickUntil = performance.now() + 220;
       try { if (trackEl.hasPointerCapture?.(e.pointerId)) trackEl.releasePointerCapture(e.pointerId); } catch (_) {}
     }
@@ -4486,6 +4515,7 @@ function attachThumbScrub(trackEl, btnMap, onSelect) {
     didScrub = false;
     downPointerId = null;
     cachedRects = [];
+    if (wasScrub) trackEl._scrubState?.onEnd?.();
   };
   trackEl.addEventListener('pointerup', endScrub);
   trackEl.addEventListener('pointercancel', endScrub);
@@ -4503,7 +4533,7 @@ function buildWallCapsules() {
     ['wall_C', 'C'], ['wall_D', 'D'], ['wall_E', 'E'], ['wall_F', 'F'],
   ];
 
-  // 1. Spatial Launch Dock Wall Scrubber (also Desktop's sleek bottom-center scrubber)
+  // 1. Unified Control Island Wall Scrubber (also Desktop's sleek bottom-center 5-layer glass capsule)
   const browseBar = document.getElementById('wall-jump-bar');
   const browseThumb = document.getElementById('browse-wall-thumb');
   browseBar.innerHTML = '';
@@ -4513,7 +4543,10 @@ function buildWallCapsules() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'wall-seg';
-    b.textContent = lbl;
+    b.dataset.wallKey = k;
+    b.innerHTML = k === 'overview'
+      ? `<span class="spatial-wall-lbl">${escapeHtml(lbl)}</span>`
+      : `<span class="spatial-wall-lbl">${escapeHtml(lbl)}</span><span class="spatial-wall-dot" aria-hidden="true"></span>`;
     b.setAttribute('aria-pressed', String(state.wallFilter === k));
     b.addEventListener('click', () => {
       haptic(8);
@@ -4522,7 +4555,12 @@ function buildWallCapsules() {
     browseBar.appendChild(b);
     browseWallBtns[k] = b;
   }
-  attachThumbScrub(browseBar, browseWallBtns, (k) => setWallFilter(k, { fly: true }));
+  attachThumbScrub(
+    browseBar,
+    browseWallBtns,
+    (k) => setWallFilter(k, { fly: true, deferListRender: true }),
+    { onEnd: () => { if (routeListsDirty) flushDirtyRouteListsIfVisible(); } }
+  );
 
   // 2. Hairline Wall Micro-Index with Subliminal Completion Dots inside Apple Maps Climbs Hub
   const trayBar = document.getElementById('tray-wall-bar');
@@ -6376,12 +6414,20 @@ function updateTrayWallCompletionDots() {
   const isAdm = getCurrentIdentity().isAdmin;
   const cat = state.activeTab || 'custom';
   for (const [k, btn] of Object.entries(trayWallBtns)) {
-    if (!btn) continue;
     const pool = state.routes.filter((r) => (!r.isHidden || isAdm) && r.category === cat && routeMatchesWall(r, k));
     const total = pool.length;
     const sent = pool.filter((r) => getAscentStatus(r.id) === 'top').length;
-    btn.classList.toggle('is-wall-done', total > 0 && sent >= total);
-    btn.classList.toggle('is-wall-started', total > 0 && sent > 0 && sent < total);
+    const done = total > 0 && sent >= total;
+    const started = total > 0 && sent > 0 && sent < total;
+    if (btn) {
+      btn.classList.toggle('is-wall-done', done);
+      btn.classList.toggle('is-wall-started', started);
+    }
+    const sBtn = browseWallBtns[k];
+    if (sBtn && k !== 'overview') {
+      sBtn.classList.toggle('is-wall-done', done);
+      sBtn.classList.toggle('is-wall-started', started);
+    }
   }
 }
 
@@ -9215,8 +9261,11 @@ function renderAccountUI() {
     useGooglePhoto: me.useGooglePhoto,
     fallbackChar: me.hasCustomName ? me.name.charAt(0).toUpperCase() : 'C',
   };
-  renderAvatarBadge(topAvatar, { ...badgeSpec, fallbackChar: me.hasCustomName ? me.name.charAt(0).toUpperCase() : 'P' });
-  renderAvatarBadge(modalAvatar, badgeSpec);
+  const guestUserSvg = (!user && !me.hasCustomName && (!me.avatarIcon || me.avatarIcon === 'initials'))
+    ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
+    : '';
+  renderAvatarBadge(topAvatar, { ...badgeSpec, fallbackChar: me.hasCustomName ? me.name.charAt(0).toUpperCase() : '', fallbackSvg: guestUserSvg });
+  renderAvatarBadge(modalAvatar, { ...badgeSpec, fallbackSvg: guestUserSvg });
   const idBand = document.getElementById('editorial-identity-band');
   if (idBand) {
     const glowHex = parseAvatarColor(me.avatarColor || deterministicBadgeColor(me.name)).c1;
@@ -11663,7 +11712,22 @@ async function boot() {
   });
   document.getElementById('toast-close-btn').addEventListener('click', hideToast);
 
-  document.getElementById('fit-cam-btn').addEventListener('click', () => flyCameraTo(state.wallFilter || 'overview'));
+  document.getElementById('brand-home-btn')?.addEventListener('click', () => {
+    if (state.wallFilter !== 'overview' || state.focusedKey !== 'overview' || state.userOrbited) {
+      haptic(6);
+      setWallFilter('overview', { fly: true });
+    }
+  });
+  document.getElementById('fit-cam-btn').addEventListener('click', () => {
+    haptic(6);
+    if (state.userOrbited) {
+      flyCameraTo(state.wallFilter || 'overview');
+    } else if (state.wallFilter !== 'overview' || state.focusedKey !== 'overview') {
+      setWallFilter('overview', { fly: true });
+    } else {
+      flyCameraTo('overview');
+    }
+  });
   document.getElementById('wall-filter-clear')?.addEventListener('click', () => setWallFilter('overview', { fly: true }));
 
   // Gym Pulse (IDEA-15) & Hold Reverse-Lookup dismiss (IDEA-1)

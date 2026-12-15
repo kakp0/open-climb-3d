@@ -27,7 +27,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=37">
+  <link rel="stylesheet" href="./styles.css?v=38">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -56,10 +56,10 @@
            ================================================================== -->
       <header class="top-hud" id="top-hud">
         <div class="top-bar-stage">
-          <!-- SPATIAL / BROWSE TOP BAR -->
+          <!-- SPATIAL / BROWSE TOP BAR (Concept 1: Unified Control Island — Whisper-Clean 38px 5-Layer Glass Orbs) -->
           <div class="top-row" id="top-bar-browse">
-            <div class="hud-plate brand-plate" aria-label="B-River">
-              <svg class="brand-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <button type="button" id="brand-home-btn" class="hud-plate is-lg5-top brand-plate liquid-press" aria-label="B-River">
+              <svg class="brand-glyph" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <defs>
                   <linearGradient id="brHudGrad" x1="5" y1="3.5" x2="17" y2="16" gradientUnits="userSpaceOnUse">
                     <stop offset="0%" stop-color="#58B2FF"/>
@@ -70,22 +70,23 @@
                 <path d="M18.7 9.2C18.5 10.6 17.6 11.6 16.0 12.1C18.0 12.7 19.2 14.3 19.2 16.3C19.2 18.8 17.0 20.2 13.7 20.2H6.8C5.9 20.2 5.2 19.5 5.2 18.6V17.7C8.9 17.5 11.2 16.0 12.9 13.2C14.4 10.7 16.0 9.5 18.7 9.2Z" fill="currentColor"/>
               </svg>
               <span class="brand-name">B-River</span>
-            </div>
+            </button>
 
             <div class="top-actions">
-              <button type="button" id="fit-cam-btn" class="hud-plate hud-btn icon-only-plate" data-visible="false" inert data-i18n-aria="hud.reframeAria" data-i18n-title="hud.reframeTitle" aria-label="壁を画面に合わせる" title="画面に合わせる">
+              <button type="button" id="fit-cam-btn" class="hud-plate is-lg5-top hud-btn icon-only-plate is-reframe-orb liquid-press" data-visible="false" inert data-i18n-aria="hud.reframeAria" data-i18n-title="hud.reframeTitle" aria-label="壁を画面に合わせる" title="画面に合わせる">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
                 </svg>
               </button>
 
-              <button type="button" id="gym-pulse-btn" class="hud-plate hud-btn icon-only-plate" data-i18n-aria="pulse.btnAria" data-i18n-title="pulse.btnTitle" aria-label="ジムの最新アクティビティ" title="ジムの最新">
+              <button type="button" id="gym-pulse-btn" class="hud-plate is-lg5-top hud-btn icon-only-plate liquid-press" data-i18n-aria="pulse.btnAria" data-i18n-title="pulse.btnTitle" aria-label="ジムの最新アクティビティ" title="ジムの最新">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>
                 </svg>
               </button>
 
-              <button type="button" id="account-open-btn" class="hud-plate hud-btn profile-plate" data-i18n-aria="hud.profileAria" aria-label="プロフィールと設定">
+              <button type="button" id="account-open-btn" class="hud-plate is-lg5-top hud-btn profile-plate liquid-press" data-i18n-aria="hud.profileAria" aria-label="プロフィールと設定">
                 <span class="avatar-dot" id="top-avatar" aria-hidden="true"></span>
                 <span class="profile-plate-name" id="top-account-label" data-i18n="hud.profile">プロフィール</span>
               </button>
@@ -222,39 +223,41 @@
       </div>
 
       <!-- ==================================================================
-           STATE 1 (DEFAULT MOBILE LAUNCH): SPATIAL DOCK + '+' SET ORB
+           STATE 1 (DEFAULT MOBILE LAUNCH): CONCEPT 1 UNIFIED CONTROL ISLAND
+           (1:1 .climb-deck 5-Layer Liquid Glass Slab: Wall Trough + Route Book + Concentric '+')
            ================================================================== -->
       <section class="spatial-dock-wrap" id="spatial-dock-wrap" data-i18n-aria="spatial.navAria" aria-label="壁と課題のナビゲーション">
-        <nav class="wall-scrubber-wrap" data-i18n-aria="spatial.selectWallAria" aria-label="壁を選択">
-          <div class="hud-plate liquid-seg-track wall-track" id="wall-jump-bar">
-            <span class="liquid-thumb" id="browse-wall-thumb" aria-hidden="true"></span>
+        <div class="spatial-control-deck" id="spatial-control-deck">
+          <nav class="wall-scrubber-wrap" data-i18n-aria="spatial.selectWallAria" aria-label="壁を選択">
+            <div class="liquid-seg-track wall-track spatial-wall-trough" id="wall-jump-bar">
+              <span class="liquid-thumb is-satin-thumb" id="browse-wall-thumb" aria-hidden="true"></span>
+            </div>
+          </nav>
+
+          <div class="spatial-action-row" id="spatial-action-row">
+            <button type="button" id="open-tray-btn" class="liquid-press tray-trigger-pill">
+              <span class="tray-trigger-left">
+                <svg class="tray-rb-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 7v14"/>
+                  <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>
+                </svg>
+                <span class="tray-trigger-title" id="tray-trigger-title" data-i18n="browse.routeBook">課題帳</span>
+              </span>
+              <span class="tray-trigger-right">
+                <span class="tray-trigger-count tab-num" id="tray-trigger-count">0</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="18 15 12 9 6 15"/>
+                </svg>
+              </span>
+            </button>
+
+            <button type="button" id="spatial-create-orb" class="liquid-press set-orb-btn" data-i18n-aria="spatial.setOrbAria" data-i18n-title="spatial.setOrbTitle" aria-label="新しい課題を作成" title="課題を作成">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </button>
           </div>
-        </nav>
-
-        <div class="spatial-action-row" id="spatial-action-row">
-          <button type="button" id="open-tray-btn" class="hud-plate liquid-press tray-trigger-pill">
-            <span class="tray-trigger-left">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <line x1="4" y1="7" x2="20" y2="7"/>
-                <line x1="4" y1="12" x2="16" y2="12"/>
-                <line x1="4" y1="17" x2="12" y2="17"/>
-              </svg>
-              <span class="tray-trigger-title" id="tray-trigger-title" data-i18n="spatial.allClimbs">すべての課題</span>
-            </span>
-            <span class="tray-trigger-right">
-              <span class="tray-trigger-count tab-num" id="tray-trigger-count">0</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="18 15 12 9 6 15"/>
-              </svg>
-            </span>
-          </button>
-
-          <button type="button" id="spatial-create-orb" class="liquid-press set-orb-btn" data-i18n-aria="spatial.setOrbAria" data-i18n-title="spatial.setOrbTitle" aria-label="新しい課題を作成" title="課題を作成">
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-              <line x1="12" y1="5" x2="12" y2="19"/>
-              <line x1="5" y1="12" x2="19" y2="12"/>
-            </svg>
-          </button>
         </div>
       </section>
 
@@ -1812,6 +1815,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=44"></script>
+  <script type="module" src="./app.js?v=45"></script>
 </body>
 </html>
