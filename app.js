@@ -31,7 +31,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=33';
+} from './i18n.js?v=34';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -87,7 +87,7 @@ import {
   adminBanUser,
   adminUnbanUser,
   fetchBannedUsers,
-} from './cloud.js?v=31';
+} from './cloud.js?v=32';
 
 // Zero-dependency Popover fallback for Safari 16 / older WebViews (zero third-party CDN!)
 const SUPPORTS_NATIVE_POPOVER =
@@ -396,6 +396,7 @@ const state = {
   prefs: {
     gradeScale: 'jp',       // 'jp' | 'jp_v'
     spotlight: true,
+    wallDim: 25,            // 0..100 (%) wall dim strength when viewing or building a climb
     browseOutlines: false,
     startWall: 'overview',  // 'overview' | 'last' | 'wall_A'..
     haptics: true,
@@ -1365,6 +1366,20 @@ function getRouteById(routeId) {
   return state.routeById.get(routeId) || state.routes.find((r) => r.id === routeId) || null;
 }
 
+const DEFAULT_WALL_DIM = 25;
+
+function normalizeWallDim(raw, fallback = DEFAULT_WALL_DIM) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(n / 5) * 5));
+}
+
+function getEffectiveWallDimAlpha(hasSelected) {
+  if (!hasSelected || !state.spotlight) return 0;
+  const pct = normalizeWallDim(state.prefs.wallDim, DEFAULT_WALL_DIM);
+  return pct <= 0 ? 0 : pct / 100;
+}
+
 function loadLocalStore() {
   try {
     const savedTheme = localStorage.getItem(THEME_KEY);
@@ -1380,12 +1395,15 @@ function loadLocalStore() {
     if (p && typeof p === 'object') {
       if (p.gradeScale === 'jp' || p.gradeScale === 'jp_v') state.prefs.gradeScale = p.gradeScale;
       if (typeof p.spotlight === 'boolean') state.prefs.spotlight = p.spotlight;
+      if (typeof p.wallDim === 'number' && Number.isFinite(p.wallDim)) {
+        state.prefs.wallDim = normalizeWallDim(p.wallDim, DEFAULT_WALL_DIM);
+      }
       if (typeof p.browseOutlines === 'boolean') state.prefs.browseOutlines = p.browseOutlines;
       if (typeof p.startWall === 'string') state.prefs.startWall = p.startWall;
       if (typeof p.haptics === 'boolean') state.prefs.haptics = p.haptics;
     }
   } catch (_) {}
-  state.spotlight = state.prefs.spotlight;
+  state.spotlight = Boolean(state.prefs.spotlight && state.prefs.wallDim > 0);
 
   try {
     const g = JSON.parse(localStorage.getItem(GUEST_KEY) || 'null');
@@ -2020,9 +2038,11 @@ function redrawPanelCanvas(pid, { force = false } = {}) {
   const W = canvas.width;
   const H = canvas.height;
 
-  // NEVER dim unselected holds while in Setter Mode!
+  // Adjustable wall dimming for BOTH viewing and building a route (much lighter 25% default!)
   const selectedIds = Object.keys(state.selected);
-  const useSpot = state.spotlight && !state.settingMode && selectedIds.length > 0;
+  const dimAlpha = getEffectiveWallDimAlpha(selectedIds.length > 0);
+  const useSpot = dimAlpha > 0.004;
+  const dimKey = Math.round(dimAlpha * 100);
   const showHeatmap = state.settingMode && state.setterHeatmap && holds.length > 0;
   const showOutlines = (state.settingMode || (state.prefs.browseOutlines && !useSpot)) && holds.length > 0;
   const lookupActive = (state.lookupHoldId && state.lookupPanelId === pid && !state.settingMode && state.appMode !== 'climb')
@@ -2037,15 +2057,21 @@ function redrawPanelCanvas(pid, { force = false } = {}) {
     if (state.visibleMask && !state.visibleMask.has(h.id)) continue;
     selSig += `${h.id}:${rk};`;
   }
-  const drawKey = `${useSpot ? 1 : 0}|${showHeatmap ? 1 : 0}|${showOutlines ? 1 : 0}|${lookupActive}|${selSig}`;
+  const drawKey = `${dimKey}|${showHeatmap ? 1 : 0}|${showOutlines ? 1 : 0}|${lookupActive}|${selSig}`;
   if (!force && rt._lastDrawKey === drawKey) return;
   rt._lastDrawKey = drawKey;
 
   ctx.clearRect(0, 0, W, H);
 
-  // Blit pre-baked bright/dim canvases with ZERO runtime ctx.filter
-  const baseSrc = useSpot ? (dimCanvas || brightCanvas || img) : (brightCanvas || img);
-  ctx.drawImage(baseSrc, 0, 0, W, H);
+  // Blit pre-baked bright canvas, then blend dimCanvas by user's slider alpha (0 runtime ctx.filter!)
+  const brightBase = brightCanvas || img;
+  ctx.drawImage(brightBase, 0, 0, W, H);
+  if (useSpot && dimCanvas) {
+    ctx.save();
+    ctx.globalAlpha = dimAlpha;
+    ctx.drawImage(dimCanvas, 0, 0, W, H);
+    ctx.restore();
+  }
 
   if (showOutlines || showHeatmap) {
     ctx.save();
@@ -3139,11 +3165,11 @@ function bakeWallVariants(img) {
   dimCanvas.height = H;
   const dCtx = dimCanvas.getContext('2d');
   if ('filter' in dCtx) {
-    dCtx.filter = 'saturate(0.32) brightness(0.68)';
+    dCtx.filter = 'saturate(0.35) brightness(0.52)';
     dCtx.drawImage(img, 0, 0, W, H);
   } else {
     dCtx.drawImage(img, 0, 0, W, H);
-    dCtx.fillStyle = 'rgba(17, 17, 16, 0.38)';
+    dCtx.fillStyle = 'rgba(17, 17, 16, 0.50)';
     dCtx.fillRect(0, 0, W, H);
   }
   return { brightCanvas, dimCanvas, width: W, height: H };
@@ -3251,11 +3277,11 @@ function getSpotlightThumbUrl(route) {
     const sx = Math.max(0, Math.min(srcW - cw, cx * srcW - cw / 2));
     const sy = Math.max(0, Math.min(srcH - ch, cy * srcH - ch / 2));
 
-    // Real gym wall plywood: soft dimmed base lifted with 32% brightCanvas so warm wood grain reads naturally!
+    // Real gym wall plywood: soft dimmed base lifted with 48% brightCanvas so warm wood grain reads naturally!
     ctx.drawImage(rt.dimCanvas || rt.brightCanvas, sx, sy, cw, ch, 0, 0, W, H);
     if (rt.dimCanvas && rt.brightCanvas) {
       ctx.save();
-      ctx.globalAlpha = 0.32;
+      ctx.globalAlpha = 0.48;
       ctx.drawImage(rt.brightCanvas, sx, sy, cw, ch, 0, 0, W, H);
       ctx.restore();
     }
@@ -3555,7 +3581,10 @@ function createFlatSvgCard(pid, targetHeightPx) {
   svg.style.height = `${targetHeightPx}px`;
 
   const selectedIds = Object.keys(state.selected);
-  const useSpot = state.spotlight && !state.settingMode && selectedIds.length > 0;
+  const dimAlpha = getEffectiveWallDimAlpha(selectedIds.length > 0);
+  const useSpot = dimAlpha > 0.004;
+  const svgSat = (1 - 0.65 * dimAlpha).toFixed(3);
+  const svgSlope = (1 - 0.48 * dimAlpha).toFixed(3);
   const maskId = `spot_${pid}`;
   const filtId = `dim_${pid}`;
   const clipId = `clip_${pid}`;
@@ -3568,11 +3597,11 @@ function createFlatSvgCard(pid, targetHeightPx) {
   defs.innerHTML = `
     ${clipMarkup}
     <filter id="${filtId}">
-      <feColorMatrix type="saturate" values="0.34"/>
+      <feColorMatrix type="saturate" values="${svgSat}"/>
       <feComponentTransfer>
-        <feFuncR type="linear" slope="0.64"/>
-        <feFuncG type="linear" slope="0.64"/>
-        <feFuncB type="linear" slope="0.64"/>
+        <feFuncR type="linear" slope="${svgSlope}"/>
+        <feFuncG type="linear" slope="${svgSlope}"/>
+        <feFuncB type="linear" slope="${svgSlope}"/>
       </feComponentTransfer>
     </filter>
     <mask id="${maskId}">
@@ -4773,6 +4802,10 @@ function renderSetterTools(instantThumb = false) {
 }
 
 function enterSetterMode(routeToEdit = null, { keepDraftPrefs = false } = {}) {
+  if (routeToEdit && !canEditRoute(routeToEdit)) {
+    showToast(t('toast.permissionDenied'), 2600);
+    return;
+  }
   dismissHoldLookup();
   state.savedSnapshot = {
     prevMode: state.appMode,
@@ -5628,18 +5661,27 @@ function routeHasZoneHold(route) {
 }
 
 function isRouteOwnedByMe(route) {
-  if (!route || route.source === 'seed' || route.isOfficial) return false;
-  if (route.source === 'local') return !String(route.id).startsWith('shared_');
+  if (!route || route.source === 'seed' || route.isOfficial || route.category === 'gym') return false;
   const me = getCurrentIdentity();
-  return Boolean(me.isCloud && route.setterUid && route.setterUid === me.uid);
+  if (route.source === 'local') {
+    if (String(route.id).startsWith('shared_')) return false;
+    return !route.setterUid || route.setterUid === me.uid;
+  }
+  return Boolean(me.isVerifiedCloud && route.setterUid && route.setterUid === me.uid);
 }
 
 function canEditRoute(route) {
   if (!route || route.source === 'seed') return false;
-  if (route.source === 'local') return !String(route.id).startsWith('shared_');
   const me = getCurrentIdentity();
+  if (route.source === 'local') {
+    if (String(route.id).startsWith('shared_')) return false;
+    if (route.setterUid && route.setterUid !== me.uid && !me.isAdmin) return false;
+    return true;
+  }
+  if (!me.isVerifiedCloud) return false;
   if (me.isAdmin) return true;
-  return Boolean(me.isCloud && !route.isOfficial && route.setterUid && route.setterUid === me.uid);
+  if (me.isBanned || route.isOfficial || route.category === 'gym') return false;
+  return Boolean(route.setterUid && route.setterUid === me.uid);
 }
 
 function isOfficialSetterRoute(route) {
@@ -5997,15 +6039,33 @@ async function retryDirtyAscents() {
   state.authSession = session;
   for (const rid of dirtyIds) {
     const asc = state.ascents[rid];
-    const r = getRouteById(rid);
-    if (!asc || !r) continue;
+    if (!asc) continue;
+    let r = getRouteById(rid);
+    if (!r) {
+      if (asc.status !== 'none' || !isValidDocId(rid)) continue;
+      const liveRoute = await fetchCloudRouteById(rid).catch(() => null);
+      r = liveRoute || {
+        id: rid,
+        source: 'cloud',
+        name: asc.routeName || '',
+        gradeIndex: typeof asc.gradeIndex === 'number' ? asc.gradeIndex : 2,
+        grade: asc.grade || getGradeInfo(asc.gradeIndex ?? 2).short,
+        category: asc.category === 'gym' ? 'gym' : 'custom',
+        focus: asc.routeFocus || 'wall_D',
+        setterName: asc.routeSetterName || '',
+        tapeColor: asc.tapeColor || '',
+        tapeLabel: asc.tapeLabel || '',
+        firstAscents: [],
+      };
+    }
     const opSeq = (state.ascentOpSeq.get(rid) || 0) + 1;
     state.ascentOpSeq.set(rid, opSeq);
     await enqueueAscentOp(rid, async () => {
       if (authGen !== state.authGeneration) return;
       const curMe = getCurrentIdentity();
       if (!curMe.isVerifiedCloud || curMe.isBanned) return;
-      const res = await syncAscentToCloud(r, 'none', asc.status, {
+      const prevHint = asc.status === 'none' ? 'top' : 'none';
+      const res = await syncAscentToCloud(r, prevHint, asc.status, {
         climberName: curMe.name,
         avatarColor: curMe.avatarColor,
         avatarIcon: curMe.avatarIcon,
@@ -6017,7 +6077,7 @@ async function retryDirtyAscents() {
         videoUrl: asc.videoUrl || '',
         betaTip: asc.betaTip || '',
         privateLogbook: curMe.privateLogbook,
-        allowFaClaim: r.source === 'cloud' && !curMe.privateLogbook,
+        allowFaClaim: asc.status === 'top' && r.source === 'cloud' && !curMe.privateLogbook,
       });
       if (authGen !== state.authGeneration || opSeq !== state.ascentOpSeq.get(rid)) return;
       if (res && state.ascents[rid]) {
@@ -6025,7 +6085,7 @@ async function retryDirtyAscents() {
         state.ascents[rid]._syncedUid = session.uid;
         if ('sendPublished' in res) state.ascents[rid]._sendPublished = Boolean(res.sendPublished);
         saveLocalAscents();
-        if (typeof res.topCount === 'number') {
+        if (typeof res.topCount === 'number' && getRouteById(rid)) {
           r.topCount = res.topCount;
           r.zoneCount = res.zoneCount;
           if (res.firstAscents) r.firstAscents = res.firstAscents;
@@ -6033,6 +6093,7 @@ async function retryDirtyAscents() {
           if (typeof res.feltGradeSum === 'number') r.feltGradeSum = res.feltGradeSum;
           if (typeof res.feltGradeCount === 'number') r.feltGradeCount = res.feltGradeCount;
         }
+        syncMyPublicProfileQuietly();
       }
     });
   }
@@ -6346,6 +6407,104 @@ async function toggleAscent(kind, evt = null) {
         syncMyPublicProfileQuietly();
       } else if (!res) {
         showToast(t('toast.syncOfflinePending'), 2400);
+      }
+    });
+  }
+}
+
+/** Allow climbers to untop / remove archived (deleted or hidden) climbs from their logbook & cloud sync */
+async function clearArchivedAscent(routeId, item = null) {
+  if (!routeId) return;
+  const existingAsc = state.ascents[routeId];
+  if (!existingAsc || (existingAsc.status !== 'top' && existingAsc.status !== 'zone')) return;
+
+  const prev = existingAsc.status;
+  const wasTop = prev === 'top';
+  const climbName = item?.name || existingAsc.routeName || t('ascent.archivedClimb');
+  const ok = await confirmAction({
+    title: wasTop ? t('confirm.removeArchivedTopTitle') : t('confirm.removeArchivedZoneTitle'),
+    desc: wasTop
+      ? t('confirm.removeArchivedTopDesc', { name: climbName })
+      : t('confirm.removeArchivedZoneDesc', { name: climbName }),
+    okLabel: wasTop ? t('confirm.removeTopOk') : t('confirm.removeZoneOk'),
+    cancelLabel: wasTop ? t('confirm.keepTop') : t('confirm.keepRecord'),
+  });
+  if (!ok) return;
+
+  haptic(12);
+  const nowMs = Date.now();
+  state.ascents[routeId] = {
+    ...existingAsc,
+    routeId,
+    status: 'none',
+    flash: false,
+    recommend: false,
+    feltGrade: null,
+    videoUrl: '',
+    betaTip: '',
+    zonedAt: null,
+    toppedAt: null,
+    updatedAt: nowMs,
+    _dirty: true,
+    _syncedUid: existingAsc._syncedUid || '',
+    _sendPublished: false,
+  };
+  saveLocalAscents();
+  renderAccountModalStats();
+  markRouteListsDirty();
+  showToast(t('toast.clearedAscent'), 1800, { allowOverModal: true });
+
+  const me = getCurrentIdentity();
+  const canSyncCloud = isCloudReady() && me.isVerifiedCloud && !me.isBanned;
+  if (canSyncCloud && isValidDocId(routeId)) {
+    const authGen = state.authGeneration;
+    const opSeq = (state.ascentOpSeq.get(routeId) || 0) + 1;
+    state.ascentOpSeq.set(routeId, opSeq);
+    await enqueueAscentOp(routeId, async () => {
+      if (authGen !== state.authGeneration) return;
+      const session = await ensureCloudAuth();
+      if (!session || authGen !== state.authGeneration) return;
+      state.authSession = session;
+      const curMe = getCurrentIdentity();
+      if (!curMe.isVerifiedCloud || curMe.isBanned) return;
+      // If archived via admin hide (route doc still exists), fetch live doc so counters & podium stay exact!
+      const liveRoute = await fetchCloudRouteById(routeId).catch(() => null);
+      const targetRoute = liveRoute || {
+        id: routeId,
+        source: 'cloud',
+        name: existingAsc.routeName || '',
+        gradeIndex: typeof existingAsc.gradeIndex === 'number' ? existingAsc.gradeIndex : 2,
+        grade: existingAsc.grade || getGradeInfo(existingAsc.gradeIndex ?? 2).short,
+        category: existingAsc.category === 'gym' ? 'gym' : 'custom',
+        focus: existingAsc.routeFocus || 'wall_D',
+        setterName: existingAsc.routeSetterName || '',
+        tapeColor: existingAsc.tapeColor || '',
+        tapeLabel: existingAsc.tapeLabel || '',
+        firstAscents: [],
+      };
+      const res = await syncAscentToCloud(targetRoute, prev, 'none', {
+        climberName: curMe.name,
+        avatarColor: curMe.avatarColor,
+        avatarIcon: curMe.avatarIcon,
+        photo: curMe.photo,
+        heightCm: curMe.heightCm,
+        flash: false,
+        recommend: false,
+        feltGrade: null,
+        videoUrl: '',
+        betaTip: '',
+        privateLogbook: curMe.privateLogbook,
+        allowFaClaim: false,
+      });
+      if (authGen !== state.authGeneration || opSeq !== state.ascentOpSeq.get(routeId)) return;
+      if (res && state.ascents[routeId]) {
+        state.ascents[routeId]._dirty = false;
+        state.ascents[routeId]._syncedUid = session.uid;
+        state.ascents[routeId]._sendPublished = false;
+        saveLocalAscents();
+        syncMyPublicProfileQuietly();
+      } else if (!res) {
+        showToast(t('toast.syncOfflinePending'), 2400, { allowOverModal: true });
       }
     });
   }
@@ -8990,12 +9149,33 @@ function applyGradeScale(scale, persist = true) {
   if (state.appMode === 'climb') renderClimbView();
 }
 
+function syncWallDimSliderUI() {
+  const row = document.getElementById('pref-wall-dim-row');
+  const slider = document.getElementById('pref-wall-dim');
+  const out = document.getElementById('pref-wall-dim-val');
+  const effectivePct = state.spotlight ? normalizeWallDim(state.prefs.wallDim, DEFAULT_WALL_DIM) : 0;
+  if (slider) {
+    slider.value = String(effectivePct);
+    slider.style.setProperty('--attr-min', slider.min || '0');
+    slider.style.setProperty('--attr-max', slider.max || '100');
+    slider.style.setProperty('--control-value', String(effectivePct));
+    slider.setAttribute('aria-valuetext', effectivePct === 0 ? `${t('settings.wallDimOff')} (0%)` : `${effectivePct}%`);
+  }
+  if (out) {
+    out.textContent = effectivePct === 0 ? t('settings.wallDimOff') : `${effectivePct}%`;
+  }
+  if (row) {
+    row.classList.toggle('is-dim-off', effectivePct === 0);
+  }
+}
+
 function syncPreferencesUI() {
   for (const b of document.querySelectorAll('#grade-scale-control button')) {
     b.setAttribute('aria-pressed', String(b.dataset.gradeScale === state.prefs.gradeScale));
   }
   const sp = document.getElementById('pref-spotlight');
-  if (sp) sp.checked = Boolean(state.prefs.spotlight);
+  if (sp) sp.checked = Boolean(state.spotlight);
+  syncWallDimSliderUI();
   const ol = document.getElementById('pref-outlines');
   if (ol) ol.checked = Boolean(state.prefs.browseOutlines);
   const sw = document.getElementById('pref-start-wall');
@@ -9864,6 +10044,7 @@ function renderAccountModalStats() {
       } else {
         // Archived/deleted climb resilience via lightweight ascent snapshot!
         rows.push({
+          rid: item.rid,
           route: null,
           archived: true,
           name: item.asc.routeName || t('ascent.archivedClimb'),
@@ -9952,7 +10133,7 @@ function renderAccountModalStats() {
     let tagHtml = `${uiIcon('diamond', 9)}<span>${escapeHtml(t('ascent.zoned'))}</span>`;
     if (item.archived) {
       tagCls = '';
-      tagHtml = `<span>${escapeHtml(item.kind === 'top' ? t('ascent.toppedArchived') : t('ascent.archived'))}</span>`;
+      tagHtml = `<span>${escapeHtml(t('ascent.archived'))}</span>`;
     } else if (item.kind === 'project') {
       tagCls = 'is-proj';
       tagHtml = `${uiIcon('bookmark', 10)}<span>${escapeHtml(t('browse.filterProjects'))}</span>`;
@@ -10005,6 +10186,25 @@ function renderAccountModalStats() {
         handoffModal(dlg, () => openRouteShareModal(item.route, { returnTo: 'profile' }));
       });
       wrap.appendChild(sh);
+    }
+
+    // Allow untopping / clearing archived (deleted or hidden) climbs directly from Logbook!
+    if (item.archived && item.rid && (item.kind === 'top' || item.kind === 'zone')) {
+      const isTop = item.kind === 'top';
+      const ut = document.createElement('button');
+      ut.type = 'button';
+      ut.className = 'row-untop-btn';
+      const ariaLbl = isTop
+        ? t('ascent.untopArchivedAria', { name: item.name })
+        : t('ascent.removeArchivedAria', { name: item.name });
+      ut.setAttribute('aria-label', ariaLbl);
+      ut.title = ariaLbl;
+      ut.innerHTML = `${uiIcon('x', 13)}<span>${escapeHtml(isTop ? t('ascent.untopShort') : t('ascent.removeShort'))}</span>`;
+      ut.addEventListener('click', (e) => {
+        e.stopPropagation();
+        clearArchivedAscent(item.rid, item);
+      });
+      wrap.appendChild(ut);
     }
 
     li.appendChild(wrap);
@@ -10385,6 +10585,10 @@ function openSaveModal() {
   const me = getCurrentIdentity();
   const isEdit = Boolean(state.editingRouteId);
   const existingForEdit = isEdit ? getRouteById(state.editingRouteId) : null;
+  if (isEdit && (!existingForEdit || !canEditRoute(existingForEdit))) {
+    showToast(t('toast.permissionDenied'), 2800);
+    return;
+  }
   const geomLocked = isEditingGeometryLocked();
   const isAdminEditingOther = Boolean(
     isEdit && existingForEdit && me.isAdmin && existingForEdit.setterUid && existingForEdit.setterUid !== me.uid
@@ -10533,6 +10737,10 @@ async function confirmSaveRoute({ setNext = false } = {}) {
     const me = getCurrentIdentity();
     const isNew = !state.editingRouteId;
     const existing = state.editingRouteId ? getRouteById(state.editingRouteId) : null;
+    if (!isNew && (!existing || !canEditRoute(existing))) {
+      showToast(t('toast.permissionDenied'), 3000, { allowOverModal: true });
+      return;
+    }
     const geomLocked = isEditingGeometryLocked();
     const gInfo = getGradeInfo(geomLocked && existing ? existing.gradeIndex : state.draftGradeIdx);
     const name = rawName.slice(0, 60);
@@ -11853,6 +12061,9 @@ async function boot() {
   document.getElementById('pop-spotlight-btn').addEventListener('click', () => {
     closeClimbMorePopover();
     state.spotlight = !state.spotlight;
+    if (state.spotlight && normalizeWallDim(state.prefs.wallDim, DEFAULT_WALL_DIM) <= 0) {
+      state.prefs.wallDim = DEFAULT_WALL_DIM;
+    }
     state.prefs.spotlight = state.spotlight;
     savePrefs();
     syncPreferencesUI();
@@ -12478,12 +12689,46 @@ async function boot() {
     b.addEventListener('click', () => applyGradeScale(b.dataset.gradeScale, true));
   }
   document.getElementById('pref-spotlight').addEventListener('change', (e) => {
-    state.prefs.spotlight = e.target.checked;
-    state.spotlight = e.target.checked;
+    const on = Boolean(e.target.checked);
+    if (on && normalizeWallDim(state.prefs.wallDim, DEFAULT_WALL_DIM) <= 0) {
+      state.prefs.wallDim = DEFAULT_WALL_DIM;
+    }
+    state.prefs.spotlight = on;
+    state.spotlight = on;
     savePrefs();
+    syncWallDimSliderUI();
     redrawAllPanels();
+    if (renderer && scene && camera && state.viewMode !== 'flat' && !webglContextLost) {
+      renderer.render(scene, camera);
+    }
     if (state.appMode === 'climb') renderClimbView();
   });
+  let wallDimRaf = 0;
+  const wallDimSlider = document.getElementById('pref-wall-dim');
+  if (wallDimSlider) {
+    const applyWallDimSlider = (persist) => {
+      const pct = normalizeWallDim(wallDimSlider.value, DEFAULT_WALL_DIM);
+      state.prefs.wallDim = pct;
+      state.spotlight = pct > 0;
+      state.prefs.spotlight = state.spotlight;
+      const sp = document.getElementById('pref-spotlight');
+      if (sp) sp.checked = state.spotlight;
+      syncWallDimSliderUI();
+      if (persist) savePrefs();
+      if (!wallDimRaf) {
+        wallDimRaf = requestAnimationFrame(() => {
+          wallDimRaf = 0;
+          redrawAllPanels();
+          if (renderer && scene && camera && state.viewMode !== 'flat' && !webglContextLost) {
+            renderer.render(scene, camera);
+          }
+          if (state.appMode === 'climb') renderClimbView();
+        });
+      }
+    };
+    wallDimSlider.addEventListener('input', () => applyWallDimSlider(false));
+    wallDimSlider.addEventListener('change', () => applyWallDimSlider(true));
+  }
   document.getElementById('pref-outlines').addEventListener('change', (e) => {
     state.prefs.browseOutlines = e.target.checked;
     savePrefs();

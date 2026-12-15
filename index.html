@@ -27,7 +27,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=38">
+  <link rel="stylesheet" href="./styles.css?v=40">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -1285,10 +1285,30 @@
             <label class="toggle-row">
               <span class="toggle-text">
                 <span class="settings-row-title" data-i18n="settings.spotlightTitle">ウォール・スポットライト</span>
-                <span class="settings-row-sub" data-i18n="settings.spotlightSub">課題表示中に周囲のホールドを暗くする</span>
+                <span class="settings-row-sub" data-i18n="settings.spotlightSub">課題の表示・作成中に周囲の壁を暗くする</span>
               </span>
               <input type="checkbox" switch class="ios-switch" id="pref-spotlight" checked>
             </label>
+
+            <div class="slider-row" id="pref-wall-dim-row">
+              <div class="slider-row-head">
+                <label class="toggle-text" for="pref-wall-dim">
+                  <span class="settings-row-title" data-i18n="settings.wallDimTitle">周囲の暗さ</span>
+                  <span class="settings-row-sub" data-i18n="settings.wallDimSub">課題の表示・作成時の壁のディミング強度</span>
+                </label>
+                <output class="slider-val-pill tab-num" id="pref-wall-dim-val" for="pref-wall-dim">25%</output>
+              </div>
+              <input
+                type="range"
+                class="ios-slider"
+                id="pref-wall-dim"
+                min="0"
+                max="100"
+                step="5"
+                value="25"
+                aria-valuetext="25%"
+              >
+            </div>
 
             <label class="toggle-row">
               <span class="toggle-text">
@@ -1815,6 +1835,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=46"></script>
+  <script type="module" src="./app.js?v=48"></script>
 </body>
 </html>

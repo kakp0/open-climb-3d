@@ -1295,6 +1295,14 @@ export async function saveCloudRoute(
 
   const isOwner = Boolean(route.setterUid && route.setterUid === user.uid);
   const isAdmin = Boolean(user.isAdmin);
+  if (route.source === 'cloud') {
+    if (!isValidDocId(route.id) || !(isOwner || isAdmin)) {
+      throw new Error('PERMISSION_DENIED');
+    }
+    if (!isAdmin && (user.isBanned || route.isOfficial || route.category === 'gym')) {
+      throw new Error('PERMISSION_DENIED');
+    }
+  }
   const isUpdate = route.source === 'cloud' && isValidDocId(route.id) && (isOwner || isAdmin);
   const prevOfficial = wasOfficial !== null ? Boolean(wasOfficial) : Boolean(route.isOfficial);
   const nextOfficial = typeof isOfficial === 'boolean' && isAdmin ? isOfficial : prevOfficial;
@@ -1515,6 +1523,15 @@ export async function deleteCloudRoute(routeId) {
     throw new Error('NOT_SIGNED_IN');
   }
   const routeRef = sdk.doc(fbDb, 'routes', routeId);
+  const routeSnap = await sdk.getDoc(routeRef);
+  if (routeSnap.exists()) {
+    const rd = routeSnap.data() || {};
+    const isOwner = Boolean(rd.setterUid && rd.setterUid === currentAuthUser.uid);
+    const isAdmin = Boolean(currentAuthUser.isAdmin);
+    if (!isAdmin && (!isOwner || rd.isOfficial === true || rd.category !== 'custom')) {
+      throw new Error('PERMISSION_DENIED');
+    }
+  }
   const sendsCol = sdk.collection(fbDb, 'routes', routeId, 'sends');
 
   const sendsSnap = await sdk.getDocs(sdk.query(sendsCol, sdk.limit(50)));
