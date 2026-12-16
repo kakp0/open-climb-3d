@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'b-river-v36-qr-png-ig-share';
+const CACHE_VERSION = 'b-river-v37-wall-b-seam';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -24,7 +24,7 @@ const SHELL_URLS = [
   './index.html',
   './init-theme.js?v=30',
   './styles.css?v=41',
-  './app.js?v=49',
+  './app.js?v=50',
   './share-cards.js?v=2',
   './icons.js?v=30',
   './i18n.js?v=35',
@@ -35,7 +35,7 @@ const SHELL_URLS = [
 ];
 
 const MEDIA_URLS = [
-  './gym_data.json?v14',
+  './gym_data.json?v15',
   './vendor/three/three.module.js',
   './vendor/three/three.core.js',
   './vendor/three/OrbitControls.js',
@@ -43,17 +43,17 @@ const MEDIA_URLS = [
   './icon-192.png?v=23',
   './icon-512.png',
   './apple-touch-icon.png?v=23',
-  './textures/wall_A.webp?v14',
-  './textures/wall_B.webp?v14',
-  './textures/wall_C.webp?v14',
-  './textures/wall_C_left.webp?v14',
-  './textures/wall_D_left.webp?v14',
-  './textures/wall_D_lower.webp?v14',
-  './textures/wall_D_upper.webp?v14',
-  './textures/wall_D_right.webp?v14',
-  './textures/wall_E.webp?v14',
-  './textures/wall_F.webp?v14',
-  './textures/campus.webp?v14',
+  './textures/wall_A.webp?v15',
+  './textures/wall_B.webp?v15',
+  './textures/wall_C.webp?v15',
+  './textures/wall_C_left.webp?v15',
+  './textures/wall_D_left.webp?v15',
+  './textures/wall_D_lower.webp?v15',
+  './textures/wall_D_upper.webp?v15',
+  './textures/wall_D_right.webp?v15',
+  './textures/wall_E.webp?v15',
+  './textures/wall_F.webp?v15',
+  './textures/campus.webp?v15',
 ];
 
 const BYPASS_HOSTS = [
@@ -188,7 +188,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(MEDIA_CACHE);
-        const canonicalKey = url.pathname + (url.search === '?v14' ? '?v14' : '');
+        const canonicalKey = url.pathname + (url.search === '?v15' ? '?v15' : '');
         const exactCached =
           (await cache.match(req, { ignoreSearch: false })) ||
           (await cache.match(canonicalKey, { ignoreSearch: false }));
