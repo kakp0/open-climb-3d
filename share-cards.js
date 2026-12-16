@@ -12,7 +12,7 @@
  * canonical 12-grade Kyū/Dan spectrum, and real ISO/IEC 18004 QR codes from qr.js.
  */
 
-import { generateQrMatrix } from './qr.js?v=30';
+import { generateQrMatrix } from './qr.js?v=31';
 
 export const SHARE_CARD_STYLES = [
   { id: 'titanium', labelEn: 'Chrono Titanium', labelJa: 'クロノチタン' },

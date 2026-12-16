@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
-import { generateQrSvg, generateQrMatrix } from './qr.js?v=30';
-import { renderMachinedShareCard } from './share-cards.js?v=1';
+import {
+  generateQrSvg,
+  generateQrMatrix,
+  renderQrPngBlob,
+  buildSubtleBRiverLogoSvgGroup,
+  drawSubtleBRiverLogoCanvas,
+} from './qr.js?v=31';
+import { renderMachinedShareCard } from './share-cards.js?v=2';
 import {
   BADGE_ICONS,
   BADGE_ICON_BY_ID,
@@ -31,7 +37,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=34';
+} from './i18n.js?v=35';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -5068,6 +5074,10 @@ function activateShareMode(mode, instant = false) {
   const cardBtn = document.getElementById('stab-card');
   qrBtn?.setAttribute('aria-selected', String(!isCard));
   cardBtn?.setAttribute('aria-selected', String(isCard));
+  const climbHead = document.getElementById('qr-climb-head');
+  if (climbHead) {
+    climbHead.hidden = isCard || Boolean(state.shareProfileMode) || Boolean(state.shareSessionMode);
+  }
   const qrPane = document.getElementById('spane-qr');
   const cardPane = document.getElementById('spane-card');
   if (qrPane) qrPane.hidden = isCard;
@@ -5191,28 +5201,78 @@ function resolveRouteAscentBadge(route, me) {
   return null;
 }
 
-function syncShareCardControls() {
+const SHARE_STYLE_ORDER = ['titanium', 'aluminum', 'ceramic', 'carbon', 'sticker'];
+
+function getActiveCardVisualKey() {
+  return state.cardSticker ? 'sticker' : (state.cardStyle || 'titanium');
+}
+
+function animateShareCanvasSwap(dir = 0) {
+  if (prefersReducedMotion()) return;
+  const frame = document.getElementById('ig-canvas-frame');
+  if (!frame || typeof frame.animate !== 'function') return;
+  const dx = dir === 0 ? 0 : (dir > 0 ? 18 : -18);
+  frame.animate(
+    [
+      { opacity: 0.72, transform: `translate3d(${dx}px, 0, 0) scale(0.975)` },
+      { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+    ],
+    { duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+  );
+}
+
+function selectCardVisualStyle(key, { dir = 0, scrollOrb = true } = {}) {
+  const prevKey = getActiveCardVisualKey();
+  if (key === 'sticker') {
+    state.cardSticker = true;
+  } else if (['titanium', 'aluminum', 'ceramic', 'carbon'].includes(key)) {
+    state.cardSticker = false;
+    state.cardStyle = key;
+  } else {
+    return;
+  }
+  const nextKey = getActiveCardVisualKey();
+  if (nextKey === prevKey && dir === 0) return;
+  const slideDir = dir !== 0 ? dir : (SHARE_STYLE_ORDER.indexOf(nextKey) >= SHARE_STYLE_ORDER.indexOf(prevKey) ? 1 : -1);
+  haptic(6);
+  syncShareCardControls({ scrollOrb });
+  renderStoryCardCanvas();
+  animateShareCanvasSwap(slideDir);
+}
+
+function stepCardVisualStyle(delta) {
+  const cur = getActiveCardVisualKey();
+  const idx = Math.max(0, SHARE_STYLE_ORDER.indexOf(cur));
+  const nextIdx = (idx + delta + SHARE_STYLE_ORDER.length) % SHARE_STYLE_ORDER.length;
+  selectCardVisualStyle(SHARE_STYLE_ORDER[nextIdx], { dir: delta >= 0 ? 1 : -1, scrollOrb: true });
+}
+
+function syncShareCardControls({ scrollOrb = false } = {}) {
   const isSession = Boolean(state.shareSessionMode);
   const route = state.shareRouteObj || getActiveRoute();
   const me = getCurrentIdentity();
   const hasAscent = !isSession && Boolean(resolveRouteAscentBadge(route, me));
+  const activeVisual = getActiveCardVisualKey();
 
   for (const btn of document.querySelectorAll('#card-style-bar [data-card-style]')) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.cardStyle === state.cardStyle));
+    const isSelected = btn.dataset.cardStyle === activeVisual;
+    btn.setAttribute('aria-pressed', String(isSelected));
+    if (isSelected && scrollOrb) {
+      btn.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
+    }
   }
   for (const btn of document.querySelectorAll('[data-card-ratio]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.cardRatio === state.cardRatio));
   }
 
-  const modeGrp = document.getElementById('card-mode-group');
-  if (modeGrp) {
-    modeGrp.hidden = isSession || !hasAscent;
-    document.getElementById('card-mode-problem')?.setAttribute('aria-pressed', String(state.cardMode !== 'ascent'));
-    document.getElementById('card-mode-ascent')?.setAttribute('aria-pressed', String(state.cardMode === 'ascent'));
+  const modeBtn = document.getElementById('card-mode-toggle-btn');
+  const modeLbl = document.getElementById('card-mode-toggle-label');
+  if (modeBtn) {
+    modeBtn.hidden = isSession || !hasAscent;
+    const isAscent = state.cardMode === 'ascent';
+    modeBtn.setAttribute('aria-pressed', String(isAscent));
+    if (modeLbl) modeLbl.textContent = isAscent ? t('card.modeAscent') : t('card.modeProblem');
   }
-
-  const stBtn = document.getElementById('card-sticker-btn');
-  if (stBtn) stBtn.setAttribute('aria-pressed', String(Boolean(state.cardSticker)));
 
   const stage = document.getElementById('story-card-stage');
   if (stage) stage.classList.toggle('is-alpha-checker', Boolean(state.cardSticker));
@@ -5392,6 +5452,7 @@ function openRouteShareModal(route, { postPublish = false, skipOpen = false, ini
     size: 204,
     ariaLabel: t('qr.ariaLabel'),
     fallbackLabel: t('qr.tooLongFallback'),
+    brandCorner: true,
   });
 
   const nativeBtn = document.getElementById('native-share-btn');
@@ -5435,6 +5496,7 @@ async function openProfileShareQrModal() {
     size: 204,
     ariaLabel: t('qr.ariaLabel'),
     fallbackLabel: t('qr.tooLongFallback'),
+    brandCorner: true,
   });
   document.getElementById('native-share-btn').hidden = typeof navigator.share !== 'function';
   document.getElementById('qr-done-btn').hidden = true;
@@ -5468,7 +5530,7 @@ function openTodaySessionShareCard({ todayOnly = true } = {}) {
   });
 }
 
-/** Build a crisp labeled printable vector placard SVG wrapping the raw QR code */
+/** Build a crisp labeled printable vector placard SVG wrapping the raw QR code + subtle bottom-right B-River mark */
 function buildGymPlacardSvg(url, wallTitle) {
   const rawQr = generateQrSvg(url, {
     size: 380,
@@ -5481,6 +5543,7 @@ function buildGymPlacardSvg(url, wallTitle) {
 
   const placardFont = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", Helvetica, Arial, sans-serif';
   const placardTitle = getLang() === 'ja' ? wallTitle : wallTitle.toUpperCase();
+  const cornerLogo = buildSubtleBRiverLogoSvgGroup(600 - 28 - 34, 760 - 28 - 34, 34, { opacity: 0.72 });
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 760" width="600" height="760">
   <rect width="600" height="760" rx="36" fill="#FFFFFF"/>
   <rect x="14" y="14" width="572" height="732" rx="28" fill="none" stroke="#DCE3EC" stroke-width="3"/>
@@ -5490,7 +5553,91 @@ function buildGymPlacardSvg(url, wallTitle) {
   <svg x="110" y="194" width="380" height="380" viewBox="${vb}">${qrInner}</svg>
   <text x="300" y="654" text-anchor="middle" font-family='${placardFont}' font-size="22" font-weight="600" fill="#141922">${escapeHtml(t('gymQr.placardLine1'))}</text>
   <text x="300" y="694" text-anchor="middle" font-family='${placardFont}' font-size="17" font-weight="500" fill="#4F5A6B">${escapeHtml(t('gymQr.placardLine2'))}</text>
+  ${cornerLogo}
 </svg>`;
+}
+
+/** Render crisp 2x (1200x1520) printable Wall QR Placard PNG directly on Canvas with subtle bottom-right B-River mark */
+async function renderGymPlacardPngBlob(url, wallTitle) {
+  const S = 2;
+  const W = 600 * S;
+  const H = 760 * S;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const rr = (x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  };
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, W, H);
+  rr(14 * S, 14 * S, 572 * S, 732 * S, 28 * S);
+  ctx.strokeStyle = '#DCE3EC';
+  ctx.lineWidth = 3 * S;
+  ctx.stroke();
+
+  const font = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", Helvetica, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#0B68CC';
+  ctx.font = `700 ${22 * S}px ${font}`;
+  ctx.fillText('B-RIVER 3D · HITA', 300 * S, 78 * S);
+
+  const placardTitle = getLang() === 'ja' ? wallTitle : wallTitle.toUpperCase();
+  ctx.fillStyle = '#141922';
+  ctx.font = `800 ${46 * S}px ${font}`;
+  ctx.fillText(placardTitle, 300 * S, 138 * S);
+
+  rr(92 * S, 176 * S, 416 * S, 416 * S, 22 * S);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = '#E4EAF2';
+  ctx.lineWidth = 2 * S;
+  ctx.stroke();
+
+  const mat = generateQrMatrix(url);
+  if (mat) {
+    const N = mat.length;
+    const quiet = 4;
+    const full = N + quiet * 2;
+    const qrBox = 380 * S;
+    const cell = Math.max(1, Math.floor(qrBox / full));
+    const drawSpan = cell * full;
+    const ox = 110 * S + Math.floor((qrBox - drawSpan) / 2) + quiet * cell;
+    const oy = 194 * S + Math.floor((qrBox - drawSpan) / 2) + quiet * cell;
+    ctx.fillStyle = '#0b0e14';
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        if (mat[r][c] === 1) ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+      }
+    }
+  }
+
+  ctx.fillStyle = '#141922';
+  ctx.font = `600 ${22 * S}px ${font}`;
+  ctx.fillText(t('gymQr.placardLine1'), 300 * S, 654 * S);
+  ctx.fillStyle = '#4F5A6B';
+  ctx.font = `500 ${17 * S}px ${font}`;
+  ctx.fillText(t('gymQr.placardLine2'), 300 * S, 694 * S);
+
+  const logoSize = 34 * S;
+  const logoPad = 28 * S;
+  drawSubtleBRiverLogoCanvas(ctx, W - logoSize - logoPad, H - logoSize - logoPad, logoSize, { opacity: 0.72 });
+
+  return await new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      canvas.width = 0;
+      canvas.height = 0;
+      resolve(blob);
+    }, 'image/png');
+  });
 }
 
 function renderGymQrModal() {
@@ -12343,43 +12490,56 @@ async function boot() {
     renderRouteLists();
   });
 
-  // 4-Style Machined Slab Share Card Controls (default: Chrono Titanium)
+  // Instagram-Style Visual Share Card Studio Controls (4 Machined Slabs + Transparent Sticker + Swipe)
   document.getElementById('card-style-bar')?.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-card-style]');
     if (!btn) return;
-    state.cardStyle = btn.dataset.cardStyle || 'titanium';
-    haptic(6);
-    syncShareCardControls();
-    renderStoryCardCanvas();
+    selectCardVisualStyle(btn.dataset.cardStyle || 'titanium', { scrollOrb: true });
   });
+  document.getElementById('card-style-prev-btn')?.addEventListener('click', () => stepCardVisualStyle(-1));
+  document.getElementById('card-style-next-btn')?.addEventListener('click', () => stepCardVisualStyle(1));
+
+  const cardStageEl = document.getElementById('story-card-stage');
+  if (cardStageEl) {
+    let swipeStart = null;
+    cardStageEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      swipeStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    });
+    cardStageEl.addEventListener('pointerup', (e) => {
+      if (!swipeStart || e.pointerId !== swipeStart.id) return;
+      const dx = e.clientX - swipeStart.x;
+      const dy = e.clientY - swipeStart.y;
+      swipeStart = null;
+      if (Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        stepCardVisualStyle(dx < 0 ? 1 : -1);
+      }
+    });
+    cardStageEl.addEventListener('pointercancel', () => { swipeStart = null; });
+    cardStageEl.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') { e.preventDefault(); stepCardVisualStyle(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); stepCardVisualStyle(-1); }
+    });
+  }
 
   const setCardRatio = (next) => {
+    if (state.cardRatio === next) return;
     state.cardRatio = next;
     haptic(6);
     syncShareCardControls();
     renderStoryCardCanvas();
+    animateShareCanvasSwap(0);
   };
   document.getElementById('card-ratio-story')?.addEventListener('click', () => setCardRatio('story'));
   document.getElementById('card-ratio-post')?.addEventListener('click', () => setCardRatio('post'));
   document.getElementById('card-ratio-square')?.addEventListener('click', () => setCardRatio('square'));
 
-  document.getElementById('card-mode-problem')?.addEventListener('click', () => {
-    state.cardMode = 'problem';
+  document.getElementById('card-mode-toggle-btn')?.addEventListener('click', () => {
+    state.cardMode = state.cardMode === 'ascent' ? 'problem' : 'ascent';
     haptic(6);
     syncShareCardControls();
     renderStoryCardCanvas();
-  });
-  document.getElementById('card-mode-ascent')?.addEventListener('click', () => {
-    state.cardMode = 'ascent';
-    haptic(6);
-    syncShareCardControls();
-    renderStoryCardCanvas();
-  });
-  document.getElementById('card-sticker-btn')?.addEventListener('click', () => {
-    state.cardSticker = !state.cardSticker;
-    haptic(8);
-    syncShareCardControls();
-    renderStoryCardCanvas();
+    animateShareCanvasSwap(0);
   });
 
   document.getElementById('story-card-copy-btn')?.addEventListener('click', copyStoryCardSticker);
@@ -12397,14 +12557,20 @@ async function boot() {
     }
     try { await navigator.share({ title, url }); } catch (_) {}
   });
-  document.getElementById('qr-download-btn').addEventListener('click', () => {
-    const svgHtml = document.getElementById('qr-svg-host').innerHTML;
+  document.getElementById('qr-download-btn').addEventListener('click', async () => {
+    const url = document.getElementById('share-url-input')?.value || window.location.href;
     const baseName = state.shareProfileMode
       ? getCurrentIdentity().name
       : (state.shareRouteObj?.name || getActiveRoute()?.name || 'climb');
     const slug = safeFileSlug(baseName, 'qr');
-    const blob = new Blob([svgHtml], { type: 'image/svg+xml' });
-    triggerBlobDownload(blob, `b-river-${slug}.svg`);
+    const blob = await renderQrPngBlob(url, {
+      size: 1024,
+      brandCorner: true,
+      fallbackLabel: t('qr.tooLongFallback'),
+    });
+    if (!blob) return;
+    triggerBlobDownload(blob, `b-river-${slug}-qr.png`);
+    showToast(t('qr.savedPngToast'), 1800, { allowOverModal: true });
   });
 
   // 2-Tab Profile Sheet (Logbook | Settings) + WAI-ARIA Arrow Keys + Share Profile QR + Today Session Share
@@ -12847,10 +13013,22 @@ async function boot() {
     handoffModal(gymQrModal, () => openProfileModal('settings'), 'pop');
   });
   document.getElementById('gym-qr-close').addEventListener('click', () => closeModalAnimated(gymQrModal));
-  document.getElementById('gym-qr-download-btn').addEventListener('click', () => {
-    const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;
-    const blob = new Blob([svgHtml], { type: 'image/svg+xml' });
-    triggerBlobDownload(blob, `b-river-placard-${safeFileSlug(state.gymQrWall, 'wall')}.svg`);
+  document.getElementById('gym-qr-download-btn').addEventListener('click', async () => {
+    const url = document.getElementById('gym-qr-url-input')?.value || window.location.href;
+    const wallMap = {
+      all: getWallLabel('overview'),
+      a: getWallLabel('wall_A'),
+      b: getWallLabel('wall_B'),
+      c: getWallLabel('wall_C'),
+      d: getWallLabel('wall_D'),
+      e: getWallLabel('wall_E'),
+      f: getWallLabel('wall_F'),
+    };
+    const wallTitle = wallMap[state.gymQrWall] || getWallLabel('overview');
+    const blob = await renderGymPlacardPngBlob(url, wallTitle);
+    if (!blob) return;
+    triggerBlobDownload(blob, `b-river-placard-${safeFileSlug(state.gymQrWall, 'wall')}.png`);
+    showToast(t('qr.savedPngToast'), 1800, { allowOverModal: true });
   });
   document.getElementById('gym-qr-print-btn').addEventListener('click', () => {
     const svgHtml = document.getElementById('gym-qr-svg-host').innerHTML;

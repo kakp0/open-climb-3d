@@ -6894,100 +6894,39 @@ dialog[data-closing]::backdrop {
   text-decoration: underline;
 }
 
-/* Share Modal: QR | Story Card PNG Generator (IDEA-2) */
+/* Share Modal: QR | Instagram-Style Visual Share Card Studio */
 .share-pane {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
+  gap: 0.72rem;
 }
 
-/* 4-Style Machined Slab Share Card Switcher & Broadcast Video Sticker Stage */
-.card-style-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.36rem;
+.share-pane.is-ig-studio {
+  gap: 0.68rem;
 }
 
-.card-style-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.42rem;
-  height: 34px;
-  padding: 0 0.62rem;
-  border-radius: 10px;
-  border: 0.75px solid var(--rule);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-  font-weight: 650;
-  white-space: nowrap;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
-}
-
-.card-style-pill:hover {
-  color: var(--text-primary);
-  border-color: var(--rule-strong);
-}
-
-.card-style-pill[aria-pressed="true"] {
-  background: light-dark(rgba(20, 25, 34, 0.08), rgba(255, 255, 255, 0.14));
-  border-color: var(--accent);
-  color: var(--text-primary);
-  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.22));
-}
-
-.style-swatch {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  flex: 0 0 11px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-}
-
-.style-swatch.is-sw-titanium { background: linear-gradient(135deg, #323842, #14171D); }
-.style-swatch.is-sw-aluminum { background: linear-gradient(135deg, #ECECE9, #C8C8C4); border-color: rgba(20, 25, 34, 0.28); }
-.style-swatch.is-sw-ceramic  { background: #121316; border-color: #C9B28A; }
-.style-swatch.is-sw-carbon   { background: repeating-linear-gradient(135deg, #1E232B 0 2px, #0D0F14 2px 4px); }
-
-.card-controls-row {
+.ig-card-stage {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.36rem;
+  gap: 0.48rem;
+  padding: 0.56rem 0.62rem 0.66rem;
+  border-radius: 20px;
+  background: light-dark(#E9EEF5, #12161E);
+  border: 0.5px solid var(--rule);
+  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.06));
+  transition: background-color 180ms ease;
+  touch-action: pan-y;
+  user-select: none;
+  outline-offset: 2px;
 }
 
-.card-ratio-row,
-.card-mode-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
+.ig-card-stage:focus-visible {
+  outline: 2px solid var(--accent);
 }
 
-.filter-chip.is-sticker-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.filter-chip.is-sticker-chip[aria-pressed="true"] {
-  background: rgba(200, 176, 138, 0.22);
-  border-color: rgba(200, 176, 138, 0.65);
-  color: light-dark(#7C5A24, #F4E6CE);
-}
-
-.story-card-stage {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 0.42rem;
-  border-radius: 16px;
-  background: var(--surface-subtle);
-  transition: background 180ms ease;
-}
-
-.story-card-stage.is-alpha-checker {
+.ig-card-stage.is-alpha-checker {
   background-color: #161A22;
   background-image:
     linear-gradient(45deg, #242A37 25%, transparent 25%),
@@ -6998,18 +6937,341 @@ dialog[data-closing]::backdrop {
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
+.ig-stage-toolbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.ig-stage-toolbar:has(> .ig-glass-chip[hidden]) {
+  justify-content: center;
+}
+
+.ig-glass-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  height: 30px;
+  padding: 0 0.68rem;
+  border-radius: var(--r-pill);
+  border: 0.5px solid light-dark(rgba(20, 25, 34, 0.14), rgba(255, 255, 255, 0.16));
+  background: light-dark(rgba(255, 255, 255, 0.84), rgba(28, 34, 44, 0.86));
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 140ms ease-out, background-color 150ms ease, border-color 150ms ease;
+}
+
+.ig-glass-chip:hover {
+  border-color: var(--rule-strong);
+}
+
+.ig-glass-chip:active {
+  transform: scale(0.96);
+}
+
+.ig-glass-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ig-mode-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ig-glass-chip[aria-pressed="true"] .ig-mode-dot {
+  background: #22C55E;
+  box-shadow: 0 0 0 2.5px rgba(34, 197, 94, 0.24);
+}
+
+.ig-ratio-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2.5px;
+  border-radius: var(--r-pill);
+  border: 0.5px solid light-dark(rgba(20, 25, 34, 0.12), rgba(255, 255, 255, 0.14));
+  background: light-dark(rgba(255, 255, 255, 0.78), rgba(28, 34, 44, 0.84));
+}
+
+.ig-ratio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  height: 25px;
+  padding: 0 0.52rem;
+  border-radius: var(--r-pill);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.70rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, transform 130ms ease-out;
+}
+
+.ig-ratio-btn:hover {
+  color: var(--text-primary);
+}
+
+.ig-ratio-btn:active {
+  transform: scale(0.96);
+}
+
+.ig-ratio-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ig-ratio-btn[aria-pressed="true"] {
+  background: light-dark(#141922, #F2F6FC);
+  color: light-dark(#FFFFFF, #10141C);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.ig-frame-glyph {
+  display: inline-block;
+  border: 1.4px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.9;
+}
+
+.ig-frame-glyph.is-r-story  { width: 7px;  height: 11px; }
+.ig-frame-glyph.is-r-post   { width: 9px;  height: 11px; }
+.ig-frame-glyph.is-r-square { width: 10px; height: 10px; }
+
+.ig-canvas-viewport {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+}
+
+.ig-canvas-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+}
+
+.ig-stage-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0.5px solid light-dark(rgba(20, 25, 34, 0.14), rgba(255, 255, 255, 0.16));
+  background: light-dark(rgba(255, 255, 255, 0.86), rgba(24, 29, 38, 0.82));
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease, transform 140ms ease-out, background-color 150ms ease;
+}
+
+.ig-stage-nav.is-prev { left: 4px; }
+.ig-stage-nav.is-next { right: 4px; }
+
+.ig-card-stage:hover .ig-stage-nav,
+.ig-card-stage:focus-within .ig-stage-nav {
+  opacity: 0.92;
+}
+
+@media (hover: none) {
+  .ig-stage-nav {
+    opacity: 0.72;
+  }
+}
+
+.ig-stage-nav:hover {
+  opacity: 1;
+  background: light-dark(#FFFFFF, rgba(38, 46, 58, 0.95));
+}
+
+.ig-stage-nav:active {
+  transform: translateY(-50%) scale(0.93);
+}
+
+.ig-stage-nav:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .story-card-preview {
   display: block;
-  max-height: min(39dvh, 332px);
+  max-height: min(42dvh, 368px);
   max-width: 100%;
   width: auto;
   height: auto;
-  border-radius: 12px;
+  border-radius: 13px;
   box-shadow: var(--shadow-modal);
 }
 
-.story-card-stage.is-alpha-checker .story-card-preview {
+.ig-card-stage.is-alpha-checker .story-card-preview {
   box-shadow: none;
+}
+
+/* Instagram-Style Horizontal Scroll-Snap Visual Finish Medallion Reel */
+.ig-style-reel {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding: 0.16rem 0.18rem 0.08rem;
+}
+
+.ig-style-reel::-webkit-scrollbar {
+  display: none;
+}
+
+.ig-style-orb {
+  flex: 1 0 58px;
+  scroll-snap-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.1rem 0.08rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 150ms ease, transform 150ms ease-out;
+}
+
+.ig-style-orb:hover {
+  color: var(--text-primary);
+}
+
+.ig-style-orb:active .ig-orb-ring {
+  transform: scale(0.94);
+}
+
+.ig-style-orb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+
+.ig-orb-ring {
+  width: 50px;
+  height: 50px;
+  padding: 3px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 160ms ease, transform 180ms var(--spring-snappy), box-shadow 160ms ease;
+}
+
+.ig-style-orb[aria-pressed="true"] .ig-orb-ring {
+  border-color: var(--accent);
+  transform: scale(1.06);
+  box-shadow: 0 3px 10px light-dark(rgba(11, 104, 204, 0.22), rgba(77, 163, 255, 0.28));
+}
+
+.ig-orb-disc {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 0.75px solid light-dark(rgba(20, 25, 34, 0.16), rgba(255, 255, 255, 0.22));
+  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.25);
+}
+
+.ig-orb-micro-bar {
+  width: 20px;
+  height: 4px;
+  border-radius: 999px;
+}
+
+.ig-orb-disc.is-orb-titanium {
+  background: linear-gradient(145deg, #434B59 0%, #222731 55%, #12151B 100%);
+}
+.ig-orb-disc.is-orb-titanium .ig-orb-micro-bar {
+  background: linear-gradient(90deg, #93C5FD, #E2E8F0);
+}
+
+.ig-orb-disc.is-orb-aluminum {
+  background: linear-gradient(145deg, #F4F4F1 0%, #D9D9D4 58%, #BDBDB6 100%);
+  border-color: rgba(20, 25, 34, 0.24);
+}
+.ig-orb-disc.is-orb-aluminum .ig-orb-micro-bar {
+  background: #1C2026;
+}
+
+.ig-orb-disc.is-orb-ceramic {
+  background: radial-gradient(circle at 30% 25%, #23262E 0%, #0E1014 75%);
+  border-color: rgba(201, 178, 138, 0.72);
+}
+.ig-orb-disc.is-orb-ceramic .ig-orb-micro-bar {
+  background: #C9B28A;
+}
+
+.ig-orb-disc.is-orb-carbon {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 5px),
+    linear-gradient(145deg, #242A35, #0B0E13);
+}
+.ig-orb-disc.is-orb-carbon .ig-orb-micro-bar {
+  background: #F87171;
+}
+
+.ig-orb-disc.is-orb-sticker {
+  color: #E2E8F0;
+  background-color: #181D26;
+  background-image:
+    linear-gradient(45deg, #2A3140 25%, transparent 25%),
+    linear-gradient(-45deg, #2A3140 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2A3140 75%),
+    linear-gradient(-45deg, transparent 75%, #2A3140 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+}
+
+.ig-orb-lbl {
+  font-size: 0.70rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.ig-style-orb[aria-pressed="true"] .ig-orb-lbl {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ig-orb-ring,
+  .ig-stage-nav,
+  .ig-glass-chip,
+  .ig-ratio-btn {
+    transition: none;
+  }
 }
 
 .story-card-actions {

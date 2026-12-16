@@ -341,6 +341,64 @@ export function generateQrMatrix(text) {
   return buildMatrix(encoded.ver, encoded.codewords);
 }
 
+// Verbatim B-River split-B emblem paths from icon.svg (64x64 viewBox)
+const BRIVER_BLUE_D = 'M15.2 15.2C15.2 13.0 17.0 11.2 19.2 11.2H35.4C42.2 11.2 47.4 14.8 48.8 20.5C40.9 22.0 36.2 26.2 32.2 32.8C28.4 39.2 23.6 42.5 15.2 43.0V15.2Z';
+const BRIVER_CHALK_D = 'M49.0 24.4C48.4 28.0 46.2 30.6 42.2 32.0C47.3 33.6 50.4 37.6 50.4 42.8C50.4 49.2 44.8 52.8 36.4 52.8H19.2C17.0 52.8 15.2 51.0 15.2 48.8V46.6C24.4 46.0 30.2 42.0 34.4 35.0C38.2 28.6 42.4 25.4 49.0 24.4Z';
+const BRIVER_RIVER_D = 'M16.2 46.5C24.8 45.7 30.3 41.7 34.4 34.8C38.1 28.7 42.0 25.5 48.2 24.6';
+
+/** Returns a subtle B-River emblem SVG group positioned at (x, y) with width/height = size */
+export function buildSubtleBRiverLogoSvgGroup(x, y, size, { opacity = 0.72 } = {}) {
+  const sc = size / 64;
+  return `<g transform="translate(${x.toFixed(2)},${y.toFixed(2)}) scale(${sc.toFixed(5)})" opacity="${opacity}" aria-hidden="true">` +
+    `<rect width="64" height="64" rx="15" fill="#18202B"/>` +
+    `<rect x="1" y="1" width="62" height="62" rx="14" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2"/>` +
+    `<path d="${BRIVER_BLUE_D}" fill="#3B8CE2"/>` +
+    `<path d="${BRIVER_CHALK_D}" fill="#EEF3F8"/>` +
+    `<path d="${BRIVER_RIVER_D}" fill="none" stroke="#8AD8FA" stroke-opacity="0.65" stroke-width="1.35" stroke-linecap="round"/>` +
+    `</g>`;
+}
+
+/** Draw the exact same subtle B-River emblem onto a 2D Canvas context */
+export function drawSubtleBRiverLogoCanvas(ctx, x, y, size, { opacity = 0.72 } = {}) {
+  if (!ctx || typeof Path2D !== 'function') return;
+  const sc = size / 64;
+  ctx.save();
+  ctx.globalAlpha *= opacity;
+  ctx.translate(x, y);
+  ctx.scale(sc, sc);
+  // Rounded squircle tile (rx=15)
+  ctx.beginPath();
+  ctx.moveTo(15, 0);
+  ctx.arcTo(64, 0, 64, 64, 15);
+  ctx.arcTo(64, 64, 0, 64, 15);
+  ctx.arcTo(0, 64, 0, 0, 15);
+  ctx.arcTo(0, 0, 64, 0, 15);
+  ctx.closePath();
+  ctx.fillStyle = '#18202B';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const blueGrad = ctx.createLinearGradient(16, 11, 45, 42);
+  blueGrad.addColorStop(0, '#56B1FF');
+  blueGrad.addColorStop(1, '#1E74D8');
+  ctx.fillStyle = blueGrad;
+  ctx.fill(new Path2D(BRIVER_BLUE_D));
+
+  const chalkGrad = ctx.createLinearGradient(20, 26, 48, 54);
+  chalkGrad.addColorStop(0, '#F5F8FC');
+  chalkGrad.addColorStop(1, '#DCE4EE');
+  ctx.fillStyle = chalkGrad;
+  ctx.fill(new Path2D(BRIVER_CHALK_D));
+
+  ctx.strokeStyle = 'rgba(122, 214, 250, 0.65)';
+  ctx.lineWidth = 1.35;
+  ctx.lineCap = 'round';
+  ctx.stroke(new Path2D(BRIVER_RIVER_D));
+  ctx.restore();
+}
+
 export function generateQrSvg(text, {
   size = 210,
   quiet = 4,
@@ -348,6 +406,7 @@ export function generateQrSvg(text, {
   bg = '#ffffff',
   ariaLabel = 'QR',
   fallbackLabel = 'Use Copy Link',
+  brandCorner = false,
 } = {}) {
   const mat = generateQrMatrix(text);
   const safeSize = Math.max(64, Math.min(1024, Math.round(Number(size) || 210)));
@@ -366,6 +425,27 @@ export function generateQrSvg(text, {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="${safeSize}" height="${safeSize}" role="img" aria-label="${esc(fallbackLabel)}"><rect width="180" height="180" rx="12" fill="${safeBg}"/><text x="90" y="94" text-anchor="middle" font-size="13" fill="${safeFg}" font-family="-apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif">${esc(fallbackLabel)}</text></svg>`;
   }
   const N = mat.length;
+  if (brandCorner) {
+    // Crisp 1024x1024 layout keeping generous >=4.5-module quiet zone around the QR matrix
+    // and tucking a small, subtle B-River emblem cleanly into the bottom-right corner outside the grid.
+    const V = 1024;
+    const cell = Math.floor(776 / N);
+    const qrPx = cell * N;
+    const ox = Math.floor((V - qrPx) / 2);
+    const oy = Math.floor((V - qrPx) / 2) - 10;
+    let d = '';
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        if (mat[r][c] === 1) {
+          d += `M${ox + c * cell},${oy + r * cell}h${cell}v${cell}h-${cell}z`;
+        }
+      }
+    }
+    const logoSize = 68;
+    const logoPad = 34;
+    const logoGroup = buildSubtleBRiverLogoSvgGroup(V - logoSize - logoPad, V - logoSize - logoPad, logoSize, { opacity: 0.72 });
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${V} ${V}" width="${safeSize}" height="${safeSize}" role="img" aria-label="${esc(ariaLabel)}"><rect width="${V}" height="${V}" fill="${safeBg}"/><path d="${d}" fill="${safeFg}" shape-rendering="crispEdges"/>${logoGroup}</svg>`;
+  }
   const full = N + safeQuiet * 2;
   let d = '';
   for (let r = 0; r < N; r++) {
@@ -376,4 +456,64 @@ export function generateQrSvg(text, {
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" width="${safeSize}" height="${safeSize}" shape-rendering="crispEdges" role="img" aria-label="${esc(ariaLabel)}"><rect width="${full}" height="${full}" fill="${safeBg}"/><path d="${d}" fill="${safeFg}"/></svg>`;
+}
+
+/** Render a razor-sharp high-res QR Code PNG Blob directly on 2D Canvas with subtle bottom-right B-River emblem */
+export async function renderQrPngBlob(text, {
+  size = 1024,
+  fg = '#0b0e14',
+  bg = '#ffffff',
+  brandCorner = true,
+  fallbackLabel = 'Use Copy Link',
+} = {}) {
+  const S = Math.max(256, Math.min(2048, Math.round(Number(size) || 1024)));
+  const hexRe = /^#[0-9A-Fa-f]{6}$/;
+  const safeFg = hexRe.test(String(fg || '')) ? String(fg) : '#0b0e14';
+  const safeBg = hexRe.test(String(bg || '')) ? String(bg) : '#ffffff';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = safeBg;
+  ctx.fillRect(0, 0, S, S);
+
+  const mat = generateQrMatrix(text);
+  if (!mat) {
+    ctx.fillStyle = safeFg;
+    ctx.font = `600 ${Math.round(S * 0.045)}px -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(fallbackLabel || 'Use Copy Link'), S / 2, S / 2);
+  } else {
+    const N = mat.length;
+    const targetSpan = Math.round(S * (brandCorner ? 0.758 : 0.80));
+    const cell = Math.max(1, Math.floor(targetSpan / N));
+    const qrPx = cell * N;
+    const ox = Math.floor((S - qrPx) / 2);
+    const oy = Math.floor((S - qrPx) / 2) - (brandCorner ? Math.round(S * 0.01) : 0);
+
+    ctx.fillStyle = safeFg;
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        if (mat[r][c] === 1) {
+          ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+        }
+      }
+    }
+
+    if (brandCorner) {
+      const logoSize = Math.round(S * 0.0664); // 68px on 1024px canvas
+      const logoPad = Math.round(S * 0.0332);  // 34px corner inset, strictly outside QR quiet zone
+      drawSubtleBRiverLogoCanvas(ctx, S - logoSize - logoPad, S - logoSize - logoPad, logoSize, { opacity: 0.72 });
+    }
+  }
+
+  return await new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      canvas.width = 0;
+      canvas.height = 0;
+      resolve(blob);
+    }, 'image/png');
+  });
 }
