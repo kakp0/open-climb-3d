@@ -1263,29 +1263,166 @@ function drawPillarPyramid(ctx, x, y, w, h, pyramid, { darkBg = true, ink = '#FF
   ctx.textAlign = 'left';
 }
 
+function parseAvatarGradient(colorStr) {
+  const parts = String(colorStr || '#1F7AE0:#38BDF8:135').split(':');
+  const c1 = parts[0] && parts[0].startsWith('#') ? parts[0] : '#1F7AE0';
+  const c2 = parts[1] && parts[1].startsWith('#') ? parts[1] : c1;
+  const deg = Number(parts[2]);
+  return { c1, c2, deg: Number.isFinite(deg) ? deg : 135 };
+}
+
+function fillCustomGradient(ctx, x, y, w, h, gradSpec, degOverride = null) {
+  const ang = ((degOverride !== null ? degOverride : gradSpec.deg) * Math.PI) / 180;
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.5;
+  const r = Math.hypot(w, h) * 0.5;
+  const dx = Math.sin(ang) * r;
+  const dy = -Math.cos(ang) * r;
+  const g = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+  g.addColorStop(0, gradSpec.c1);
+  g.addColorStop(1, gradSpec.c2);
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+}
+
+function drawMonographEmblem(ctx, cx, cy, size, iconId, name, ink, lw = 1.95) {
+  const parsed = iconId && iconId !== 'initials' ? parseBadgeIconSvg(iconId) : null;
+  const hasShapes = parsed && (parsed.paths.length || parsed.circles.length || parsed.rects.length || parsed.lines.length || parsed.polys.length);
+  ctx.save();
+  if (hasShapes) {
+    ctx.translate(cx - size / 2, cy - size / 2);
+    ctx.scale(size / 24, size / 24);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const p of parsed.paths) ctx.stroke(p);
+    for (const c of parsed.circles) {
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, c.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (const rc of parsed.rects) {
+      rrect(ctx, rc.x, rc.y, rc.w, rc.h, rc.rx);
+      ctx.stroke();
+    }
+    for (const ln of parsed.lines) {
+      ctx.beginPath();
+      ctx.moveTo(ln.x1, ln.y1);
+      ctx.lineTo(ln.x2, ln.y2);
+      ctx.stroke();
+    }
+    for (const pl of parsed.polys) {
+      ctx.beginPath();
+      ctx.moveTo(pl.pts[0][0], pl.pts[0][1]);
+      for (let i = 1; i < pl.pts.length; i++) ctx.lineTo(pl.pts[i][0], pl.pts[i][1]);
+      if (pl.close) ctx.closePath();
+      ctx.stroke();
+    }
+  } else {
+    const initials = getClimberInitials(name);
+    ctx.fillStyle = ink;
+    ctx.font = `900 ${Math.round(size * (initials.length > 1 ? 0.68 : 0.84))}px ${FONT_SANS}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(initials, cx, cy + 2);
+  }
+  ctx.restore();
+}
+
+function formatShortSessionDate(lang) {
+  const d = new Date();
+  const yr = String(d.getFullYear()).slice(-2);
+  if (lang === 'ja') return `${d.getMonth() + 1}.${d.getDate()} · ’${yr}`;
+  const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  return `${months[d.getMonth()]} ${d.getDate()} · ’${yr}`;
+}
+
 function renderSessionCard(ctx, W, H, ratio, style, opts) {
   const lang = opts.lang === 'ja' ? 'ja' : 'en';
   const sess = opts.session || {};
   const tops = Number(sess.tops || 0);
   const flashes = Number(sess.flashes || 0);
   const firstAscents = Number(sess.firstAscents || 0);
-  const bestIdx = Number.isFinite(Number(sess.bestGradeIdx)) ? Number(sess.bestGradeIdx) : -1;
-  const maxG = getGradeSpec(bestIdx);
+  const activeDays = Number(sess.activeDays || 0);
+  const wallsHit = Number(sess.wallsHit || 0);
+  const flashRate = tops > 0 ? Math.round((flashes / tops) * 100) : null;
   const showQr = opts.showQr !== false;
   const sticker = Boolean(opts.sticker);
   const todayOnly = Boolean(opts.todayOnly);
-  const climberName = String(opts.climberName || (lang === 'ja' ? 'B-River クライマー' : 'B-River Climber'));
-  const avatar = { color: opts.avatarColor || '#1F7AE0:#38BDF8:135', icon: opts.avatarIcon || 'initials', name: climberName };
-  const kicker = todayOnly
-    ? (lang === 'ja' ? '今日のセッション' : 'TODAY’S SESSION')
-    : (lang === 'ja' ? 'クライミング・ログブック' : 'CLIMBING LOGBOOK');
-  const sendSummary = lang === 'ja'
-    ? `${tops}完登 · ${flashes}一撃${firstAscents > 0 ? ` · ${firstAscents}初登` : ''}`
-    : `${tops} Sends · ${flashes} Flashed${firstAscents > 0 ? ` · ${firstAscents} FA` : ''}`;
-  const isStory = ratio === 'story';
-  const topY = isStory ? 224 : 56;
-  const botY = isStory ? 1630 : H - 56;
+  const hasName = opts.hasCustomName !== false && Boolean(String(opts.climberName || '').trim());
+  const climberName = hasName
+    ? String(opts.climberName).trim()
+    : (lang === 'ja' ? 'B-River クライマー' : 'B-River Climber');
 
+  // Hanko Monograph Identity System — Driven by Climber's OWN Custom 2-Stop Gradient (ZERO Kyū Slab!)
+  const gradSpec = parseAvatarGradient(opts.avatarColor);
+  const avgGradLum = (relLum(gradSpec.c1) + relLum(gradSpec.c2)) * 0.5;
+  const gradLightInk = avgGradLum <= 0.45;
+  const gradInk = gradLightInk ? '#F6FBFF' : '#141518';
+  const iconId = opts.avatarIcon || 'initials';
+  const avatar = { color: opts.avatarColor || '#1F7AE0:#38BDF8:135', icon: iconId, name: climberName };
+
+  const yrShort = String(new Date().getFullYear()).slice(-2);
+  const sealCaption = tops === 0
+    ? (todayOnly ? formatShortSessionDate(lang) : `FIRST EDITION · ’${yrShort}`)
+    : (todayOnly
+        ? formatShortSessionDate(lang)
+        : (lang === 'ja'
+            ? `${Math.max(1, activeDays)}日 · ’${yrShort}`
+            : `${Math.max(1, activeDays)} ${activeDays === 1 ? 'DAY' : 'DAYS'} · ’${yrShort}`));
+
+  const kicker = tops === 0
+    ? (todayOnly
+        ? (lang === 'ja' ? '今日のセッション · B-RIVER HITA' : 'TODAY’S SESSION · B-RIVER HITA')
+        : (lang === 'ja' ? 'DAY ONE · B-RIVER HITA' : 'DAY ONE · B-RIVER HITA'))
+    : (todayOnly
+        ? (lang === 'ja' ? '今日のセッション' : 'TODAY’S SESSION')
+        : (lang === 'ja' ? 'クライミング・ログブック' : 'CLIMBING LOGBOOK'));
+
+  // 3 clean, non-reductive KPIs (no Kyū pill, no "—" dash, no awkward "0 FA")
+  const kpis = tops === 0
+    ? [
+        { v: '00', l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
+        { v: '06', l: lang === 'ja' ? 'ウォール' : 'WALLS', col: '#60A5FA' },
+        { v: '09', l: lang === 'ja' ? 'グレード' : 'GRADES', col: '#E2E8F0' },
+      ]
+    : todayOnly
+      ? [
+          { v: String(tops), l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
+          { v: String(flashes), l: lang === 'ja' ? '一撃' : 'FLASHES', col: '#FBBF24' },
+          { v: `${Math.max(1, wallsHit)}/6`, l: lang === 'ja' ? 'ウォール' : 'WALLS', col: '#60A5FA' },
+        ]
+      : [
+          { v: String(tops), l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
+          { v: `${flashRate}%`, l: lang === 'ja' ? '一撃率' : 'FLASH RATE', col: '#FBBF24' },
+          { v: String(Math.max(1, activeDays)), l: lang === 'ja' ? '登攀日' : 'DAYS', col: '#60A5FA' },
+        ];
+
+  const summaryParts = [];
+  if (tops > 0) {
+    if (lang === 'ja') {
+      summaryParts.push(`${flashes}一撃`);
+      if (firstAscents > 0) summaryParts.push(`${firstAscents}初登`);
+      if (sess.favWall) summaryParts.push(sess.favWall);
+    } else {
+      summaryParts.push(`${flashes} Flashed`);
+      if (firstAscents > 0) summaryParts.push(`${firstAscents} First Ascent${firstAscents === 1 ? '' : 's'}`);
+      if (sess.favWall) summaryParts.push(sess.favWall);
+    }
+  } else {
+    summaryParts.push(lang === 'ja' ? 'B-River ボルダリング · 大分・日田' : 'Ready to climb · Hita, Ōita');
+  }
+  const sendSummary = summaryParts.join(' · ');
+
+  const isStory = ratio === 'story';
+  const isSq = ratio === 'square';
+  const topY = isStory ? 224 : (isSq ? 46 : 56);
+  const botY = isStory ? 1630 : H - (isSq ? 44 : 56);
+
+  // =========================================================================
+  // 1. HANKO MONOGRAPH — SPINE LOOKBOOK (DEFAULT #1)
+  // =========================================================================
   if (style === 'spine') {
     const SPINE_W = getSpineWidth(ratio);
     const INK = '#111113';
@@ -1296,6 +1433,11 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
       bg.addColorStop(0, '#131722');
       bg.addColorStop(1, '#090B10');
       ctx.fillStyle = bg;
+      ctx.fillRect(SPINE_W, 0, W - SPINE_W, H);
+      const wash = ctx.createRadialGradient(W - 120, topY + 90, 30, W - 120, topY + 140, 560);
+      wash.addColorStop(0, rgba(gradSpec.c1, 0.20));
+      wash.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = wash;
       ctx.fillRect(SPINE_W, 0, W - SPINE_W, H);
     } else {
       const bg = ctx.createLinearGradient(SPINE_W, 0, W, H);
@@ -1310,99 +1452,143 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     ctx.fillStyle = INK;
     ctx.fillRect(SPINE_W - 2.5, 0, 2.5, H);
 
-    const pad = 26;
+    const pad = isStory ? 26 : 22;
     const innerW = SPINE_W - pad * 2;
     const cx = SPINE_W / 2;
 
-    drawBRiverMark(ctx, pad, topY, 48, 'ink');
+    // Spine Masthead
+    drawBRiverMark(ctx, pad, topY - 4, isStory ? 50 : 44, 'ink');
     ctx.fillStyle = INK;
-    ctx.font = `900 32px ${FONT_SANS}`;
+    ctx.font = `900 ${isStory ? 33 : 28}px ${FONT_SANS}`;
     ctx.textBaseline = 'top';
-    fillTrackedText(ctx, 'B-RIVER', pad + 58, topY - 2, 1.5, 'left');
+    ctx.textAlign = 'left';
+    fillTrackedText(ctx, 'B-RIVER', pad + (isStory ? 60 : 52), topY - 6, 1.5, 'left');
     ctx.fillStyle = SUB;
-    ctx.font = `800 18px ${FONT_MONO}`;
-    fillTrackedText(ctx, 'HITA · OITA', pad + 60, topY + 34, 1.8, 'left');
+    ctx.font = `800 ${isStory ? 18 : 16}px ${FONT_MONO}`;
+    fillTrackedText(ctx, 'HITA · OITA', pad + (isStory ? 62 : 53), topY + (isStory ? 32 : 26), 1.8, 'left');
 
-    const obiY = topY + 76;
-    const obiH = isStory ? 196 : 162;
-    fillPosterBg(ctx, pad, obiY, innerW, obiH, maxG);
-    if (maxG.idx === 7) { ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(pad, obiY, innerW, obiH); }
-    ctx.fillStyle = maxG.posterInk;
-    ctx.font = `900 ${maxG.dan ? 86 : 102}px ${FONT_SANS}`;
-    ctx.textAlign = 'center';
+    // HANKO MONOGRAPH SEAL (Climber's Custom 2-Stop Gradient + Oversized Lucide Emblem!)
+    const sealY = topY + (isStory ? 76 : 62);
+    const sealH = isStory ? 268 : (isSq ? 194 : 224);
+    ctx.save();
+    rrect(ctx, pad, sealY, innerW, sealH, 14);
+    ctx.clip();
+    fillCustomGradient(ctx, pad, sealY, innerW, sealH, gradSpec);
+    ctx.restore();
+    // Subtle Japanese hanko inset hairline frame
+    rrect(ctx, pad + 13, sealY + 13, innerW - 26, sealH - 26, 8);
+    ctx.strokeStyle = rgba(gradInk, 0.34);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const emblemSize = isStory ? 106 : (isSq ? 78 : 90);
+    drawMonographEmblem(ctx, cx, sealY + sealH * 0.43, emblemSize, iconId, climberName, gradInk, 1.9);
+    ctx.fillStyle = rgba(gradInk, 0.92);
+    ctx.font = `800 ${isStory ? 17 : 14.5}px ${FONT_MONO}`;
     ctx.textBaseline = 'middle';
-    ctx.fillText(maxG.ja, cx, obiY + obiH * 0.42);
-    ctx.fillStyle = rgba(maxG.posterInk, 0.90);
-    ctx.font = `800 18px ${FONT_MONO}`;
-    fillTrackedText(ctx, lang === 'ja' ? '最高グレード' : 'MAX GRADE', cx, obiY + obiH * 0.82, 1.8, 'center');
+    fillTrackedText(ctx, sealCaption, cx, sealY + sealH - (isStory ? 36 : 30), 1.7, 'center');
 
-    // Bottom spine: Avatar + Name + QR
-    const qrS = showQr ? (isStory ? 168 : 136) : 0;
-    const qrY = botY - 26 - qrS;
-    const avY = (showQr ? qrY : botY - 30) - 66;
-    drawAvatarBadge(ctx, pad + 38, avY, 36, avatar, 'light');
-    const nf = fitLine(ctx, climberName, innerW - 88, 38, 22, 900, FONT_SANS);
+    // Bottom Spine Identity + QR
+    const qrS = showQr ? (isStory ? 168 : (isSq ? 124 : 146)) : 0;
+    const qrY = botY - 24 - qrS;
+    const avY = (showQr ? qrY : botY - 26) - (isStory ? 66 : 54);
+    const ruleY = avY - (isStory ? 68 : 54);
+
+    // Monumental Vertical Monograph Colophon in Open Middle Chalk Space
+    const colophonSpan = Math.max(110, ruleY - (sealY + sealH + 34));
+    if (colophonSpan >= 130) {
+      ctx.save();
+      ctx.translate(cx, ruleY - (isStory ? 34 : 20));
+      ctx.rotate(-Math.PI / 2);
+      const mainVert = tops > 0
+        ? (lang === 'ja' ? `${tops} 完登` : `${tops} SENDS`)
+        : 'DAY ONE';
+      const vf = fitLine(ctx, mainVert, colophonSpan, isStory ? 58 : 44, 28, 900, FONT_SANS);
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${vf.size}px ${FONT_SANS}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(vf.text, 0, -5);
+      ctx.fillStyle = SUB;
+      ctx.font = `800 ${isStory ? 21 : 17}px ${FONT_MONO}`;
+      fillTrackedText(ctx, '登攀記録 · B-RIVER HITA', 0, isStory ? 34 : 26, 1.8, 'left');
+      ctx.restore();
+    }
+
+    ctx.fillStyle = INK;
+    ctx.fillRect(pad, ruleY, innerW, 3);
+
+    const avR = isStory ? 36 : 30;
+    drawAvatarBadge(ctx, pad + avR, avY, avR, avatar, 'light');
+    const nf = fitLine(ctx, climberName, innerW - avR * 2 - 14, isStory ? 40 : 32, 20, 900, FONT_SANS);
     ctx.fillStyle = INK;
     ctx.font = `900 ${nf.size}px ${FONT_SANS}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(nf.text, pad + 86, avY - 32);
+    ctx.fillText(nf.text, pad + avR * 2 + 12, avY - avR + 2);
     ctx.fillStyle = SUB;
-    ctx.font = `700 20px ${FONT_SANS}`;
-    ctx.fillText(todayOnly ? (lang === 'ja' ? '今日の記録' : 'Today') : (lang === 'ja' ? '通算記録' : 'All-Time'), pad + 86, avY + 12);
-    if (showQr) drawQR(ctx, opts.shareUrl, Math.round(cx - qrS / 2), qrY, qrS, { fg: INK, borderless: true });
-    ctx.fillStyle = maxG.posterBg;
-    ctx.fillRect(pad, botY - 12, innerW, 12);
+    ctx.font = `700 ${isStory ? 20 : 17}px ${FONT_SANS}`;
+    const roleSub = tops === 0
+      ? (lang === 'ja' ? `メンバー ’${yrShort}` : `Member ’${yrShort}`)
+      : (todayOnly
+          ? (lang === 'ja' ? '今日の記録' : 'Today’s Session')
+          : (lang === 'ja' ? '通算ログ' : 'All-Time Log'));
+    ctx.fillText(roleSub, pad + avR * 2 + 12, avY + 10);
 
-    // Right Dark Tower: Big KPIs + Official 9-Grade Pillar Pyramid
+    if (showQr) {
+      drawQR(ctx, opts.shareUrl, Math.round(cx - qrS / 2), qrY, qrS, { fg: INK, borderless: true });
+    }
+    ctx.fillStyle = gradSpec.c1;
+    ctx.fillRect(pad, botY - 12, innerW, 11);
+
+    // Right Dark Logbook Tower
     const rx = SPINE_W + 46;
     const rw = W - SPINE_W - 92;
     ctx.fillStyle = '#93C5FD';
-    ctx.font = `800 22px ${FONT_MONO}`;
+    ctx.font = `800 ${isStory ? 22 : 19}px ${FONT_MONO}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    fillTrackedText(ctx, kicker, rx, topY + 6, 2.2, 'left');
+    fillTrackedText(ctx, kicker, rx, topY + 4, 2.1, 'left');
 
-    const kpiY = topY + 56;
-    const kpis = [
-      { v: String(tops), l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
-      { v: String(flashes), l: lang === 'ja' ? '一撃' : 'FLASHES', col: '#FBBF24' },
-      { v: String(firstAscents), l: lang === 'ja' ? '初登' : 'FIRST ASCENTS', col: '#60A5FA' },
-    ];
+    const kpiY = topY + (isStory ? 56 : 44);
     kpis.forEach((k, i) => {
       const kx = rx + i * Math.round(rw / 3);
       ctx.fillStyle = k.col;
-      ctx.font = `900 ${isStory ? 88 : 74}px ${FONT_SANS}`;
+      ctx.font = `900 ${isStory ? 84 : (isSq ? 66 : 74)}px ${FONT_SANS}`;
       ctx.fillText(k.v, kx, kpiY);
       ctx.fillStyle = 'rgba(255,255,255,0.62)';
-      ctx.font = `700 17px ${FONT_MONO}`;
-      fillTrackedText(ctx, k.l, kx + 2, kpiY + (isStory ? 98 : 84), 1.8, 'left');
+      ctx.font = `700 ${isStory ? 17 : 15}px ${FONT_MONO}`;
+      fillTrackedText(ctx, k.l, kx + 2, kpiY + (isStory ? 96 : (isSq ? 74 : 84)), 1.7, 'left');
     });
 
-    const pyrTop = kpiY + (isStory ? 186 : 154);
-    const pyrH = Math.max(240, (botY - 110) - pyrTop);
+    const pyrTop = kpiY + (isStory ? 186 : (isSq ? 132 : 154));
+    const pyrH = Math.max(220, (botY - 104) - pyrTop);
     ctx.fillStyle = 'rgba(255,255,255,0.62)';
-    ctx.font = `700 18px ${FONT_MONO}`;
-    fillTrackedText(ctx, '8級 → 初段', rx, pyrTop - 32, 2.0, 'left');
+    ctx.font = `700 ${isStory ? 18 : 16}px ${FONT_MONO}`;
+    fillTrackedText(ctx, 'SEND SPECTRUM · 8級 → 初段', rx, pyrTop - 32, 1.9, 'left');
     drawPillarPyramid(ctx, rx, pyrTop, rw, pyrH, sess.pyramid, { darkBg: true });
 
-    ctx.fillStyle = 'rgba(255,255,255,0.78)';
-    ctx.font = `700 24px ${FONT_SANS}`;
-    ctx.fillText(sess.favWall ? `${sendSummary} · ${sess.favWall}` : sendSummary, rx, botY - 58);
+    const sumFit = fitLine(ctx, sendSummary, rw, isStory ? 24 : 21, 16, 700, FONT_SANS);
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.font = `700 ${sumFit.size}px ${FONT_SANS}`;
+    ctx.fillText(sumFit.text, rx, botY - 56);
     return;
   }
 
+  // =========================================================================
+  // 2. HANKO SWISS POSTER (#3 — CLIMBER'S OWN 2-STOP CUSTOM GRADIENT BACKDROP!)
+  // =========================================================================
   if (style === 'swiss') {
-    const ink = maxG.posterInk;
+    const ink = gradInk;
     const winX = 64;
     const winW = 952;
-    const markS = 46;
+    const markS = isStory ? 46 : 42;
     const ruleY = topY + 58;
-    const statY = ruleY + 18;
-    const winY = statY + (isStory ? 174 : 148);
-    const qrS = 144;
+    const statY = ruleY + 20; // Clean 20px clear air!
+    const winY = statY + (isStory ? 174 : (isSq ? 132 : 148));
+    const qrS = isStory ? 144 : (isSq ? 128 : 138);
     const footTop = botY - qrS;
-    const winH = Math.max(290, footTop - 34 - winY);
+    const winH = Math.max(260, footTop - 32 - winY);
 
     ctx.save();
     if (sticker) {
@@ -1411,9 +1597,9 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
       traceRRect(ctx, winX, winY, winW, winH, 24);
       ctx.clip('evenodd');
     }
-    fillPosterBg(ctx, 0, 0, W, H, maxG);
+    fillCustomGradient(ctx, 0, 0, W, H, gradSpec, 145);
     rrect(ctx, winX + 10, winY + 10, winW, winH, 24);
-    ctx.fillStyle = 'rgba(0,0,0,0.20)';
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.fill();
     ctx.restore();
 
@@ -1424,11 +1610,12 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     ctx.lineWidth = 3.5;
     ctx.stroke();
 
-    drawBRiverMark(ctx, 64, topY, markS, maxG.lightInk ? 'white' : 'ink');
+    // Masthead
+    drawBRiverMark(ctx, 64, topY, markS, gradLightInk ? 'white' : 'ink');
     ctx.fillStyle = ink;
-    ctx.font = `900 35px ${FONT_SANS}`;
+    ctx.font = `900 ${isStory ? 35 : 32}px ${FONT_SANS}`;
     ctx.textBaseline = 'middle';
-    fillTrackedText(ctx, 'B-RIVER HITA', 124, topY + markS * 0.5, 2.6, 'left');
+    fillTrackedText(ctx, 'B-RIVER HITA', 64 + markS + 14, topY + markS * 0.5, 2.6, 'left');
     ctx.font = `800 22px ${FONT_MONO}`;
     fillTrackedText(ctx, todayOnly ? 'SESSION' : 'LOGBOOK', 1016, topY + markS * 0.5, 2.0, 'right');
 
@@ -1439,61 +1626,102 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     ctx.lineTo(1016, snap05(ruleY));
     ctx.stroke();
 
+    // Left Hero Stat (ZERO Kyū Grade — Total Tops or DAY ONE!)
     ctx.fillStyle = ink;
-    ctx.font = `900 ${isStory ? 118 : 98}px ${FONT_SANS}`;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    ctx.fillText(String(tops), 58, statY);
-    const tw = ctx.measureText(String(tops)).width;
-    ctx.font = `800 28px ${FONT_SANS}`;
-    ctx.fillText(todayOnly ? (lang === 'ja' ? '今日の完登' : 'TOPS TODAY') : (lang === 'ja' ? '通算完登' : 'TOTAL TOPS'), 76 + tw, statY + (isStory ? 68 : 52));
+    if (tops > 0) {
+      ctx.font = `900 ${isStory ? 120 : (isSq ? 88 : 100)}px ${FONT_SANS}`;
+      ctx.fillText(String(tops), 58, statY);
+      const tw = ctx.measureText(String(tops)).width;
+      ctx.font = `800 ${isStory ? 28 : 24}px ${FONT_SANS}`;
+      ctx.fillText(
+        todayOnly ? (lang === 'ja' ? '今日の完登' : 'TOPS TODAY') : (lang === 'ja' ? '通算完登' : 'TOTAL TOPS'),
+        76 + tw,
+        statY + (isStory ? 64 : (isSq ? 42 : 52))
+      );
+    } else {
+      ctx.font = `900 ${isStory ? 96 : 74}px ${FONT_SANS}`;
+      ctx.fillText('DAY ONE', 60, statY + 8);
+      ctx.fillStyle = rgba(ink, 0.84);
+      ctx.font = `800 22px ${FONT_MONO}`;
+      fillTrackedText(ctx, sealCaption, 64, statY + (isStory ? 112 : 88), 2.0, 'left');
+    }
 
-    // Max Grade Inverted Badge
-    rrect(ctx, 816, statY + 12, 200, 114, 20);
+    // Top-Right Boxed Hanko Emblem (Replaces MAX GRADE Badge!)
+    const boxS = isStory ? 138 : (isSq ? 106 : 120);
+    rrect(ctx, 1016 - boxS, statY + 4, boxS, boxS, 24);
     ctx.fillStyle = ink;
     ctx.fill();
-    ctx.fillStyle = maxG.posterBg;
-    ctx.font = `900 ${maxG.dan ? 56 : 66}px ${FONT_SANS}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(maxG.ja, 916, statY + 56);
-    ctx.font = `800 15px ${FONT_MONO}`;
-    ctx.fillText(lang === 'ja' ? '最高グレード' : 'MAX GRADE', 916, statY + 104);
+    drawMonographEmblem(
+      ctx,
+      1016 - boxS * 0.5,
+      statY + 4 + boxS * 0.5,
+      boxS * 0.56,
+      iconId,
+      climberName,
+      gradLightInk ? gradSpec.c1 : '#FFFFFF',
+      2.15
+    );
 
-    // Inside Window: Pyramid + Flashes/FA highlight
+    // Inside Dark Window: 9-Grade Send Spectrum + Flash Rate / Climbing Days
     ctx.fillStyle = 'rgba(255,255,255,0.68)';
-    ctx.font = `700 20px ${FONT_MONO}`;
+    ctx.font = `700 ${isStory ? 20 : 17}px ${FONT_MONO}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    fillTrackedText(ctx, 'SEND SPECTRUM · 8級 → 初段', winX + 44, winY + 34, 2.0, 'left');
-    drawPillarPyramid(ctx, winX + 44, winY + 84, winW - 88, winH - 220, sess.pyramid, { darkBg: true });
+    fillTrackedText(ctx, 'SEND SPECTRUM · 8級 → 初段', winX + 44, winY + 32, 2.0, 'left');
+    const footLineH = isSq ? 86 : 112;
+    drawPillarPyramid(ctx, winX + 44, winY + 78, winW - 88, Math.max(120, winH - footLineH - 86), sess.pyramid, { darkBg: true });
 
-    const footLineY = winY + winH - 112;
+    const footLineY = winY + winH - footLineH;
     ctx.strokeStyle = 'rgba(255,255,255,0.14)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(winX + 44, footLineY);
     ctx.lineTo(winX + winW - 44, footLineY);
     ctx.stroke();
-    ctx.fillStyle = '#FBBF24';
-    ctx.font = `900 42px ${FONT_SANS}`;
-    ctx.fillText(lang === 'ja' ? `${flashes} 一撃完登` : `${flashes} FLASHED`, winX + 44, footLineY + 22);
-    ctx.fillStyle = 'rgba(255,255,255,0.74)';
-    ctx.font = `700 24px ${FONT_SANS}`;
-    ctx.textAlign = 'right';
-    ctx.fillText(sess.favWall || 'B-River Hita', winX + winW - 44, footLineY + 34);
-    ctx.textAlign = 'left';
 
+    if (tops > 0) {
+      ctx.fillStyle = '#FBBF24';
+      ctx.font = `900 ${isSq ? 34 : 42}px ${FONT_SANS}`;
+      ctx.fillText(
+        lang === 'ja' ? `一撃率 ${flashRate}%` : `${flashRate}% FLASHED`,
+        winX + 44,
+        footLineY + (isSq ? 22 : 24)
+      );
+      ctx.fillStyle = 'rgba(255,255,255,0.74)';
+      ctx.font = `700 ${isSq ? 21 : 25}px ${FONT_SANS}`;
+      ctx.textAlign = 'right';
+      const rightStat = todayOnly
+        ? (sess.favWall || 'B-River Hita')
+        : (lang === 'ja'
+            ? `${Math.max(1, activeDays)}日登攀${sess.favWall ? ` · ${sess.favWall}` : ''}`
+            : `${Math.max(1, activeDays)} Climbing Days${sess.favWall ? ` · ${sess.favWall}` : ''}`);
+      ctx.fillText(rightStat, winX + winW - 44, footLineY + (isSq ? 28 : 34));
+      ctx.textAlign = 'left';
+    } else {
+      ctx.fillStyle = '#93C5FD';
+      ctx.font = `900 ${isSq ? 30 : 38}px ${FONT_SANS}`;
+      ctx.fillText(lang === 'ja' ? '登攀ログを開始' : 'READY TO CLIMB', winX + 44, footLineY + (isSq ? 24 : 26));
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.font = `700 ${isSq ? 20 : 24}px ${FONT_SANS}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(lang === 'ja' ? '6ウォール · 9グレード' : '6 Walls · 9 Grades', winX + winW - 44, footLineY + (isSq ? 28 : 34));
+      ctx.textAlign = 'left';
+    }
+
+    // Bottom Climber Lockup + QR
     const avY = footTop + qrS * 0.5;
     const leftW = showQr ? (1016 - qrS - 30 - 64) : 952;
-    drawAvatarBadge(ctx, 108, avY, 44, avatar, maxG.lightInk ? 'dark' : 'light');
+    drawAvatarBadge(ctx, 108, avY, 44, avatar, gradLightInk ? 'dark' : 'light');
     const nf = fitLine(ctx, climberName, leftW - 110, 50, 32, 900, FONT_SANS);
     ctx.fillStyle = ink;
     ctx.font = `900 ${nf.size}px ${FONT_SANS}`;
     ctx.fillText(nf.text, 172, avY - 48);
+    const sf = fitLine(ctx, tops > 0 ? `${tops} ${lang === 'ja' ? '完登' : 'Sends'} · ${sendSummary}` : sendSummary, leftW - 110, 28, 20, 700, FONT_SANS);
     ctx.fillStyle = rgba(ink, 0.88);
-    ctx.font = `700 28px ${FONT_SANS}`;
-    ctx.fillText(sendSummary, 172, avY + 10);
+    ctx.font = `700 ${sf.size}px ${FONT_SANS}`;
+    ctx.fillText(sf.text, 172, avY + 10);
 
     if (showQr) {
       drawQR(ctx, opts.shareUrl, 1016 - qrS, footTop, qrS, { fg: '#111215', bg: '#FFFFFF', radius: 15 });
@@ -1505,21 +1733,23 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     return;
   }
 
-  // Editorial Session Cover
+  // =========================================================================
+  // 3. HANKO EDITORIAL COVER (#2 — AMBIENT CLIMBER BLOOM + TOP-RIGHT SEAL!)
+  // =========================================================================
   if (!sticker) {
     const bg = ctx.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, '#141925');
     bg.addColorStop(1, '#090B11');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
-    const glow = ctx.createRadialGradient(W * 0.25, H * 0.22, 40, W * 0.25, H * 0.22, W * 0.85);
-    glow.addColorStop(0, rgba(maxG.color, 0.20));
+    const glow = ctx.createRadialGradient(W * 0.80, topY + 120, 40, W * 0.80, topY + 120, W * 0.78);
+    glow.addColorStop(0, rgba(gradSpec.c1, 0.28));
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, H);
   } else {
-    drawEasedScrim(ctx, W, 0, isStory ? 640 : 420, 0.62);
-    drawEasedScrim(ctx, W, H, isStory ? 960 : H * 0.45, 0.72);
+    drawEasedScrim(ctx, W, 0, isStory ? 620 : 400, 0.60);
+    drawEasedScrim(ctx, W, H, isStory ? 960 : H * 0.48, 0.70);
   }
 
   drawShadowed(ctx, () => {
@@ -1530,57 +1760,51 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     fillTrackedText(ctx, 'B-RIVER HITA', 144, topY + 31, 3.2, 'left');
   });
 
-  const headY = topY + (isStory ? 132 : 96);
-  drawAvatarBadge(ctx, 114, headY + 46, 46, avatar, 'dark');
+  // Top-Right Hanko Seal (Climber's Custom 2-Stop Gradient + Oversized Lucide Emblem!)
+  const sealS = isStory ? 120 : 96;
+  ctx.save();
+  rrect(ctx, 1012 - sealS, topY - 10, sealS, sealS, 24);
+  ctx.clip();
+  fillCustomGradient(ctx, 1012 - sealS, topY - 10, sealS, sealS, gradSpec);
+  ctx.restore();
+  rrect(ctx, 1012 - sealS + 9, topY - 1, sealS - 18, sealS - 18, 16);
+  ctx.strokeStyle = rgba(gradInk, 0.34);
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  drawMonographEmblem(ctx, 1012 - sealS * 0.5, topY - 10 + sealS * 0.5, sealS * 0.52, iconId, climberName, gradInk, 2.0);
+
+  const headY = topY + (isStory ? 132 : (isSq ? 88 : 102));
+  drawAvatarBadge(ctx, 114, headY + 44, 44, avatar, 'dark');
   drawShadowed(ctx, () => {
-    const nf = fitLine(ctx, climberName, 780, 56, 34, 900, FONT_SANS);
+    const nf = fitLine(ctx, climberName, 640, 56, 34, 900, FONT_SANS);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `900 ${nf.size}px ${FONT_SANS}`;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    ctx.fillText(nf.text, 184, headY - 2);
+    ctx.fillText(nf.text, 182, headY - 2);
     ctx.fillStyle = '#93C5FD';
-    ctx.font = `700 24px ${FONT_MONO}`;
-    fillTrackedText(ctx, kicker, 186, headY + 64, 2.2, 'left');
+    ctx.font = `700 22px ${FONT_MONO}`;
+    fillTrackedText(ctx, `${kicker} · ${sealCaption}`, 184, headY + 62, 2.0, 'left');
   });
 
-  const kpiY = headY + (isStory ? 162 : 124);
-  const kpis = [
-    { v: String(tops), l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
-    { v: String(flashes), l: lang === 'ja' ? '一撃' : 'FLASHES', col: '#FBBF24' },
-    { v: maxG.ja, l: lang === 'ja' ? '最高グレード' : 'MAX GRADE', col: '#FFFFFF', pill: maxG.color, dan: maxG.dan },
-  ];
+  const kpiY = headY + (isStory ? 156 : (isSq ? 108 : 122));
   kpis.forEach((k, i) => {
     const kx = 68 + i * 320;
-    if (k.pill) {
-      rrect(ctx, kx, kpiY + 6, 178, 92, 16);
-      ctx.fillStyle = k.pill;
-      ctx.fill();
-      if (k.dan) { ctx.strokeStyle = 'rgba(255,255,255,0.58)'; ctx.lineWidth = 2; ctx.stroke(); }
-      ctx.fillStyle = relLum(k.pill) > 0.44 ? '#121316' : '#FFFFFF';
-      ctx.font = `900 ${k.dan ? 50 : 58}px ${FONT_SANS}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(k.v, kx + 89, kpiY + 52);
-    } else {
-      ctx.fillStyle = k.col;
-      ctx.font = `900 90px ${FONT_SANS}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText(k.v, kx, kpiY);
-    }
-    ctx.fillStyle = 'rgba(255,255,255,0.64)';
-    ctx.font = `700 18px ${FONT_MONO}`;
+    ctx.fillStyle = k.col;
+    ctx.font = `900 ${isSq ? 74 : 90}px ${FONT_SANS}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    fillTrackedText(ctx, k.l, kx + 4, kpiY + 112, 2.0, 'left');
+    ctx.fillText(k.v, kx, kpiY);
+    ctx.fillStyle = 'rgba(255,255,255,0.64)';
+    ctx.font = `700 18px ${FONT_MONO}`;
+    fillTrackedText(ctx, k.l, kx + 4, kpiY + (isSq ? 86 : 106), 2.0, 'left');
   });
 
-  const qrS = 156;
+  const qrS = isStory ? 156 : (isSq ? 132 : 144);
   const qrY = botY - qrS;
-  const divY = qrY - 34;
-  const pyrY = kpiY + 176;
-  const pyrH = Math.max(220, divY - 34 - pyrY);
+  const divY = qrY - 32;
+  const pyrY = kpiY + (isSq ? 132 : 172);
+  const pyrH = Math.max(170, divY - 32 - pyrY);
   drawPillarPyramid(ctx, 68, pyrY, 944, pyrH, sess.pyramid, { darkBg: true });
 
   ctx.strokeStyle = 'rgba(255,255,255,0.22)';
@@ -1591,14 +1815,18 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
   ctx.stroke();
 
   const leftW = showQr ? (1012 - qrS - 32 - 68) : 944;
-  const sf = fitLine(ctx, sendSummary, leftW, 42, 26, 800, FONT_SANS);
+  const heroBotLine = tops > 0
+    ? (lang === 'ja' ? `${tops}完登 · 一撃率 ${flashRate}%` : `${tops} Sends · ${flashRate}% Flash Rate`)
+    : (lang === 'ja' ? '登攀ログを開始' : 'Ready to climb');
+  const sf = fitLine(ctx, heroBotLine, leftW, 42, 26, 800, FONT_SANS);
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `800 ${sf.size}px ${FONT_SANS}`;
   ctx.textBaseline = 'top';
   ctx.fillText(sf.text, 68, qrY + 18);
+  const subFit = fitLine(ctx, sendSummary, leftW, 26, 18, 600, FONT_SANS);
   ctx.fillStyle = 'rgba(255,255,255,0.72)';
-  ctx.font = `600 26px ${FONT_SANS}`;
-  ctx.fillText(sess.favWall ? `${sess.favWall} · B-River Hita` : 'B-River Bouldering · Hita', 68, qrY + 78);
+  ctx.font = `600 ${subFit.size}px ${FONT_SANS}`;
+  ctx.fillText(subFit.text, 68, qrY + 76);
   if (showQr) {
     drawQR(ctx, opts.shareUrl, 1012 - qrS, qrY, qrS, { fg: '#0B0D12', bg: 'rgba(255,255,255,0.96)', radius: 18 });
   }

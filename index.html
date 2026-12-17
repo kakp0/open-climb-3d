@@ -27,7 +27,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=42">
+  <link rel="stylesheet" href="./styles.css?v=43">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -829,7 +829,7 @@
   <dialog id="qr-modal" class="modal-dialog is-share-studio-dialog" closedby="any" aria-labelledby="qr-modal-title">
     <div class="modal-head">
       <div class="modal-head-nav">
-        <button type="button" id="qr-back-btn" class="back-link-btn is-compact-back" hidden>
+        <button type="button" id="qr-back-btn" class="back-link-btn is-compact-back" hidden data-i18n-aria="qr.backProfile" aria-label="プロフィール">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
           <span id="qr-back-label" data-i18n="qr.backProfile">プロフィール</span>
         </button>
@@ -838,6 +838,9 @@
       <div class="modal-head-actions">
         <button type="button" class="icon-close-btn card-settings-orb" id="card-settings-btn" aria-expanded="false" aria-controls="card-settings-popover" data-i18n-aria="card.settingsAria" data-i18n-title="card.settingsAria" aria-label="カード設定" title="カード設定">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+        </button>
+        <button type="button" class="icon-close-btn profile-qr-orb" id="profile-qr-toggle-btn" hidden aria-pressed="false" data-i18n-aria="profile.qrToggleAria" data-i18n-title="profile.qrToggleAria" aria-label="プロフィールQRコード" title="プロフィールQRコード">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>
         </button>
         <button type="button" class="icon-close-btn" id="qr-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
@@ -982,9 +985,6 @@
       <div class="modal-head-actions">
         <button type="button" class="icon-close-btn" id="profile-share-card-btn" data-i18n-aria="profile.shareCardAria" data-i18n-title="profile.shareCardAria" aria-label="ログブック画像カードを共有" title="ログブック画像カードを共有">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
-        </button>
-        <button type="button" class="icon-close-btn" id="profile-share-qr-btn" hidden data-i18n-aria="crew.shareProfileAria" data-i18n-title="crew.shareProfileAria" aria-label="プロフィールQRを共有" title="プロフィールQRを共有">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>
         </button>
         <button type="button" class="icon-close-btn" id="account-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
@@ -1881,6 +1881,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=52"></script>
+  <script type="module" src="./app.js?v=53"></script>
 </body>
 </html>

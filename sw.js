@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'b-river-v39-story-studio';
+const CACHE_VERSION = 'b-river-v40-hanko-logbook-qr';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -23,11 +23,11 @@ const SHELL_URLS = [
   './',
   './index.html',
   './init-theme.js?v=30',
-  './styles.css?v=42',
-  './app.js?v=52',
-  './share-cards.js?v=3',
+  './styles.css?v=43',
+  './app.js?v=53',
+  './share-cards.js?v=4',
   './icons.js?v=30',
-  './i18n.js?v=36',
+  './i18n.js?v=37',
   './cloud.js?v=32',
   './qr.js?v=31',
   './firebase-config.js?v=10',

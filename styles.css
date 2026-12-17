@@ -4701,9 +4701,10 @@ dialog[data-closing]::backdrop {
 }
 
 .modal-head-nav {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.42rem;
   min-width: 0;
 }
 
@@ -4729,7 +4730,7 @@ dialog[data-closing]::backdrop {
 .modal-head-actions {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
   flex-shrink: 0;
 }
 
@@ -6910,10 +6911,57 @@ dialog[data-closing]::backdrop {
   position: relative;
 }
 
-.card-settings-orb[aria-expanded="true"] {
+.card-settings-orb,
+.profile-qr-orb {
+  touch-action: manipulation;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms var(--spring-snappy);
+}
+
+.card-settings-orb:active,
+.profile-qr-orb:active {
+  transform: scale(0.92);
+}
+
+.card-settings-orb[aria-expanded="true"],
+.profile-qr-orb[aria-pressed="true"] {
   background: light-dark(rgba(11, 104, 204, 0.14), rgba(77, 163, 255, 0.24));
-  border-color: light-dark(rgba(11, 104, 204, 0.42), rgba(77, 163, 255, 0.62));
+  box-shadow: inset 0 0 0 1px light-dark(rgba(11, 104, 204, 0.42), rgba(77, 163, 255, 0.62));
   color: var(--accent);
+}
+
+.is-share-studio-dialog .back-link-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .modal-head-actions .icon-close-btn::after {
+    inset: -7px -3px;
+  }
+}
+
+@media (max-width: 480px) {
+  .is-share-studio-dialog .modal-head {
+    padding-inline: 1rem;
+  }
+  .is-share-studio-dialog .modal-head h1 {
+    font-size: 1.0625rem;
+  }
+  .is-share-studio-dialog #qr-back-btn {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    margin-left: 0;
+    border-radius: 50%;
+    background: var(--surface-subtle);
+    color: var(--accent);
+    justify-content: center;
+    position: relative;
+  }
+  .is-share-studio-dialog #qr-back-btn #qr-back-label {
+    display: none;
+  }
 }
 
 /* Minimalist Instagram Tap-to-Switch Hero Stage */

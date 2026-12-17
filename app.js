@@ -7,7 +7,7 @@ import {
   buildSubtleBRiverLogoSvgGroup,
   drawSubtleBRiverLogoCanvas,
 } from './qr.js?v=31';
-import { renderShareCard, getShareHeroSpec } from './share-cards.js?v=3';
+import { renderShareCard, getShareHeroSpec } from './share-cards.js?v=4';
 import {
   BADGE_ICONS,
   BADGE_ICON_BY_ID,
@@ -37,7 +37,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=36';
+} from './i18n.js?v=37';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -1193,10 +1193,15 @@ function applyLanguage(lang, { persist = true, announceSwitch = false } = {}) {
   if (document.getElementById('gym-qr-modal')?.open) renderGymQrModal();
   if (document.getElementById('qr-modal')?.open && state.shareRouteObj && !state.shareProfileMode) {
     openRouteShareModal(state.shareRouteObj, { postPublish: state.qrPostPublish, skipOpen: true, initialMode: state.shareMode, returnTo: state.qrReturnTo });
-  } else if (document.getElementById('qr-modal')?.open && state.shareSessionMode) {
-    document.getElementById('qr-modal-title').textContent = state.shareSessionTodayOnly ? t('session.todayTitle') : t('profile.tabLogbook');
-    syncShareCardControls();
-    renderStoryCardCanvas();
+  } else if (document.getElementById('qr-modal')?.open && (state.shareSessionMode || state.shareProfileMode)) {
+    if (state.shareMode === 'qr') {
+      document.getElementById('qr-modal-title').textContent = t('crew.shareProfileTitle');
+      document.getElementById('qr-caption').textContent = t('crew.shareProfileSub');
+    } else {
+      document.getElementById('qr-modal-title').textContent = state.shareSessionTodayOnly ? t('session.todayTitle') : t('profile.tabLogbook');
+      syncShareCardControls();
+      renderStoryCardCanvas();
+    }
   }
   if (document.getElementById('ascents-modal')?.open && state.ascentsModalRouteId) {
     const ar = state.routes.find((x) => x.id === state.ascentsModalRouteId);
@@ -5078,18 +5083,24 @@ function activateShareMode(mode, instant = false) {
   const prev = state.shareMode;
   state.shareMode = mode === 'qr' ? 'qr' : 'card';
   const isCard = state.shareMode === 'card';
+  const isProfileCtx = Boolean(state.shareSessionMode || state.shareProfileMode);
   const qrBtn = document.getElementById('stab-qr');
   const cardBtn = document.getElementById('stab-card');
   qrBtn?.setAttribute('aria-selected', String(!isCard));
   cardBtn?.setAttribute('aria-selected', String(isCard));
   const settingsBtn = document.getElementById('card-settings-btn');
   if (settingsBtn) {
-    settingsBtn.hidden = !isCard || Boolean(state.shareProfileMode);
+    settingsBtn.hidden = !isCard;
+  }
+  const profileQrBtn = document.getElementById('profile-qr-toggle-btn');
+  if (profileQrBtn) {
+    profileQrBtn.hidden = !isProfileCtx || !isCloudConfigured();
+    profileQrBtn.setAttribute('aria-pressed', String(!isCard));
   }
   if (!isCard) closeCardSettingsPopover();
   const climbHead = document.getElementById('qr-climb-head');
   if (climbHead) {
-    climbHead.hidden = isCard || Boolean(state.shareProfileMode) || Boolean(state.shareSessionMode);
+    climbHead.hidden = isCard || isProfileCtx;
   }
   const qrPane = document.getElementById('spane-qr');
   const cardPane = document.getElementById('spane-card');
@@ -5142,12 +5153,16 @@ function drawQrOnCanvas(ctx, url, x, y, size, fg = '#1C1917', bg = '#FFFFFF') {
   return true;
 }
 
-/** Build real 12-grade pyramid + 5-angle incline stats for Session / Profile Machined Slab cards */
+/** Build real 12-grade pyramid, active days, flash rate & wall stats (including archived climbs!) */
 function buildLogbookShareStats({ todayOnly = false } = {}) {
   const me = getCurrentIdentity();
+  const lang = getLang();
   const pyramid = new Array(12).fill(0);
   const angleBuckets = { '0°': 0, '20°': 0, '30°': 0, '40°': 0, '57°': 0 };
   const wallCounts = new Map();
+  const activeDayKeys = new Set();
+  const degMap = { A: '0°', F: '0°', E: '20°', B: '30°', C: '40°', D: '57°' };
+
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const todayMs = todayStart.getTime();
@@ -5157,43 +5172,53 @@ function buildLogbookShareStats({ todayOnly = false } = {}) {
   let firstAscents = 0;
   let bestGradeIdx = -1;
 
-  for (const r of state.routes) {
-    const entry = state.ascents[r.id];
-    if (!entry || entry.status !== 'top') continue;
-    if (todayOnly) {
-      const ts = Number(entry.toppedAt || entry.updatedAt || 0);
-      if (ts < todayMs) continue;
-    }
+  for (const [rid, entry] of Object.entries(state.ascents || {})) {
+    if (!entry || typeof entry !== 'object' || entry.status !== 'top') continue;
+    const ts = toEpochMs(entry.toppedAt || entry.updatedAt);
+    if (todayOnly && ts < todayMs) continue;
+
+    const r = state.routeById.get(rid) || null;
     tops++;
     if (entry.flash) flashes++;
-    if (getUserPodiumRank(r, me.uid) === 1) firstAscents++;
-    const gi = Math.max(0, Math.min(11, Number(r.gradeIndex ?? 0)));
+    if (r && getUserPodiumRank(r, me.uid) === 1) firstAscents++;
+
+    if (ts > 0) {
+      const dt = new Date(ts);
+      activeDayKeys.add(`${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`);
+    }
+
+    const rawGi = r ? r.gradeIndex : entry.gradeIndex;
+    const gi = Math.max(0, Math.min(11, Number(rawGi ?? 0) || 0));
     pyramid[gi]++;
     if (gi > bestGradeIdx) bestGradeIdx = gi;
 
-    const wf = String(r.focus || '');
+    const wf = String((r ? r.focus : entry.routeFocus) || '');
     const wm = wf.match(/wall_([A-F])/i);
-    const letter = wm ? wm[1].toUpperCase() : 'F';
-    wallCounts.set(letter, (wallCounts.get(letter) || 0) + 1);
-    const degMap = { A: '0°', F: '0°', E: '20°', B: '30°', C: '40°', D: '57°' };
-    const dk = degMap[letter] || '0°';
-    angleBuckets[dk] = (angleBuckets[dk] || 0) + 1;
+    if (wm) {
+      const letter = wm[1].toUpperCase();
+      wallCounts.set(letter, (wallCounts.get(letter) || 0) + 1);
+      const dk = degMap[letter] || '0°';
+      angleBuckets[dk] = (angleBuckets[dk] || 0) + 1;
+    }
   }
 
-  let favWall = getLang() === 'ja' ? 'すべての壁' : 'All Walls';
+  let favWall = '';
   let topW = 0;
   for (const [ltr, cnt] of wallCounts.entries()) {
     if (cnt > topW) {
       topW = cnt;
-      const degMap = { A: '0°', F: '0°', E: '20°', B: '30°', C: '40°', D: '57°' };
-      favWall = `Wall ${ltr} · ${degMap[ltr] || '0°'}`;
+      const deg = degMap[ltr] || '0°';
+      favWall = lang === 'ja' ? `${ltr}壁 · ${deg}` : `Wall ${ltr} · ${deg}`;
     }
   }
 
   return {
     tops,
     flashes,
+    flashRate: tops > 0 ? Math.round((flashes / tops) * 100) : null,
     firstAscents,
+    activeDays: activeDayKeys.size || (tops > 0 ? 1 : 0),
+    wallsHit: wallCounts.size,
     bestGradeIdx,
     favWall,
     pyramid,
@@ -6006,31 +6031,17 @@ function openRouteShareModal(route, { postPublish = false, skipOpen = false, ini
   requestAnimationFrame(() => activateShareMode(state.shareMode, true));
 }
 
-/** Shareable Profile QR (?climber=<uid>) for scanning gym partners on the mats (IDEA-16) */
-async function openProfileShareQrModal() {
-  const me = getCurrentIdentity();
-  if (!me.isVerifiedCloud || !me.uid) {
-    await promptGoogleAuthForAction('auth.googleRequiredPublishDesc');
-    return;
-  }
-  state.qrPostPublish = false;
-  state.shareRouteObj = null;
-  state.shareSessionMode = false;
-  state.shareProfileMode = true;
-  state.qrReturnTo = 'profile';
-  const qrBack = document.getElementById('qr-back-btn');
-  if (qrBack) qrBack.hidden = false;
-
+/** Populate the shared #spane-qr pane with the signed-in climber's Profile QR (?climber=<uid>) */
+function populateProfileQrPane(me) {
   const u = new URL(window.location.href);
   u.hash = '';
   u.search = `?climber=${encodeURIComponent(me.uid)}`;
   const url = u.toString();
 
-  document.getElementById('qr-modal-title').textContent = t('crew.shareProfileTitle');
-  document.getElementById('qr-climb-head').hidden = true;
-  document.getElementById('share-mode-bar').hidden = true;
   document.getElementById('qr-caption').textContent = t('crew.shareProfileSub');
   document.getElementById('share-url-input').value = url;
+  const copyBtn = document.querySelector('#spane-qr .copy-btn');
+  if (copyBtn) copyBtn.removeAttribute('data-copied');
   document.getElementById('qr-svg-host').innerHTML = generateQrSvg(url, {
     size: 204,
     ariaLabel: t('qr.ariaLabel'),
@@ -6039,6 +6050,61 @@ async function openProfileShareQrModal() {
   });
   document.getElementById('native-share-btn').hidden = typeof navigator.share !== 'function';
   document.getElementById('qr-done-btn').hidden = true;
+}
+
+/** Toggle Profile Story Card <-> Profile QR Code right from the small QR orb beside Settings */
+async function toggleProfileQrMode() {
+  if (!(state.shareSessionMode || state.shareProfileMode)) return;
+  closeCardSettingsPopover();
+
+  if (state.shareMode === 'qr') {
+    haptic(6);
+    state.shareSessionMode = true;
+    state.shareProfileMode = false;
+    document.getElementById('qr-modal-title').textContent = state.shareSessionTodayOnly
+      ? t('session.todayTitle')
+      : t('profile.tabLogbook');
+    syncShareCardControls();
+    activateShareMode('card', false);
+    return;
+  }
+
+  let me = getCurrentIdentity();
+  if (!me.isVerifiedCloud || !me.uid) {
+    const signedIn = await promptGoogleAuthForAction('auth.googleRequiredProfileQrDesc');
+    if (!signedIn) return;
+    me = getCurrentIdentity();
+    if (!me.isVerifiedCloud || !me.uid) return;
+  }
+  haptic(6);
+  state.shareProfileMode = true;
+  populateProfileQrPane(me);
+  document.getElementById('qr-modal-title').textContent = t('crew.shareProfileTitle');
+  activateShareMode('qr', false);
+}
+
+/** Shareable Profile QR (?climber=<uid>) for scanning gym partners on the mats (IDEA-16) */
+async function openProfileShareQrModal() {
+  let me = getCurrentIdentity();
+  if (!me.isVerifiedCloud || !me.uid) {
+    const signedIn = await promptGoogleAuthForAction('auth.googleRequiredProfileQrDesc');
+    if (!signedIn) return;
+    me = getCurrentIdentity();
+    if (!me.isVerifiedCloud || !me.uid) return;
+  }
+  state.qrPostPublish = false;
+  state.shareRouteObj = null;
+  state.shareSessionMode = true;
+  state.shareSessionTodayOnly = false;
+  state.shareProfileMode = true;
+  state.qrReturnTo = 'profile';
+  const qrBack = document.getElementById('qr-back-btn');
+  if (qrBack) qrBack.hidden = false;
+
+  document.getElementById('qr-modal-title').textContent = t('crew.shareProfileTitle');
+  document.getElementById('qr-climb-head').hidden = true;
+  document.getElementById('share-mode-bar').hidden = true;
+  populateProfileQrPane(me);
 
   activateShareMode('qr', true);
   handoffModal(document.getElementById('account-modal'), () => {
@@ -13019,6 +13085,10 @@ async function boot() {
     }
     closeModalAnimated(qrModal);
   });
+  document.getElementById('profile-qr-toggle-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleProfileQrMode();
+  });
   document.getElementById('qr-modal-close').addEventListener('click', () => closeModalAnimated(qrModal));
   document.getElementById('qr-done-btn').addEventListener('click', () => closeModalAnimated(qrModal));
   stabCard?.addEventListener('click', () => { haptic(6); activateShareMode('card', false); });
@@ -13179,7 +13249,7 @@ async function boot() {
   document.getElementById('native-share-btn').addEventListener('click', async () => {
     const url = document.getElementById('share-url-input').value;
     let title = 'B-River 3D';
-    if (state.shareProfileMode) {
+    if (state.shareProfileMode || state.shareSessionMode) {
       title = `${getCurrentIdentity().name} · ${t('crew.shareProfileTitle')}`;
     } else {
       const target = state.shareRouteObj || getActiveRoute();
@@ -13189,7 +13259,7 @@ async function boot() {
   });
   document.getElementById('qr-download-btn').addEventListener('click', async () => {
     const url = document.getElementById('share-url-input')?.value || window.location.href;
-    const baseName = state.shareProfileMode
+    const baseName = (state.shareProfileMode || state.shareSessionMode)
       ? getCurrentIdentity().name
       : (state.shareRouteObj?.name || getActiveRoute()?.name || 'climb');
     const slug = safeFileSlug(baseName, 'qr');
