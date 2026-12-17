@@ -1,6 +1,7 @@
 /**
- * Minimal, standards-compliant ISO/IEC 18004 QR Code SVG generator (Versions 1–14, Byte Mode, EC Level L).
- * Zero external dependencies — handles up to 458 UTF-8 bytes (ideal for Gym URLs & #r= route share links).
+ * Minimal, standards-compliant ISO/IEC 18004 QR Code SVG/Matrix generator (Versions 1–14, Byte Mode, EC Levels M & L).
+ * Zero external dependencies — uses EC Level M (15% recovery) automatically for short deep-links (<=120 bytes)
+ * and falls back to EC Level L (up to 458 UTF-8 bytes) for long offline #r= route share links.
  */
 
 // Alignment pattern center coordinates per version (1..14)
@@ -10,24 +11,44 @@ const ALIGN_POS = [
   [6, 30, 54], [6, 32, 58], [6, 34, 62], [6, 26, 46, 66],
 ];
 
-// EC Level L table per version (1..14): [totalCodewords, ecCodewordsPerBlock, group1Blocks, group1Data, group2Blocks, group2Data]
-const EC_L = [
-  null,
-  [26,  7,  1, 19,  0,  0], // v1  (max 17 bytes)
-  [44,  10, 1, 34,  0,  0], // v2  (max 32 bytes)
-  [70,  15, 1, 55,  0,  0], // v3  (max 53 bytes)
-  [100, 20, 1, 80,  0,  0], // v4  (max 78 bytes)
-  [134, 26, 1, 108, 0,  0], // v5  (max 106 bytes)
-  [172, 18, 2, 68,  0,  0], // v6  (max 134 bytes)
-  [196, 20, 2, 78,  0,  0], // v7  (max 154 bytes)
-  [242, 24, 2, 97,  0,  0], // v8  (max 192 bytes)
-  [292, 30, 2, 116, 0,  0], // v9  (max 230 bytes)
-  [346, 18, 2, 68,  2, 69], // v10 (max 271 bytes)
-  [404, 20, 4, 81,  0,  0], // v11 (max 321 bytes)
-  [466, 24, 2, 92,  2, 93], // v12 (max 367 bytes)
-  [532, 26, 4, 107, 0,  0], // v13 (max 425 bytes)
-  [581, 30, 3, 115, 1, 116],// v14 (max 458 bytes)
-];
+// EC Level tables per version (1..14): [totalCodewords, ecCodewordsPerBlock, group1Blocks, group1Data, group2Blocks, group2Data]
+const EC_TABLES = {
+  L: [
+    null,
+    [26,  7,  1, 19,  0,  0], // v1  (max 17 bytes)
+    [44,  10, 1, 34,  0,  0], // v2  (max 32 bytes)
+    [70,  15, 1, 55,  0,  0], // v3  (max 53 bytes)
+    [100, 20, 1, 80,  0,  0], // v4  (max 78 bytes)
+    [134, 26, 1, 108, 0,  0], // v5  (max 106 bytes)
+    [172, 18, 2, 68,  0,  0], // v6  (max 134 bytes)
+    [196, 20, 2, 78,  0,  0], // v7  (max 154 bytes)
+    [242, 24, 2, 97,  0,  0], // v8  (max 192 bytes)
+    [292, 30, 2, 116, 0,  0], // v9  (max 230 bytes)
+    [346, 18, 2, 68,  2, 69], // v10 (max 271 bytes)
+    [404, 20, 4, 81,  0,  0], // v11 (max 321 bytes)
+    [466, 24, 2, 92,  2, 93], // v12 (max 367 bytes)
+    [532, 26, 4, 107, 0,  0], // v13 (max 425 bytes)
+    [581, 30, 3, 115, 1, 116],// v14 (max 458 bytes)
+  ],
+  M: [
+    null,
+    [26,  10, 1, 16,  0,  0], // v1  (max 14 bytes)
+    [44,  16, 1, 28,  0,  0], // v2  (max 26 bytes)
+    [70,  26, 1, 44,  0,  0], // v3  (max 42 bytes)
+    [100, 18, 2, 32,  0,  0], // v4  (max 62 bytes)
+    [134, 24, 2, 43,  0,  0], // v5  (max 84 bytes)
+    [172, 16, 4, 27,  0,  0], // v6  (max 106 bytes)
+    [196, 18, 4, 31,  0,  0], // v7  (max 122 bytes)
+    [242, 22, 2, 38,  2, 39], // v8  (max 152 bytes)
+    [292, 22, 3, 36,  2, 37], // v9  (max 180 bytes)
+    [346, 26, 4, 43,  1, 44], // v10 (max 213 bytes)
+    [404, 30, 1, 50,  4, 51], // v11 (max 251 bytes)
+    [466, 22, 6, 36,  2, 37], // v12 (max 287 bytes)
+    [532, 22, 8, 37,  1, 38], // v13 (max 331 bytes)
+    [581, 24, 4, 40,  5, 41], // v14 (max 362 bytes)
+  ],
+};
+const EC_FMT_BITS = { L: 0b01, M: 0b00 };
 
 // GF(256) exp/log tables with primitive polynomial 0x11d
 const GF_EXP = new Uint8Array(512);
@@ -77,11 +98,12 @@ function rsRemainder(data, ecLen) {
   return rem;
 }
 
-function encodeDataCodewords(bytes) {
+function encodeDataCodewords(bytes, ecLevel = 'L') {
+  const table = EC_TABLES[ecLevel] || EC_TABLES.L;
   let ver = 1;
   let totalData = 0;
   for (; ver <= 14; ver++) {
-    const [, , g1b, g1d, g2b, g2d] = EC_L[ver];
+    const [, , g1b, g1d, g2b, g2d] = table[ver];
     const cap = g1b * g1d + g2b * g2d;
     const lenBits = ver <= 9 ? 8 : 16;
     const neededBits = 4 + lenBits + bytes.length * 8;
@@ -120,7 +142,7 @@ function encodeDataCodewords(bytes) {
   }
 
   // Split into RS blocks & interleave
-  const [, ecLen, g1b, g1d, g2b, g2d] = EC_L[ver];
+  const [, ecLen, g1b, g1d, g2b, g2d] = table[ver];
   const dataBlocks = [];
   const ecBlocks = [];
   let offset = 0;
@@ -145,10 +167,10 @@ function encodeDataCodewords(bytes) {
   for (let i = 0; i < ecLen; i++) {
     for (const blk of ecBlocks) out.push(blk[i]);
   }
-  return { ver, codewords: out };
+  return { ver, ecLevel, codewords: out };
 }
 
-function buildMatrix(ver, codewords) {
+function buildMatrix(ver, codewords, ecLevel = 'L') {
   const N = ver * 4 + 17;
   const mat = Array.from({ length: N }, () => new Int8Array(N).fill(-1)); // -1 unset, 0 light, 1 dark
   const isFunc = Array.from({ length: N }, () => new Uint8Array(N));
@@ -258,8 +280,9 @@ function buildMatrix(ver, codewords) {
   ];
 
   const writeFormat = (m, maskId) => {
-    // EC Level L = 01 (bits 01 + 3-bit maskId)
-    const data5 = (0b01 << 3) | maskId;
+    // EC Level bits (L = 01, M = 00) + 3-bit maskId
+    const ecBits = EC_FMT_BITS[ecLevel] ?? 0b01;
+    const data5 = (ecBits << 3) | maskId;
     let rem = data5;
     for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
     const fmt = ((data5 << 10) | rem) ^ 0x5412;
@@ -334,11 +357,12 @@ function buildMatrix(ver, codewords) {
   return bestMat;
 }
 
-export function generateQrMatrix(text) {
+export function generateQrMatrix(text, { ec = 'auto' } = {}) {
   const bytes = new TextEncoder().encode(String(text));
-  const encoded = encodeDataCodewords(bytes);
+  const preferredEc = ec === 'L' || ec === 'M' ? ec : (bytes.length <= 120 ? 'M' : 'L');
+  const encoded = encodeDataCodewords(bytes, preferredEc) || (preferredEc === 'M' ? encodeDataCodewords(bytes, 'L') : null);
   if (!encoded) return null;
-  return buildMatrix(encoded.ver, encoded.codewords);
+  return buildMatrix(encoded.ver, encoded.codewords, encoded.ecLevel);
 }
 
 // Verbatim B-River split-B emblem paths from icon.svg (64x64 viewBox)

@@ -13,7 +13,7 @@
  *  - Unified Session / Logbook Summary Cards with the official 9-grade B-River pillar color pyramid (8級 → 初段)
  */
 
-import { generateQrMatrix } from './qr.js?v=31';
+import { generateQrMatrix } from './qr.js?v=32';
 import { BADGE_ICON_BY_ID } from './icons.js?v=30';
 
 export const SHARE_CARD_STYLES = [
@@ -193,17 +193,23 @@ function drawActionIcon(ctx, name, cx, cy, size, color, lw = 2.5) {
   ctx.restore();
 }
 
-function drawQR(ctx, url, x, y, size, { fg = '#111318', bg = '#FFFFFF', radius = 14, borderless = false } = {}) {
+function drawQR(ctx, url, x, y, size, { fg = '#111318', bg = '#FFFFFF', radius = 14, borderless = false, solidBackdrop = true } = {}) {
   const mat = generateQrMatrix(url);
   if (!mat) return false;
   const N = mat.length;
-  const qz = Math.max(2.3, Math.round(N * 0.1));
-  const cell = size / (N + qz * 2);
-  const ox = x + qz * cell;
-  const oy = y + qz * cell;
+  // ISO/IEC 18004 requires >= 4 modules of clean quiet zone + exact integer module pixels (zero fractional bleed!).
+  const minQuiet = 4;
+  const cell = Math.max(2, Math.floor(size / (N + minQuiet * 2)));
+  const qrPx = cell * N;
+  const boxSize = Math.max(size, qrPx + cell * 8);
+  const bx = Math.round(x + (size - boxSize) / 2);
+  const by = Math.round(y + (size - boxSize) / 2);
+  const ox = Math.round(bx + (boxSize - qrPx) / 2);
+  const oy = Math.round(by + (boxSize - qrPx) / 2);
+
   ctx.save();
-  if (!borderless) {
-    rrect(ctx, x, y, size, size, radius);
+  if (!borderless || solidBackdrop) {
+    rrect(ctx, bx, by, boxSize, boxSize, radius);
     ctx.fillStyle = bg;
     ctx.fill();
   }
@@ -211,11 +217,7 @@ function drawQR(ctx, url, x, y, size, { fg = '#111318', bg = '#FFFFFF', radius =
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       if (mat[r][c] === 1) {
-        const x0 = Math.floor(ox + c * cell);
-        const y0 = Math.floor(oy + r * cell);
-        const x1 = Math.ceil(ox + (c + 1) * cell);
-        const y1 = Math.ceil(oy + (r + 1) * cell);
-        ctx.fillRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+        ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
       }
     }
   }
@@ -915,7 +917,7 @@ function renderSpineClimb(ctx, W, H, ratio, p, opts) {
     ctx.fillText(vf.text, 118, avY + 12);
 
     if (p.showQr) {
-      drawQR(ctx, p.shareUrl, Math.round(cx - 86), 1390, 172, { fg: INK, borderless: true });
+      drawQR(ctx, p.shareUrl, Math.round(cx - 94), 1384, 188, { fg: '#0B0D12', bg: '#FFFFFF', radius: 14 });
     }
     ctx.fillStyle = g.posterBg;
     ctx.fillRect(pad, 1612, innerW, 12);
@@ -948,7 +950,7 @@ function renderSpineClimb(ctx, W, H, ratio, p, opts) {
   ctx.font = `800 17px ${FONT_MONO}`;
   fillTrackedText(ctx, g.en.toUpperCase(), cx, obiY + obiH * 0.83, 1.8, 'center');
 
-  const qrSize = p.showQr ? (isSq ? 128 : 152) : 0;
+  const qrSize = p.showQr ? (isSq ? 148 : 164) : 0;
   const footBarY = H - (isSq ? 42 : 52);
   const qrY = footBarY - 18 - qrSize;
   const avY = (p.showQr ? qrY : footBarY - 20) - 56;
@@ -992,7 +994,7 @@ function renderSpineClimb(ctx, W, H, ratio, p, opts) {
   ctx.fillText(vf.text, pad + 78, avY + 10);
 
   if (p.showQr) {
-    drawQR(ctx, p.shareUrl, Math.round(cx - qrSize / 2), qrY, qrSize, { fg: INK, borderless: true });
+    drawQR(ctx, p.shareUrl, Math.round(cx - qrSize / 2), qrY, qrSize, { fg: '#0B0D12', bg: '#FFFFFF', radius: 12 });
   }
   ctx.fillStyle = g.posterBg;
   ctx.fillRect(pad, footBarY, innerW, 10);
@@ -1029,7 +1031,7 @@ function renderEditorialClimb(ctx, W, H, ratio, p, opts) {
   });
 
   // Bottom Lockup (Bottom of A: solid official tape block + high-contrast subline + title + WHO/WHAT + QR)
-  const qrS = isStory ? 160 : 148;
+  const qrS = isStory ? 184 : 164;
   const qrY = botAnchor - qrS;
   const divY = qrY - 34;
   const tapeY = divY - 122;
@@ -1086,7 +1088,7 @@ function renderEditorialClimb(ctx, W, H, ratio, p, opts) {
   });
 
   if (p.showQr) {
-    drawQR(ctx, p.shareUrl, 1012 - qrS, qrY, qrS, { fg: '#0B0D12', bg: 'rgba(255,255,255,0.96)', radius: 18 });
+    drawQR(ctx, p.shareUrl, 1012 - qrS, qrY, qrS, { fg: '#0B0D12', bg: '#FFFFFF', radius: 18 });
   }
 }
 
@@ -1176,8 +1178,8 @@ function renderSwissClimb(ctx, W, H, ratio, p, opts) {
   ctx.fillText(tf.text, 1016, pillY + 52);
 
   // Bottom Band: Big WHO + Action + QR
-  const qrS = isStory ? 144 : (ratio === 'post' ? 140 : 132);
-  const qrY = isStory ? 1504 : (win.y + win.h + Math.round((H - (win.y + win.h) - qrS) * 0.48));
+  const qrS = isStory ? 184 : (ratio === 'post' ? 156 : 148);
+  const qrY = isStory ? 1480 : (win.y + win.h + Math.round((H - (win.y + win.h) - qrS) * 0.48));
   const avY = qrY + qrS * 0.5;
   const leftW = p.showQr ? (1016 - qrS - 30 - 64) : 952;
 
@@ -1588,7 +1590,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     fillTrackedText(ctx, sealCaption, cx, sealY + sealH - (isStory ? 36 : 30), 1.7, 'center');
 
     // Bottom Spine Identity + QR
-    const qrS = showQr ? (isStory ? 168 : (isSq ? 124 : 146)) : 0;
+    const qrS = showQr ? (isStory ? 184 : (isSq ? 148 : 160)) : 0;
     const qrY = botY - 24 - qrS;
     const avY = (showQr ? qrY : botY - 26) - (isStory ? 66 : 54);
     const ruleY = avY - (isStory ? 68 : 54);
@@ -1635,7 +1637,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     ctx.fillText(roleSub, pad + avR * 2 + 12, avY + 10);
 
     if (showQr) {
-      drawQR(ctx, opts.shareUrl, Math.round(cx - qrS / 2), qrY, qrS, { fg: INK, borderless: true });
+      drawQR(ctx, opts.shareUrl, Math.round(cx - qrS / 2), qrY, qrS, { fg: '#0B0D12', bg: '#FFFFFF', radius: 12 });
     }
     ctx.fillStyle = gradSpec.c1;
     ctx.fillRect(pad, botY - 12, innerW, 11);
@@ -1687,7 +1689,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     const ruleY = topY + 58;
     const statY = ruleY + 20; // Clean 20px clear air!
     const winY = statY + (isStory ? 174 : (isSq ? 132 : 148));
-    const qrS = isStory ? 144 : (isSq ? 128 : 138);
+    const qrS = isStory ? 184 : (isSq ? 148 : 156);
     const footTop = botY - qrS;
     const winH = Math.max(260, footTop - 32 - winY);
 
@@ -1899,7 +1901,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     fillTrackedText(ctx, k.l, kx + 4, kpiY + (isSq ? 86 : 106), 1.8, 'left');
   });
 
-  const qrS = isStory ? 156 : (isSq ? 132 : 144);
+  const qrS = isStory ? 184 : (isSq ? 152 : 160);
   const qrY = botY - qrS;
   const divY = qrY - 32;
   const pyrY = kpiY + (isSq ? 132 : 172);
@@ -1925,7 +1927,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
   ctx.font = `600 ${subFit.size}px ${FONT_SANS}`;
   ctx.fillText(subFit.text, 68, qrY + 76);
   if (showQr) {
-    drawQR(ctx, opts.shareUrl, 1012 - qrS, qrY, qrS, { fg: '#0B0D12', bg: 'rgba(255,255,255,0.96)', radius: 18 });
+    drawQR(ctx, opts.shareUrl, 1012 - qrS, qrY, qrS, { fg: '#0B0D12', bg: '#FFFFFF', radius: 18 });
   }
 }
 

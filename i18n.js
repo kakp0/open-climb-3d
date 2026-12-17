@@ -717,18 +717,35 @@ const DICT = {
     'profile.heightUnit': 'cm',
     'profile.heightDisplay': '{cm}cm',
 
-    // Bucket D: Gym Pulse (IDEA-15), Mastery Badges & Crew Pins (IDEA-16)
+    // Bucket D: B-River Venue & Activity (IDEA-15), Mastery Badges & Crew Pins (IDEA-16)
+    'pulse.brandAria': 'B-River 日田・ジムの最新アクティビティ',
     'pulse.btnAria': 'ジムの最新アクティビティ',
     'pulse.btnTitle': 'ジムの最新',
+    'pulse.venueTitle': 'B-River 日田',
     'pulse.title': 'ジムの最新',
-    'pulse.sub': '直近の完登・初登と新しく公開された課題',
+    'pulse.sub': '最近の完登・初登と新しい課題',
     'pulse.loading': 'アクティビティを読み込み中…',
     'pulse.empty': '最近のアクティビティはまだありません',
+    'pulse.emptySub': '完登・初登や新しい課題がここに表示されます。',
+    'pulse.todayCount': '今日 {n}件の動き',
+    'pulse.overviewBtn': '全体を見る',
+    'pulse.secToday': '今日',
+    'pulse.secYesterday': '昨日',
+    'pulse.secWeek': '今週',
+    'pulse.secEarlier': 'それ以前',
     'pulse.topped': 'が完登',
-    'pulse.flashed': 'が一撃完登',
+    'pulse.flashed': 'が一撃',
     'pulse.fa': 'が初登',
-    'pulse.newClimb': 'が新課題を公開',
+    'pulse.newClimb': 'が新課題を作成',
     'pulse.refresh': '更新',
+    // Delayed Post-Send Share Accomplishment Prompt
+    'sendPrompt.aria': '完登カードの保存',
+    'sendPrompt.titleTop': '完登 · {name}',
+    'sendPrompt.titleFlash': '一撃完登 · {name}',
+    'sendPrompt.titleFa': '初登達成 · {name}',
+    'sendPrompt.sub': 'この完登のカードやステッカーを保存しますか？',
+    'sendPrompt.saveBtn': '画像を保存',
+    'sendPrompt.laterBtn': 'あとで',
     'badge.sectionTitle': 'マイルストーン',
     'badge.wallMaster': '{wall}コンプリート',
     'badge.gradeMaster': '{grade} 全完',
@@ -1528,18 +1545,35 @@ const DICT = {
     'profile.heightUnit': 'cm',
     'profile.heightDisplay': '{cm} cm',
 
-    // Bucket D: Gym Pulse (IDEA-15), Mastery Badges & Crew Pins (IDEA-16)
-    'pulse.btnAria': 'Recent gym activity',
-    'pulse.btnTitle': 'Gym Pulse',
-    'pulse.title': 'Gym Pulse',
-    'pulse.sub': 'Latest sends, First Ascents, and newly set climbs',
+    // Bucket D: B-River Venue & Activity (IDEA-15), Mastery Badges & Crew Pins (IDEA-16)
+    'pulse.brandAria': 'B-River Hita · Gym Activity',
+    'pulse.btnAria': 'Gym Activity',
+    'pulse.btnTitle': 'Gym Activity',
+    'pulse.venueTitle': 'B-River Hita',
+    'pulse.title': 'Gym Activity',
+    'pulse.sub': 'Recent sends, First Ascents & new climbs',
     'pulse.loading': 'Loading activity…',
-    'pulse.empty': 'No recent gym activity yet',
+    'pulse.empty': 'Quiet on the walls right now',
+    'pulse.emptySub': 'Sends, First Ascents, and new climbs will appear here.',
+    'pulse.todayCount': '{n} active today',
+    'pulse.overviewBtn': 'Overview Wall',
+    'pulse.secToday': 'Today',
+    'pulse.secYesterday': 'Yesterday',
+    'pulse.secWeek': 'This Week',
+    'pulse.secEarlier': 'Earlier',
     'pulse.topped': 'topped',
     'pulse.flashed': 'flashed',
-    'pulse.fa': 'claimed First Ascent',
-    'pulse.newClimb': 'set a new climb',
+    'pulse.fa': 'claimed FA',
+    'pulse.newClimb': 'set a climb',
     'pulse.refresh': 'Refresh',
+    // Delayed Post-Send Share Accomplishment Prompt
+    'sendPrompt.aria': 'Save accomplishment image',
+    'sendPrompt.titleTop': 'Topped · {name}',
+    'sendPrompt.titleFlash': 'Flashed · {name}',
+    'sendPrompt.titleFa': 'First Ascent · {name}',
+    'sendPrompt.sub': 'Save a Story Card or Sticker of your send?',
+    'sendPrompt.saveBtn': 'Save Image',
+    'sendPrompt.laterBtn': 'Share Later',
     'badge.sectionTitle': 'Milestones',
     'badge.wallMaster': '{wall} Master',
     'badge.gradeMaster': '{grade} Sweep',
@@ -1594,7 +1628,7 @@ const DICT = {
 
     // v15 Pre-Release Security, Privacy & Moderation
     'settings.privateLogbookTitle': 'Private Logbook',
-    'settings.privateLogbookSub': 'Save ascents privately without posting to leaderboards or Gym Pulse',
+    'settings.privateLogbookSub': 'Save ascents privately without posting to leaderboards or Gym Activity',
     'settings.deleteAccountBtn': 'Delete Account & Public Data',
     'confirm.deleteAccountTitle': 'Delete account & all cloud data?',
     'confirm.deleteAccountDesc': 'Permanently deletes your public profile, leaderboard sends, cloud logbook, and linked Google session. This cannot be undone.',
@@ -1693,6 +1727,7 @@ export function t(key, params = null) {
 const WALL_LABELS_I18N = {
   ja: {
     overview: 'すべての壁',
+    campus: 'A左面',
     wall_A: 'A壁',
     wall_B: 'B壁',
     wall_C_left: 'B–C側面',
@@ -1705,6 +1740,7 @@ const WALL_LABELS_I18N = {
   },
   en: {
     overview: 'All Walls',
+    campus: 'Wall A Left',
     wall_A: 'Wall A',
     wall_B: 'Wall B',
     wall_C_left: 'B–C Cheek',
@@ -1768,6 +1804,37 @@ export function formatMedalFilterLabel(filterKey) {
   }
   const m = { fa: 'First Ascents', '2nd': '2nd Ascents', '3rd': '3rd Ascents', flash: 'Flashed' };
   return m[filterKey] || filterKey;
+}
+
+export function formatCompactTimeLocalized(ms, toEpochMsFn) {
+  const epoch = typeof toEpochMsFn === 'function' ? toEpochMsFn(ms) : Number(ms || 0);
+  if (!epoch) return '';
+  const now = Date.now();
+  const diff = Math.max(0, now - epoch);
+  const nowDt = new Date(now);
+  const startOfToday = new Date(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate()).getTime();
+  const isCalendarYesterday = epoch < startOfToday && epoch >= startOfToday - 86_400_000;
+  if (currentLang === 'ja') {
+    if (diff < 60_000) return 'たった今';
+    if (diff < 3600_000) return `${Math.floor(diff / 60_000)}分前`;
+    if (epoch >= startOfToday) return `${Math.max(1, Math.floor(diff / 3600_000))}時間前`;
+    if (isCalendarYesterday) return '昨日';
+    const calDays = Math.max(2, Math.ceil((startOfToday - epoch) / 86_400_000));
+    if (calDays < 14) return `${calDays}日前`;
+    const dt = new Date(epoch);
+    const sameYear = dt.getFullYear() === nowDt.getFullYear();
+    const fmtOpts = sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' };
+    try { return new Intl.DateTimeFormat('ja-JP', fmtOpts).format(dt); } catch (_) { return dt.toLocaleDateString('ja-JP', fmtOpts); }
+  }
+  if (diff < 60_000) return 'now';
+  if (diff < 3600_000) return `${Math.floor(diff / 60_000)}m`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3600_000)}h`;
+  const days = Math.max(1, Math.floor(diff / 86_400_000));
+  if (days < 14) return `${days}d`;
+  const dt = new Date(epoch);
+  const sameYear = dt.getFullYear() === nowDt.getFullYear();
+  const fmtOpts = sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' };
+  try { return new Intl.DateTimeFormat('en-US', fmtOpts).format(dt); } catch (_) { return dt.toLocaleDateString('en-US', fmtOpts); }
 }
 
 export function formatRelativeTimeLocalized(ms, toEpochMsFn) {

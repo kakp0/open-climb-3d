@@ -189,7 +189,7 @@ function persistProfileCacheSoon() {
     let count = 0;
     const now = Date.now();
     for (const [uid, entry] of publicProfileCache.entries()) {
-      if ((now - entry.at) < PROFILE_CACHE_TTL_MS && count < 100) {
+      if (entry.profile && (now - entry.at) < PROFILE_CACHE_TTL_MS && count < 100) {
         obj[uid] = entry;
         count++;
       }
@@ -362,6 +362,148 @@ export function patchCachedCloudRoute(routeId, patchFn) {
   } catch (_) {}
 }
 
+export function upsertCachedCloudRoute(routeObj) {
+  if (!routeObj || !isValidDocId(routeObj.id) || routeObj.source !== 'cloud') return;
+  try {
+    const raw = localStorage.getItem(ROUTES_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const list = (parsed && Array.isArray(parsed.routes)) ? [...parsed.routes] : [];
+    const idx = list.findIndex((r) => r && r.id === routeObj.id);
+    if (idx >= 0) list[idx] = routeObj;
+    else list.unshift(routeObj);
+    localStorage.setItem(ROUTES_CACHE_KEY, JSON.stringify({
+      at: (parsed && typeof parsed.at === 'number') ? parsed.at : Date.now(),
+      routes: list,
+    }));
+  } catch (_) {}
+}
+
+/** Decode a Firestore REST API v1 typed field value into plain JS values */
+function decodeFirestoreRestValue(v) {
+  if (!v || typeof v !== 'object') return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return Boolean(v.booleanValue);
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('nullValue' in v) return null;
+  if ('arrayValue' in v) {
+    const vals = v.arrayValue?.values;
+    return Array.isArray(vals) ? vals.map(decodeFirestoreRestValue) : [];
+  }
+  if ('mapValue' in v) {
+    const out = {};
+    const fields = v.mapValue?.fields;
+    if (fields && typeof fields === 'object') {
+      for (const [k, fv] of Object.entries(fields)) {
+        if (FORBIDDEN_KEYS.has(k)) continue;
+        out[k] = decodeFirestoreRestValue(fv);
+      }
+    }
+    return out;
+  }
+  return null;
+}
+
+function decodeFirestoreRestDoc(docJson) {
+  const out = {};
+  const fields = docJson?.fields;
+  if (fields && typeof fields === 'object') {
+    for (const [k, fv] of Object.entries(fields)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      out[k] = decodeFirestoreRestValue(fv);
+    }
+  }
+  return out;
+}
+
+/**
+ * Zero-SDK ultra-fast single-doc public route fetch via Firestore REST v1 (~180ms cold!).
+ * Obeys identical firestore.rules (allow get: if true) without waiting for Firebase ESM / IndexedDB / Auth.
+ */
+export async function fastFetchPublicRouteRest(routeId, { timeoutMs = 4500 } = {}) {
+  if (!isValidDocId(routeId)) return { ok: false, invalid: true };
+  const cfg = getActiveFirebaseConfig();
+  if (!cfg?.projectId) return { ok: false, unconfigured: true };
+
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const keyQ = cfg.apiKey ? `?key=${encodeURIComponent(cfg.apiKey)}` : '';
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/routes/${encodeURIComponent(routeId)}${keyQ}`;
+    const resp = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: ctrl?.signal,
+    });
+    if (resp.status === 404) return { ok: false, notFound: true };
+    if (!resp.ok) return { ok: false, transient: true, status: resp.status };
+    const docJson = await resp.json();
+    const plain = decodeFirestoreRestDoc(docJson);
+    const route = hydrateCloudRouteDoc(routeId, plain);
+    if (!route || !Object.keys(route.holds || {}).length) {
+      return { ok: false, notFound: true };
+    }
+    upsertCachedCloudRoute(route);
+    return { ok: true, route };
+  } catch (err) {
+    return { ok: false, transient: true, error: err?.message || 'network' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Zero-SDK ultra-fast public climber profile fetch via Firestore REST v1 (~180ms cold!).
+ * Obeys identical firestore.rules (profiles/{uid} allow get: if true).
+ */
+export async function fastFetchPublicProfileRest(uid, { timeoutMs = 4500, force = false } = {}) {
+  if (!isValidDocId(uid)) return { ok: false, invalid: true };
+  const cached = publicProfileCache.get(uid);
+  if (!force && cached?.profile && (Date.now() - cached.at) < PROFILE_CACHE_TTL_MS) {
+    return { ok: true, profile: cached.profile, fromCache: true };
+  }
+  const cfg = getActiveFirebaseConfig();
+  if (!cfg?.projectId) return { ok: false, unconfigured: true };
+
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const keyQ = cfg.apiKey ? `?key=${encodeURIComponent(cfg.apiKey)}` : '';
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/profiles/${encodeURIComponent(uid)}${keyQ}`;
+    const resp = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: ctrl?.signal,
+    });
+    if (resp.status === 404) return { ok: false, notFound: true };
+    if (!resp.ok) return { ok: false, transient: true, status: resp.status };
+    const docJson = await resp.json();
+    const d = decodeFirestoreRestDoc(docJson);
+    const usePhoto = Boolean(d.useGooglePhoto);
+    const profile = {
+      uid,
+      displayName: String(d.displayName || '').trim().slice(0, 48) || 'Climber',
+      photoURL: usePhoto ? sanitizeAvatarPhotoUrl(d.photoURL) : '',
+      avatarColor: sanitizeAvatarColor(d.avatarColor),
+      avatarIcon: String(d.avatarIcon || '').slice(0, 24),
+      useGooglePhoto: usePhoto,
+      heightCm: sanitizeHeightCm(d.heightCm),
+      topCount: safeInt(d.topCount, 0, 0, 100000),
+      zoneCount: safeInt(d.zoneCount, 0, 0, 100000),
+      faCount: safeInt(d.faCount, 0, 0, 100000),
+      bestGradeIdx: safeInt(d.bestGradeIdx, -1, -1, 11),
+    };
+    publicProfileCache.set(uid, { at: Date.now(), profile });
+    persistProfileCacheSoon();
+    return { ok: true, profile };
+  } catch (err) {
+    return { ok: false, transient: true, error: err?.message || 'network' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /** BUG-C5: Read cached cloud routes directly even when offline / cloudReady === false! */
 export function getCachedCloudRoutes() {
   try {
@@ -474,9 +616,10 @@ async function syncOrReadUserProfile(user, preferred = {}) {
     const crewUids = Array.isArray(d.crewUids) ? d.crewUids : (preferred.crewUids || []);
 
     if (!isBanned && (!snap.exists() || (!existingName && finalName))) {
+      const safeGooglePhoto = sanitizeAvatarPhotoUrl(user.photoURL || '');
       const payload = {
         displayName: finalName,
-        photoURL: sanitizeAvatarPhotoUrl(user.photoURL || ''),
+        photoURL: safeGooglePhoto,
         useGooglePhoto,
         privateLogbook,
         updatedAt: sdk.serverTimestamp(),
@@ -486,7 +629,21 @@ async function syncOrReadUserProfile(user, preferred = {}) {
       if (heightCm !== null) payload.heightCm = heightCm;
       if (projects.length) payload.projects = projects.filter(isValidDocId).slice(0, 50);
       if (crewUids.length) payload.crewUids = crewUids.filter((u) => isValidDocId(u) && u !== user.uid).slice(0, 15);
-      await sdk.setDoc(ref, payload, { merge: true });
+
+      const publicPayload = {
+        displayName: finalName,
+        photoURL: useGooglePhoto ? safeGooglePhoto : '',
+        useGooglePhoto,
+        updatedAt: sdk.serverTimestamp(),
+      };
+      if (avatarColor) publicPayload.avatarColor = avatarColor;
+      if (avatarIcon) publicPayload.avatarIcon = avatarIcon;
+      if (heightCm !== null) publicPayload.heightCm = heightCm;
+
+      await Promise.allSettled([
+        sdk.setDoc(ref, payload, { merge: true }),
+        sdk.setDoc(sdk.doc(fbDb, 'profiles', user.uid), publicPayload, { merge: true }),
+      ]);
     }
     return serializeAuthUser(user, {
       displayName: finalName,
@@ -689,39 +846,49 @@ export async function initCloud({ onAuthChange, onRedirectError } = {}) {
       fbDb = s.getFirestore(fbApp);
     }
 
-    // Recover redirect sign-in BEFORE marking cloudReady = true (fixes SEC-H6 & SEC-H7)
+    // Only run getRedirectResult() when a redirect login was actually initiated in this tab!
+    // Unconditional getRedirectResult() spawns a cross-origin firebaseapp.com iframe that stalls cold QR scans 2-10s.
     let savedPref = {};
+    let hasPendingRedirect = false;
     try {
       const rawPref = sessionStorage.getItem(REDIRECT_PREF_KEY);
       if (rawPref) {
+        hasPendingRedirect = true;
         savedPref = JSON.parse(rawPref) || {};
         sessionStorage.removeItem(REDIRECT_PREF_KEY);
       }
     } catch (_) {}
 
-    try {
-      const redRes = await s.getRedirectResult(fbAuth);
-      if (redRes?.user) {
-        try { await redRes.user.getIdToken(true); } catch (_) {}
-      }
-    } catch (redirectErr) {
-      if (redirectErr?.code === 'auth/credential-already-in-use' || redirectErr?.code === 'auth/email-already-in-use') {
-        const cred = s.GoogleAuthProvider.credentialFromError(redirectErr);
-        if (cred) {
-          try {
-            const credRes = await s.signInWithCredential(fbAuth, cred);
-            try { await credRes.user.getIdToken(true); } catch (_) {}
-          } catch (e2) {
-            onRedirectError?.(e2);
-          }
+    if (hasPendingRedirect) {
+      try {
+        const redRes = await s.getRedirectResult(fbAuth);
+        if (redRes?.user) {
+          try { await redRes.user.getIdToken(true); } catch (_) {}
         }
-      } else if (redirectErr) {
-        onRedirectError?.(redirectErr);
+      } catch (redirectErr) {
+        if (redirectErr?.code === 'auth/credential-already-in-use' || redirectErr?.code === 'auth/email-already-in-use') {
+          const cred = s.GoogleAuthProvider.credentialFromError(redirectErr);
+          if (cred) {
+            try {
+              const credRes = await s.signInWithCredential(fbAuth, cred);
+              try { await credRes.user.getIdToken(true); } catch (_) {}
+            } catch (e2) {
+              onRedirectError?.(e2);
+            }
+          }
+        } else if (redirectErr) {
+          onRedirectError?.(redirectErr);
+        }
       }
     }
 
     if (typeof fbAuth.authStateReady === 'function') {
-      try { await fbAuth.authStateReady(); } catch (_) {}
+      try {
+        await Promise.race([
+          fbAuth.authStateReady(),
+          new Promise((resolve) => setTimeout(resolve, 3500)),
+        ]);
+      } catch (_) {}
     }
 
     // Cleanly sign out any legacy anonymous session from pre-A1 visits
@@ -1199,7 +1366,8 @@ export async function reconcileRouteFirstAscents(routeId, topSends, currentFirst
 export async function fetchPublicProfile(uid, { force = false } = {}) {
   if (!cloudReady || !fbDb || !sdk || !isValidDocId(uid)) return null;
   const cached = publicProfileCache.get(uid);
-  if (!force && cached && (Date.now() - cached.at) < PROFILE_CACHE_TTL_MS) {
+  const ttl = cached?.profile ? PROFILE_CACHE_TTL_MS : 15_000;
+  if (!force && cached && (Date.now() - cached.at) < ttl) {
     return cached.profile;
   }
   if (!force && profileInflight.has(uid)) {

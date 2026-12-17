@@ -17,10 +17,10 @@
     if (appleMeta) appleMeta.content = isDark ? 'black-translucent' : 'default';
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
     var savedSurf = localStorage.getItem('open_climb_surface_v1');
-    if (savedSurf === 'solid') {
-      document.documentElement.dataset.uiSurface = 'solid';
-    } else {
+    if (savedSurf === 'glass') {
       delete document.documentElement.dataset.uiSurface;
+    } else {
+      document.documentElement.dataset.uiSurface = 'solid';
     }
 
     var qpLang = new URLSearchParams(window.location.search).get('lang');

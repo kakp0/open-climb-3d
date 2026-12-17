@@ -6,8 +6,8 @@ import {
   renderQrPngBlob,
   buildSubtleBRiverLogoSvgGroup,
   drawSubtleBRiverLogoCanvas,
-} from './qr.js?v=31';
-import { renderShareCard, getShareHeroSpec } from './share-cards.js?v=5';
+} from './qr.js?v=32';
+import { renderShareCard, getShareHeroSpec } from './share-cards.js?v=6';
 import {
   BADGE_ICONS,
   BADGE_ICON_BY_ID,
@@ -33,11 +33,12 @@ import {
   formatPodiumLabelLocalized,
   formatMedalFilterLabel,
   formatRelativeTimeLocalized,
+  formatCompactTimeLocalized,
   getBadgeColorName,
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=38';
+} from './i18n.js?v=40';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -58,6 +59,9 @@ import {
   isUserBanned,
   getAuthSession,
   getCachedCloudRoutes,
+  upsertCachedCloudRoute,
+  fastFetchPublicRouteRest,
+  fastFetchPublicProfileRest,
   linkOrSignInWithGoogle,
   signOutGoogle,
   clearCloudPersistenceOnSignOut,
@@ -93,7 +97,7 @@ import {
   adminBanUser,
   adminUnbanUser,
   fetchBannedUsers,
-} from './cloud.js?v=32';
+} from './cloud.js?v=33';
 
 // Zero-dependency Popover fallback for Safari 16 / older WebViews (zero third-party CDN!)
 const SUPPORTS_NATIVE_POPOVER =
@@ -214,7 +218,7 @@ const HOLD_ROLES = {
 const CODE_TO_ROLE = Object.fromEntries(Object.entries(HOLD_ROLES).map(([k, v]) => [v.code, k]));
 
 const PANEL_CODES = {
-  wall_A: 'A', wall_B: 'B', wall_C_left: 'Cl', wall_C: 'C',
+  campus: 'Cp', wall_A: 'A', wall_B: 'B', wall_C_left: 'Cl', wall_C: 'C',
   wall_D_left: 'Dl', wall_D_upper: 'Du', wall_D_lower: 'Dd',
   wall_D_right: 'Dr', wall_E: 'E', wall_F: 'F',
 };
@@ -222,6 +226,7 @@ const CODE_TO_PANEL = Object.fromEntries(Object.entries(PANEL_CODES).map(([k, v]
 
 const WALL_LABELS = {
   overview: 'All Walls',
+  campus: 'Wall A Left',
   wall_A: 'Wall A',
   wall_B: 'Wall B',
   wall_C_left: 'B–C Cheek',
@@ -235,6 +240,7 @@ const WALL_LABELS = {
 
 // Map panels to clean top-level gym sectors A..F (cheek walls map naturally to adjacent wall sectors)
 const PANEL_TO_SECTORS = {
+  campus: ['wall_A'],
   wall_A: ['wall_A'],
   wall_B: ['wall_B'],
   wall_C_left: ['wall_B', 'wall_C'],
@@ -341,6 +347,7 @@ const WALL_POLY_VERTS = {
 
 // Verified 0.00%-occlusion vantage azimuths & fills across 390x844 mobile & 1280x800 desktop
 const WALL_VANTAGES = {
+  campus:       { az: 170.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: null, panels: ['campus'] },
   wall_A:       { az:  81.0, el: 1.0, fillH: 0.86, fillV: 0.86, planeX: XB0, panels: ['wall_A'] },
   wall_B:       { az:  22.0, el: 1.0, fillH: 0.86, fillV: 0.88, planeX: null, panels: ['wall_B'] },
   wall_C_left:  { az: -12.0, el: 1.5, fillH: 0.84, fillV: 0.84, planeX: XB1, panels: ['wall_C_left'] },
@@ -402,7 +409,8 @@ const state = {
   spotlight: false,
   prefs: {
     gradeScale: 'jp',       // 'jp' | 'jp_v'
-    solidSurface: false,    // true = Opaque Settings-style dark/light panels instead of Liquid Glass
+    solidSurface: true,     // Default ON: Opaque Settings-style dark/light panels (toggle OFF for Liquid Glass)
+    solidSurfaceDefaultV2: true,
     spotlight: false,       // Default OFF (0% wall dimming)
     wallDim: 0,             // 0..100 (%) wall dim strength when viewing or building a climb
     wallDimOffMigrated: true,
@@ -625,6 +633,7 @@ function announce(msg) {
 /** Safe <dialog>.showModal() wrapper that cancels stale close animations & prevents InvalidStateError (BUG-H4) */
 function openModalSafe(dlg) {
   if (!dlg) return;
+  cancelSendSharePrompt({ immediate: true });
   if (typeof dlg._cancelClose === 'function') {
     dlg._cancelClose();
   }
@@ -819,6 +828,110 @@ function showToast(msg, duration = 2400, { actionLabel = null, onAction = null, 
     }, duration);
   };
   scheduleHide();
+}
+
+// ============================================================================
+// DELAYED POST-SEND SHARE ACCOMPLISHMENT PROMPT
+// ============================================================================
+const sendSharePromptState = {
+  delayTimer: null,
+  autoHideTimer: null,
+  routeId: null,
+  pendingRouteId: null,
+  kind: 'top',
+};
+
+function resolveSendShareKind(route) {
+  if (!route) return 'top';
+  const me = getCurrentIdentity();
+  if (isRouteFlashed(route.id)) return 'flash';
+  if (getUserPodiumRank(route, me.uid) === 1) return 'fa';
+  return 'top';
+}
+
+function renderSendSharePromptContent(route, kind) {
+  const emblem = document.getElementById('send-prompt-emblem');
+  const titleEl = document.getElementById('send-prompt-title');
+  const subEl = document.getElementById('send-prompt-sub');
+  if (!route || !emblem || !titleEl) return;
+  const iconName = kind === 'fa' ? 'star' : (kind === 'flash' ? 'bolt' : 'check');
+  emblem.className = `send-prompt-emblem is-${kind}`;
+  emblem.innerHTML = uiIcon(iconName, 17);
+  const titleKey = kind === 'fa'
+    ? 'sendPrompt.titleFa'
+    : (kind === 'flash' ? 'sendPrompt.titleFlash' : 'sendPrompt.titleTop');
+  titleEl.textContent = t(titleKey, { name: route.name });
+  if (subEl) subEl.textContent = t('sendPrompt.sub');
+}
+
+function cancelSendSharePrompt({ immediate = false } = {}) {
+  clearTimeout(sendSharePromptState.delayTimer);
+  clearTimeout(sendSharePromptState.autoHideTimer);
+  sendSharePromptState.delayTimer = null;
+  sendSharePromptState.autoHideTimer = null;
+  sendSharePromptState.pendingRouteId = null;
+  sendSharePromptState.routeId = null;
+  const el = document.getElementById('send-share-prompt');
+  if (!el) return;
+  if (immediate) {
+    el.removeAttribute('data-closing');
+    hidePopoverSafe(el);
+  } else {
+    closePopoverAnimated(el);
+  }
+}
+
+function showSendSharePromptNow(route) {
+  if (!route) return;
+  if (state.activeRouteId !== route.id || state.appMode !== 'climb') return;
+  if (getAscentStatus(route.id) !== 'top') return;
+  if (document.querySelector('dialog[open]')) return;
+
+  const el = document.getElementById('send-share-prompt');
+  if (!el) return;
+
+  const kind = resolveSendShareKind(route);
+  sendSharePromptState.pendingRouteId = null;
+  sendSharePromptState.routeId = route.id;
+  sendSharePromptState.kind = kind;
+  renderSendSharePromptContent(route, kind);
+
+  hideToast();
+  clearTimeout(sendSharePromptState.autoHideTimer);
+  el.removeAttribute('data-closing');
+  if (!isPopoverOpen(el)) {
+    showPopoverSafe(el);
+  }
+  announce(document.getElementById('send-prompt-title')?.textContent || '');
+
+  const scheduleAutoHide = () => {
+    clearTimeout(sendSharePromptState.autoHideTimer);
+    sendSharePromptState.autoHideTimer = setTimeout(() => {
+      if (el.matches(':hover, :focus-within')) {
+        scheduleAutoHide();
+        return;
+      }
+      cancelSendSharePrompt();
+    }, 10_000);
+  };
+  scheduleAutoHide();
+}
+
+function scheduleSendSharePrompt(route, { delayMs = 2100 } = {}) {
+  if (!route || getAscentStatus(route.id) !== 'top') return;
+  const el = document.getElementById('send-share-prompt');
+  if (el && isPopoverOpen(el) && sendSharePromptState.routeId === route.id) {
+    showSendSharePromptNow(route);
+    return;
+  }
+  clearTimeout(sendSharePromptState.delayTimer);
+  sendSharePromptState.pendingRouteId = route.id;
+  const waitMs = prefersReducedMotion() ? Math.min(delayMs, 900) : delayMs;
+  sendSharePromptState.delayTimer = setTimeout(() => {
+    sendSharePromptState.delayTimer = null;
+    const curRoute = getRouteById(route.id);
+    if (curRoute) showSendSharePromptNow(curRoute);
+  }, waitMs);
 }
 
 function haptic(pattern = 10) {
@@ -1215,6 +1328,10 @@ function applyLanguage(lang, { persist = true, announceSwitch = false } = {}) {
     openClimberModal(state.climberProfileUid, {}, { fromRouteId: state.climberReturnToRouteId, returnTo: state.climberReturnTo });
   }
   if (document.getElementById('pulse-modal')?.open) renderPulseModalBody(false);
+  if (sendSharePromptState.routeId) {
+    const spRoute = getRouteById(sendSharePromptState.routeId);
+    if (spRoute) renderSendSharePromptContent(spRoute, resolveSendShareKind(spRoute));
+  }
   if (document.getElementById('warmup-modal')?.open) renderWarmupModalBody();
   if (document.getElementById('admin-modal')?.open) renderAdminModalBody();
 
@@ -1430,22 +1547,29 @@ function loadLocalStore() {
     }
   } catch (_) {}
 
-  let migratedWallDim = false;
+  let migratedPrefs = false;
+  let savedSurf = null;
   try {
-    const savedSurf = localStorage.getItem(SURFACE_KEY);
-    if (savedSurf === 'solid') state.prefs.solidSurface = true;
+    savedSurf = localStorage.getItem(SURFACE_KEY);
+    if (savedSurf === 'glass') state.prefs.solidSurface = false;
+    else if (savedSurf === 'solid') state.prefs.solidSurface = true;
   } catch (_) {}
 
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
     if (p && typeof p === 'object') {
       if (p.gradeScale === 'jp' || p.gradeScale === 'jp_v') state.prefs.gradeScale = p.gradeScale;
-      if (typeof p.solidSurface === 'boolean') state.prefs.solidSurface = p.solidSurface;
+      if (!p.solidSurfaceDefaultV2 && savedSurf !== 'glass') {
+        state.prefs.solidSurface = true;
+        migratedPrefs = true;
+      } else if (typeof p.solidSurface === 'boolean') {
+        state.prefs.solidSurface = p.solidSurface;
+      }
       if (!p.wallDimOffMigrated && p.spotlight === true && (p.wallDim === undefined || p.wallDim === 25)) {
         // Migrate untouched factory default (25% ON) to new factory default (OFF / 0%)
         state.prefs.spotlight = false;
         state.prefs.wallDim = 0;
-        migratedWallDim = true;
+        migratedPrefs = true;
       } else {
         if (typeof p.spotlight === 'boolean') state.prefs.spotlight = p.spotlight;
         if (typeof p.wallDim === 'number' && Number.isFinite(p.wallDim)) {
@@ -1457,10 +1581,11 @@ function loadLocalStore() {
       if (typeof p.haptics === 'boolean') state.prefs.haptics = p.haptics;
     }
   } catch (_) {}
+  state.prefs.solidSurfaceDefaultV2 = true;
   state.prefs.wallDimOffMigrated = true;
   state.spotlight = Boolean(state.prefs.spotlight && state.prefs.wallDim > 0);
   applySurfacePreference(state.prefs.solidSurface, false);
-  if (migratedWallDim) savePrefs();
+  if (migratedPrefs) savePrefs();
 
   try {
     const g = JSON.parse(localStorage.getItem(GUEST_KEY) || 'null');
@@ -3808,6 +3933,9 @@ function renderFlatStrip() {
   inner.id = 'flat-strip-inner';
 
   const columns = [
+    ...((panelRuntime.campus?.holds?.length || 0) > 0
+      ? [{ id: 'col_campus', label: getWallLabel('campus'), panels: [['campus', wallH]] }]
+      : []),
     { id: 'col_wall_A',       label: getWallLabel('wall_A'),       panels: [['wall_A', wallH]] },
     { id: 'col_wall_B',       label: getWallLabel('wall_B'),       panels: [['wall_B', wallH]] },
     { id: 'col_wall_C_left',  label: getWallLabel('wall_C_left'),  panels: [['wall_C_left', wallH]] },
@@ -3959,6 +4087,8 @@ function setAppMode(mode) {
   });
 }
 
+let pinnedDeepRoute = null;
+
 function clearClimbUrlQuery() {
   try {
     const u = new URL(window.location.href);
@@ -3970,9 +4100,23 @@ function clearClimbUrlQuery() {
   } catch (_) {}
 }
 
-function enterSpatialMode({ flyToCurrentWall = false, refreshList = false } = {}) {
+function clearClimberUrlQuery() {
+  try {
+    const u = new URL(window.location.href);
+    if (u.searchParams.has('climber')) {
+      u.searchParams.delete('climber');
+      window.history.replaceState(null, '', u.pathname + (u.searchParams.toString() ? `?${u.searchParams.toString()}` : '') + u.hash);
+    }
+  } catch (_) {}
+}
+
+function enterSpatialMode({ flyToCurrentWall = false, refreshList = false, preserveQuery = false } = {}) {
   cancelRouteReveal();
-  clearClimbUrlQuery();
+  cancelSendSharePrompt();
+  if (!preserveQuery) {
+    pinnedDeepRoute = null;
+    clearClimbUrlQuery();
+  }
   const hadHolds = Object.keys(state.selected).length > 0;
   const wasSetting = state.settingMode;
   liveDragSheetOffsetPx = null;
@@ -3988,9 +4132,13 @@ function enterSpatialMode({ flyToCurrentWall = false, refreshList = false } = {}
   }
 }
 
-function enterBrowseMode({ flyToCurrentWall = true, refreshList = false } = {}) {
+function enterBrowseMode({ flyToCurrentWall = true, refreshList = false, preserveQuery = false } = {}) {
   cancelRouteReveal();
-  clearClimbUrlQuery();
+  cancelSendSharePrompt();
+  if (!preserveQuery) {
+    pinnedDeepRoute = null;
+    clearClimbUrlQuery();
+  }
   const hadHolds = Object.keys(state.selected).length > 0;
   const wasSetting = state.settingMode;
   liveDragSheetOffsetPx = null;
@@ -4010,6 +4158,7 @@ function enterBrowseMode({ flyToCurrentWall = true, refreshList = false } = {}) 
 function enterClimbMode(route, { fly = true, slideDir = 0 } = {}) {
   if (!route) return;
   cancelRouteReveal();
+  cancelSendSharePrompt();
   if (state.warmupQueue.length > 0 && !state.warmupQueue.includes(route.id)) {
     exitWarmupLadder();
   }
@@ -4863,6 +5012,7 @@ function enterSetterMode(routeToEdit = null, { keepDraftPrefs = false } = {}) {
     showToast(t('toast.permissionDenied'), 2600);
     return;
   }
+  cancelSendSharePrompt({ immediate: true });
   dismissHoldLookup();
   state.savedSnapshot = {
     prevMode: state.appMode,
@@ -5016,12 +5166,25 @@ function triggerBlobDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/** Canonical minimal base URL (strips /index.html, query & hash so QR codes are shortest & skip 301 redirects) */
+function getCanonicalShareBaseUrl() {
+  const u = new URL(window.location.href);
+  u.search = '';
+  u.hash = '';
+  if (u.pathname.endsWith('/index.html')) {
+    u.pathname = u.pathname.slice(0, -'index.html'.length);
+  }
+  return u;
+}
+
 function encodeRouteToUrl(routeObj) {
-  const url = new URL(window.location.href);
-  url.hash = '';
+  const url = getCanonicalShareBaseUrl();
   // Cloud climbs use clean short ?c=<id> links — eliminates duplicate local imports AND Japanese QR overflow! (FIX-1)
-  if (routeObj.source === 'cloud' && routeObj.id) {
-    url.search = `?c=${encodeURIComponent(routeObj.id)}`;
+  const cloudDocId = (routeObj.source === 'cloud' && isValidDocId(routeObj.id))
+    ? routeObj.id
+    : (isValidDocId(routeObj.cloudId) ? routeObj.cloudId : '');
+  if (cloudDocId) {
+    url.search = `?c=${encodeURIComponent(cloudDocId)}`;
     return url.toString();
   }
 
@@ -5050,14 +5213,24 @@ function encodeRouteToUrl(routeObj) {
     let bin = '';
     for (const b of bytes) bin += String.fromCharCode(b);
     const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const u = new URL(window.location.href);
-    u.search = '';
+    const u = getCanonicalShareBaseUrl();
     u.hash = 'r=' + b64;
     return u.toString();
   };
   let out = buildUrl(true);
   if (new TextEncoder().encode(out).length > 440) out = buildUrl(false);
   return out;
+}
+
+function resolveDecodedHoldId(pid, num) {
+  const padded = `${pid}_${String(num).padStart(3, '0')}`;
+  const raw = `${pid}_${num}`;
+  const pHolds = state.data?.panels?.[pid]?.holds;
+  if (Array.isArray(pHolds)) {
+    if (pHolds.some((h) => h.id === padded)) return padded;
+    if (pHolds.some((h) => h.id === raw)) return raw;
+  }
+  return padded;
 }
 
 function decodeRouteFromHash() {
@@ -5083,7 +5256,7 @@ function decodeRouteFromHash() {
       const role = Object.hasOwn(CODE_TO_ROLE, rc) ? CODE_TO_ROLE[rc] : 'hold';
       const num = parseInt(idxStr, 10);
       if (pid && Number.isInteger(num) && num >= 0 && num <= 9999) {
-        holds[`${pid}_${String(num).padStart(3, '0')}`] = role;
+        holds[resolveDecodedHoldId(pid, num)] = role;
         holdCount++;
       }
     }
@@ -5864,9 +6037,8 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
 
   if (state.shareSessionMode) {
     const sess = buildLogbookShareStats({ todayOnly: Boolean(state.shareSessionTodayOnly) });
-    const gymUrl = new URL(window.location.href);
+    const gymUrl = getCanonicalShareBaseUrl();
     gymUrl.search = me.isVerifiedCloud && me.uid ? `?climber=${encodeURIComponent(me.uid)}` : '';
-    gymUrl.hash = '';
     return renderShareCard(canvas, {
       style: state.cardStyle,
       ratio: state.cardRatio,
@@ -6086,10 +6258,26 @@ function openRouteShareModal(route, { postPublish = false, skipOpen = false, ini
   requestAnimationFrame(() => activateShareMode(state.shareMode, true));
 }
 
+let _ensuredPublicProfileUid = '';
+function ensureMyPublicProfileSyncedQuietly(me) {
+  if (!me?.isVerifiedCloud || !me.uid || !isCloudReady() || _ensuredPublicProfileUid === me.uid) return;
+  _ensuredPublicProfileUid = me.uid;
+  const stats = computeMyProfileStats();
+  saveUserProfileToCloud({
+    displayName: me.name || 'Climber',
+    avatarColor: me.avatarColor || '',
+    avatarIcon: me.avatarIcon || 'initials',
+    useGooglePhoto: Boolean(me.useGooglePhoto),
+    privateLogbook: Boolean(me.privateLogbook),
+    heightCm: me.heightCm ?? null,
+    stats,
+  }).catch(() => { _ensuredPublicProfileUid = ''; });
+}
+
 /** Populate the shared #spane-qr pane with the signed-in climber's Profile QR (?climber=<uid>) */
 function populateProfileQrPane(me) {
-  const u = new URL(window.location.href);
-  u.hash = '';
+  ensureMyPublicProfileSyncedQuietly(me);
+  const u = getCanonicalShareBaseUrl();
   u.search = `?climber=${encodeURIComponent(me.uid)}`;
   const url = u.toString();
 
@@ -6169,6 +6357,7 @@ async function openProfileShareQrModal() {
 
 /** Open Today's Session or Full Logbook Share Card directly from Profile */
 function openTodaySessionShareCard({ todayOnly = true } = {}) {
+  ensureMyPublicProfileSyncedQuietly(getCurrentIdentity());
   state.qrPostPublish = false;
   state.shareRouteObj = null;
   state.shareSessionMode = true;
@@ -6402,6 +6591,7 @@ function mergeCloudRoutes(cloudList) {
   const byId = new Map();
   const humanCloud = (Array.isArray(cloudList) ? cloudList : []).filter(isHumanRoute);
   const cloudIds = new Set(humanCloud.map((cr) => cr.id));
+  const activeRouteBefore = state.appMode === 'climb' ? getActiveRoute() : null;
   for (const r of state.routes) {
     if (!isHumanRoute(r)) continue;
     // Strip legacy shared_* local duplicates if the live cloud climb is present (FIX-1)
@@ -6409,6 +6599,13 @@ function mergeCloudRoutes(cloudList) {
     if (r.source !== 'cloud') byId.set(r.id, r);
   }
   for (const cr of humanCloud) byId.set(cr.id, cr);
+  // NEVER drop a freshly deep-linked (?c=) or currently-open climb when merging a stale 60-min cache!
+  if (pinnedDeepRoute?.id && !byId.has(pinnedDeepRoute.id) && !pinnedDeepRoute.isHidden) {
+    byId.set(pinnedDeepRoute.id, pinnedDeepRoute);
+  }
+  if (activeRouteBefore?.source === 'cloud' && activeRouteBefore.id && !byId.has(activeRouteBefore.id) && !activeRouteBefore.isHidden) {
+    byId.set(activeRouteBefore.id, activeRouteBefore);
+  }
   state.routes = sortRoutes([...byId.values()]);
   rebuildRouteIndex();
   rebuildHoldUsageMap();
@@ -6418,11 +6615,20 @@ function mergeCloudRoutes(cloudList) {
     if (!getActiveRoute()) enterBrowseMode({ flyToCurrentWall: false });
     else renderClimbView();
   }
+  // If a deep-linked ?climber= modal opened before the catalog finished hydrating, refresh its sets/sends now!
+  if (document.getElementById('climber-modal')?.open && state.climberProfileUid) {
+    const cachedProf = state.profileCache.get(state.climberProfileUid) || {};
+    openClimberModal(state.climberProfileUid, cachedProf, {
+      fromRouteId: state.climberReturnToRouteId,
+      returnTo: state.climberReturnTo,
+    });
+  }
 }
 
 /** Upsert a single deep-linked cloud route WITHOUT wiping the rest of the cloud catalog! (FIX-1) */
 function upsertCloudRoute(liveRoute) {
   if (!liveRoute || !liveRoute.id || !isHumanRoute(liveRoute)) return;
+  upsertCachedCloudRoute(liveRoute);
   const idx = state.routes.findIndex((r) => r.id === liveRoute.id);
   if (idx >= 0) state.routes[idx] = liveRoute;
   else state.routes.push(liveRoute);
@@ -6819,6 +7025,9 @@ function handleKyuTrayVote(route, kIdx, clickedChipEl) {
   kyuTrayState.timer = setTimeout(() => {
     setKyuTrayOpen(false, { resetDismissed: true });
     updateGradeVoteCapsules(route, { landPop: true });
+    if (sendSharePromptState.pendingRouteId === route.id) {
+      scheduleSendSharePrompt(route, { delayMs: 650 });
+    }
   }, beatMs);
 }
 
@@ -7145,7 +7354,8 @@ async function toggleAscent(kind, evt = null) {
   }
 
   if (next === 'top') {
-    if (route.source === 'cloud' && !me.isVerifiedCloud) {
+    const isGuestCloud = route.source === 'cloud' && !me.isVerifiedCloud;
+    if (isGuestCloud) {
       showToast(t('auth.localSavedSignInHint'), 3800, {
         actionLabel: t('auth.googleSignInNow'),
         onAction: () => triggerGoogleLinkFlow(),
@@ -7162,9 +7372,14 @@ async function toggleAscent(kind, evt = null) {
             : '';
       showToast(t('toast.topped', { name: route.name, badge }), 2400);
     }
+    if (prev !== 'top') {
+      scheduleSendSharePrompt(route, { delayMs: isGuestCloud ? 3000 : 2100 });
+    }
   } else if (next === 'zone') {
+    cancelSendSharePrompt();
     showToast(t('toast.zoned', { name: route.name }), 1500);
   } else {
+    cancelSendSharePrompt();
     showToast(t('toast.clearedAscent'), 1200);
   }
 
@@ -7334,7 +7549,22 @@ async function toggleFlash() {
   }
   markRouteListsDirty();
   markAccountStatsDirty();
-  showToast(nextFlash ? t('toast.flashOn') : t('toast.flashOff'), 1500);
+  const promptEl = document.getElementById('send-share-prompt');
+  const promptAlreadyOpenHere = Boolean(promptEl && isPopoverOpen(promptEl) && sendSharePromptState.routeId === route.id);
+  if (nextFlash) {
+    if (promptAlreadyOpenHere) {
+      showSendSharePromptNow(route);
+    } else {
+      showToast(t('toast.flashOn'), 1500);
+      scheduleSendSharePrompt(route, { delayMs: 1600 });
+    }
+  } else {
+    if (promptAlreadyOpenHere) {
+      renderSendSharePromptContent(route, resolveSendShareKind(route));
+    } else {
+      showToast(t('toast.flashOff'), 1500);
+    }
+  }
 
   const meCheck = getCurrentIdentity();
   if (isCloudReady() && meCheck.isVerifiedCloud && !meCheck.isBanned) {
@@ -9339,7 +9569,9 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null, re
         : t('climber.backAscents');
   }
 
-  const displayName = (isMe ? me.name : fallbackInfo.name) || t('profile.climberFallback');
+  const fbName = fallbackInfo.displayName || fallbackInfo.name || '';
+  const fbPhoto = fallbackInfo.photoURL || fallbackInfo.photo || '';
+  const displayName = (isMe ? me.name : fbName) || t('profile.climberFallback');
   const initialColor = isMe ? me.avatarColor : (fallbackInfo.avatarColor || '');
   const climberBand = document.getElementById('climber-identity-band');
   if (climberBand) {
@@ -9348,21 +9580,30 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null, re
   }
   document.getElementById('climber-modal-title').textContent = isMe ? t('climber.titleMe') : t('climber.title');
   document.getElementById('climber-name').textContent = displayName;
-  document.getElementById('climber-role-sub').textContent = isMe ? t('climber.subMe') : t('climber.subOther');
-  syncClimberPinButton(uid, displayName, { allowPin: Boolean(fallbackInfo.name) });
+  const initSubBits = [];
+  if (typeof fallbackInfo.bestGradeIdx === 'number' && fallbackInfo.bestGradeIdx >= 0) {
+    initSubBits.push(t('climber.subBest', { grade: formatGradeText(getGradeInfo(fallbackInfo.bestGradeIdx)) }));
+  }
+  if (fallbackInfo.heightCm) {
+    initSubBits.push(t('profile.heightDisplay', { cm: fallbackInfo.heightCm }));
+  }
+  document.getElementById('climber-role-sub').textContent = initSubBits.length
+    ? initSubBits.join(' · ')
+    : (isMe ? t('climber.subMe') : t('climber.subOther'));
+  syncClimberPinButton(uid, displayName, { allowPin: Boolean(fbName) });
   syncClimberAdminBar(uid, displayName);
   renderAvatarBadge(document.getElementById('climber-avatar'), {
     name: displayName,
-    photo: isMe ? me.photo : (fallbackInfo.photo || ''),
+    photo: isMe ? me.photo : fbPhoto,
     avatarColor: initialColor,
     avatarIcon: isMe ? me.avatarIcon : (fallbackInfo.avatarIcon || 'initials'),
-    useGooglePhoto: isMe ? me.useGooglePhoto : Boolean(fallbackInfo.photo),
+    useGooglePhoto: isMe ? me.useGooglePhoto : Boolean(fallbackInfo.useGooglePhoto && fbPhoto),
   });
 
   // Populate Set Climbs immediately from loaded catalog!
   const setRoutes = state.routes.filter((r) =>
     (uid && r.setterUid === uid) ||
-    (!uid && fallbackInfo.name && r.setterName === fallbackInfo.name)
+    (!uid && fbName && r.setterName === fbName)
   );
   const faCountLocal = uid
     ? state.routes.filter((r) => r.source === 'cloud' && r.firstAscents?.[0]?.uid === uid).length
@@ -9375,8 +9616,10 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null, re
     : 0;
 
   document.getElementById('climber-sets').textContent = String(setRoutes.length);
-  document.getElementById('climber-fas').textContent = String(faCountLocal);
-  document.getElementById('climber-tops').textContent = isMe ? String(computeMyProfileStats().topCount) : '—';
+  document.getElementById('climber-fas').textContent = String(Math.max(faCountLocal, Number(fallbackInfo.faCount) || 0));
+  document.getElementById('climber-tops').textContent = isMe
+    ? String(computeMyProfileStats().topCount)
+    : (typeof fallbackInfo.topCount === 'number' ? String(fallbackInfo.topCount) : '—');
 
   const medalRibbon = document.getElementById('climber-medal-ribbon');
   const renderClimberMedals = (flashes = 0) => {
@@ -9427,10 +9670,14 @@ async function openClimberModal(uid, fallbackInfo = {}, { fromRouteId = null, re
   sendsList.innerHTML = '';
   sendsList.hidden = true;
   sendsEmpty.hidden = true;
-  sendsLoading.hidden = !(uid && isCloudReady());
+  const cloudPendingForSends = Boolean(uid && isCloudConfigured() && !isCloudReady());
+  sendsLoading.hidden = !(uid && (isCloudReady() || cloudPendingForSends));
 
   openModalSafe(dlg);
   requestAnimationFrame(() => activateClimberTab(state.climberTab, true));
+
+  // If opened instantaneously via REST before Firebase SDK connects, keep sends spinner until mergeCloudRoutes refreshes!
+  if (cloudPendingForSends) return;
 
   // Lazy-fetch public profile & recent sends in parallel
   let pubProfile = null;
@@ -11743,8 +11990,34 @@ async function confirmSaveRoute({ setNext = false } = {}) {
 }
 
 // ============================================================================
-// GYM PULSE (IDEA-15), BROKEN HOLD REPORTS & ADMIN STUDIO (IDEA-13)
+// B-RIVER VENUE & ACTIVITY FEED (Living Brand Pill), HOLD REPORTS & ADMIN STUDIO
 // ============================================================================
+function updateVenueSummaryBar(todayCount = 0) {
+  const txtEl = document.getElementById('venue-summary-text');
+  const overviewBtn = document.getElementById('venue-overview-btn');
+  const isAdm = getCurrentIdentity().isAdmin;
+  const visibleClimbs = state.routes.filter((r) => !r.isHidden || isAdm).length;
+  if (txtEl) {
+    const base = `<strong>${escapeHtml(formatClimbCount(visibleClimbs))}</strong>`;
+    txtEl.innerHTML = todayCount > 0
+      ? `${base} · ${escapeHtml(t('pulse.todayCount', { n: todayCount }))}`
+      : base;
+  }
+  if (overviewBtn) {
+    const canOverview = state.wallFilter !== 'overview' || state.focusedKey !== 'overview' || state.userOrbited;
+    overviewBtn.hidden = !canOverview;
+  }
+}
+
+function getActivityTimeBucket(epochMs, startOfTodayMs) {
+  const ts = toEpochMs(epochMs);
+  if (!ts) return 'earlier';
+  if (ts >= startOfTodayMs) return 'today';
+  if (ts >= startOfTodayMs - 86_400_000) return 'yesterday';
+  if (ts >= startOfTodayMs - 6 * 86_400_000) return 'week';
+  return 'earlier';
+}
+
 async function renderPulseModalBody(force = false) {
   const loading = document.getElementById('pulse-loading');
   const listEl = document.getElementById('pulse-list');
@@ -11754,6 +12027,7 @@ async function renderPulseModalBody(force = false) {
   const reqId = ++state.pulseReqId;
   emptyEl.hidden = true;
   loading.hidden = !isCloudReady();
+  updateVenueSummaryBar(0);
 
   const events = [];
   const isAdm = getCurrentIdentity().isAdmin;
@@ -11802,61 +12076,119 @@ async function renderPulseModalBody(force = false) {
   // Clear AFTER awaits so rapid double-clicks on Refresh can never duplicate rows! (BUG-H7)
   listEl.innerHTML = '';
   const shown = events.slice(0, 20);
+
+  const nowDt = new Date();
+  const startOfTodayMs = new Date(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate()).getTime();
+  const todayCount = shown.filter((ev) => toEpochMs(ev.at) >= startOfTodayMs).length;
+  updateVenueSummaryBar(todayCount);
+
   if (!shown.length) {
     emptyEl.hidden = false;
     return;
   }
 
   const dlg = document.getElementById('pulse-modal');
+  const isJa = getLang() === 'ja';
+  const bucketOrder = [
+    { key: 'today', label: t('pulse.secToday'), items: [] },
+    { key: 'yesterday', label: t('pulse.secYesterday'), items: [] },
+    { key: 'week', label: t('pulse.secWeek'), items: [] },
+    { key: 'earlier', label: t('pulse.secEarlier'), items: [] },
+  ];
+  const bucketMap = new Map(bucketOrder.map((b) => [b.key, b]));
   for (const ev of shown) {
-    const g = getGradeInfo(ev.route.gradeIndex);
-    const verb = ev.kind === 'fa'
-      ? t('pulse.fa')
-      : ev.kind === 'flash'
-        ? t('pulse.flashed')
-        : ev.kind === 'new'
-          ? t('pulse.newClimb')
-          : t('pulse.topped');
-    const when = formatRelativeTime(ev.at);
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'route-row-btn';
-    const av = document.createElement('span');
-    av.className = 'avatar-dot is-sm';
-    av.setAttribute('aria-hidden', 'true');
-    renderAvatarBadge(av, ev.prof);
+    const bk = getActivityTimeBucket(ev.at, startOfTodayMs);
+    bucketMap.get(bk).items.push(ev);
+  }
 
-    const main = document.createElement('span');
-    main.className = 'route-row-main';
-    const rail = document.createElement('span');
-    rail.className = `maps-grade-rail ${g.cls}`;
-    rail.setAttribute('aria-hidden', 'true');
-    const txt = document.createElement('span');
-    txt.className = 'route-row-text';
-    const evBadge = ev.kind === 'fa'
-      ? ` <span class="row-inline-meta is-medal-1">${uiIcon('star', 11)}</span>`
-      : ev.kind === 'flash'
-        ? ` <span class="row-inline-meta is-flash">${uiIcon('bolt', 11)}</span>`
-        : '';
-    txt.innerHTML = `
-      <span class="route-row-name">${escapeHtml(ev.who)} ${escapeHtml(verb)}${evBadge}</span>
-      <span class="route-row-sub"><span class="pulse-grade-lbl ${g.cls}">${escapeHtml(formatGradeText(g))}</span> · ${escapeHtml(ev.route.name)} · ${escapeHtml(getWallLabel(ev.route.focus))}</span>
-    `;
-    main.append(rail, av, txt);
+  for (const group of bucketOrder) {
+    if (!group.items.length) continue;
+    const sec = document.createElement('section');
+    sec.className = 'venue-feed-group';
+    const head = document.createElement('h3');
+    head.className = 'venue-feed-sec-label';
+    head.textContent = group.label;
+    const ul = document.createElement('ul');
+    ul.className = 'venue-feed-card';
 
-    const trail = document.createElement('span');
-    trail.className = 'route-row-trail';
-    trail.innerHTML = `${when ? `<span class="pulse-time-tag">${escapeHtml(when)}</span>` : ''}${uiIcon('chevR', 14)}`;
-    btn.append(main, trail);
-    btn.addEventListener('click', () => jumpToClimbFromModal(dlg, ev.route));
-    li.appendChild(btn);
-    listEl.appendChild(li);
+    for (const ev of group.items) {
+      const g = getGradeInfo(ev.route.gradeIndex);
+      const verb = ev.kind === 'fa'
+        ? t('pulse.fa')
+        : ev.kind === 'flash'
+          ? t('pulse.flashed')
+          : ev.kind === 'new'
+            ? t('pulse.newClimb')
+            : t('pulse.topped');
+      const when = formatCompactTimeLocalized(ev.at, toEpochMs);
+
+      const li = document.createElement('li');
+      li.className = 'venue-feed-item';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'venue-feed-row';
+
+      const avWrap = document.createElement('span');
+      avWrap.className = 'venue-feed-av-wrap';
+      avWrap.setAttribute('aria-hidden', 'true');
+      const av = document.createElement('span');
+      av.className = 'avatar-dot';
+      renderAvatarBadge(av, ev.prof);
+      avWrap.appendChild(av);
+
+      if (ev.kind === 'fa' || ev.kind === 'flash' || ev.kind === 'new') {
+        const pip = document.createElement('span');
+        pip.className = `venue-feed-pip is-${ev.kind}`;
+        const pipIcon = ev.kind === 'fa' ? 'star' : (ev.kind === 'flash' ? 'bolt' : 'plus');
+        pip.innerHTML = uiIcon(pipIcon, 9);
+        avWrap.appendChild(pip);
+      }
+
+      const mid = document.createElement('span');
+      mid.className = 'venue-feed-mid';
+      const actorVerbHtml = isJa
+        ? `<strong class="venue-feed-actor">${escapeHtml(ev.who)}</strong>${escapeHtml(verb)}`
+        : `<strong class="venue-feed-actor">${escapeHtml(ev.who)}</strong> ${escapeHtml(verb)}`;
+      mid.innerHTML = `
+        <span class="venue-feed-top">
+          <span class="venue-feed-actor-line">${actorVerbHtml}</span>
+          ${when ? `<span class="venue-feed-time">${escapeHtml(when)}</span>` : ''}
+        </span>
+        <span class="venue-feed-sub">
+          <span class="venue-grade-dot ${g.cls}" aria-hidden="true"></span>
+          <span class="venue-grade-lbl ${g.cls}">${escapeHtml(formatGradeText(g))}</span>
+          <span class="venue-route-nm">${escapeHtml(ev.route.name)}</span>
+          <span>· ${escapeHtml(getWallLabel(ev.route.focus))}</span>
+        </span>
+      `;
+
+      const chev = document.createElement('span');
+      chev.className = 'venue-feed-chev';
+      chev.setAttribute('aria-hidden', 'true');
+      chev.innerHTML = uiIcon('chevR', 14);
+
+      btn.append(avWrap, mid, chev);
+      btn.addEventListener('click', () => jumpToClimbFromModal(dlg, ev.route));
+      li.appendChild(btn);
+      ul.appendChild(li);
+    }
+
+    sec.append(head, ul);
+    listEl.appendChild(sec);
   }
 }
 
 function openPulseModal() {
   const dlg = document.getElementById('pulse-modal');
+  const brandBtn = document.getElementById('brand-home-btn');
+  if (dlg && !dlg._venueExpandedBound) {
+    dlg._venueExpandedBound = true;
+    dlg.addEventListener('close', () => {
+      document.getElementById('brand-home-btn')?.setAttribute('aria-expanded', 'false');
+    });
+  }
+  if (brandBtn) brandBtn.setAttribute('aria-expanded', 'true');
+  updateVenueSummaryBar(0);
   openModalSafe(dlg);
   renderPulseModalBody(false);
 }
@@ -12499,7 +12831,7 @@ function initClimbDockSwipe() {
 
 let pendingAfterLangClose = null;
 
-function initFirstVisitLanguagePrompt() {
+function initFirstVisitLanguagePrompt({ skipPrompt = false } = {}) {
   const dlg = document.getElementById('lang-modal');
   const form = document.getElementById('lang-picker-form');
   if (!dlg || !form) return;
@@ -12526,7 +12858,8 @@ function initFirstVisitLanguagePrompt() {
     }
   });
 
-  if (!hasStoredLang()) {
+  // Never block scanned QR deep links (?c= / #r= / ?climber=) behind a language modal wall!
+  if (!hasStoredLang() && !skipPrompt) {
     requestAnimationFrame(() => {
       openModalSafe(dlg);
     });
@@ -12562,6 +12895,17 @@ async function boot() {
   const rawClimberUid = (params.get('climber') || '').trim();
   const urlClimberUid = isValidDocId(rawClimberUid) ? rawClimberUid : '';
 
+  // Kick off zero-SDK Firestore REST single-doc fetches at t=0ms IN PARALLEL with gym_data.json!
+  const cachedForDeep = urlCloudRouteId
+    ? getCachedCloudRoutes().find((r) => r.id === urlCloudRouteId) || null
+    : null;
+  const fastRoutePromise = (urlCloudRouteId && !cachedForDeep)
+    ? fastFetchPublicRouteRest(urlCloudRouteId, { timeoutMs: 4500 })
+    : null;
+  const fastProfilePromise = urlClimberUid
+    ? fastFetchPublicProfileRest(urlClimberUid, { timeoutMs: 4500 })
+    : null;
+
   let initialWall = Object.hasOwn(URL_WALL_MAP, urlWallParam) ? URL_WALL_MAP[urlWallParam] : null;
   if (!initialWall) {
     if (state.prefs.startWall === 'last') {
@@ -12577,35 +12921,70 @@ async function boot() {
 
   // BUG-C4: Gracefully survive gym_data.json failure so Profile/Settings & Retry still work!
   let gymDataLoaded = false;
-  try {
-    const resp = await fetch(`./gym_data.json?${ASSET_VER}`);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const parsed = await resp.json();
-    if (!parsed || typeof parsed !== 'object' || !parsed.panels) throw new Error('Invalid gym_data.json');
-    state.data = parsed;
-    gymDataLoaded = true;
-  } catch (err) {
-    console.error('gym_data.json load failed:', err);
-    state.data = { panels: {} };
-    showToast(t('toast.loadError', { msg: err?.message || 'Offline' }), 0, {
-      actionLabel: t('toast.loadRetryBtn'),
-      onAction: () => window.location.reload(),
-    });
-  }
+  const gymDataPromise = (async () => {
+    try {
+      const resp = await fetch(`./gym_data.json?${ASSET_VER}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const parsed = await resp.json();
+      if (!parsed || typeof parsed !== 'object' || !parsed.panels) throw new Error('Invalid gym_data.json');
+      state.data = parsed;
+      gymDataLoaded = true;
+    } catch (err) {
+      console.error('gym_data.json load failed:', err);
+      state.data = { panels: {} };
+      showToast(t('toast.loadError', { msg: err?.message || 'Offline' }), 0, {
+        actionLabel: t('toast.loadRetryBtn'),
+        onAction: () => window.location.reload(),
+      });
+    }
+  })();
+
+  // Race fast REST deep-link (normally ~180ms!) alongside gym_data.json so first paint lands DIRECTLY on the climb/profile!
+  let fastRouteRes = null;
+  let fastProfileRes = null;
+  const raceTimeout = (p, ms) => p ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]) : Promise.resolve(null);
+  [, fastRouteRes, fastProfileRes] = await Promise.all([
+    gymDataPromise,
+    raceTimeout(fastRoutePromise, 1400),
+    raceTimeout(fastProfilePromise, 1400),
+  ]);
 
   const shared = decodeRouteFromHash();
-  const priorityWall = shared?.focus || initialWall;
-  if (gymDataLoaded) {
-    loadGymInto3DProgressive(state.data, priorityWall);
-  }
-
   loadInitialRoutes();
   renderAccountUI();
   syncPreferencesUI();
 
   const pendingCloudId = urlCloudRouteId || shared?.cloudId || null;
+  let deepRouteResolved = false;
+  let deepProfileOpened = false;
 
-  if (shared) {
+  const openResolvedDeepRoute = (liveRoute, { fly = true } = {}) => {
+    if (!liveRoute) return false;
+    pinnedDeepRoute = liveRoute;
+    deepRouteResolved = true;
+    if (shared && shared.id !== liveRoute.id) {
+      state.routes = state.routes.filter((r) => r.id !== shared.id);
+    }
+    upsertCloudRoute(liveRoute);
+    activateCategoryTab(liveRoute.category, true);
+    renderRouteLists();
+    enterClimbMode(liveRoute, { fly });
+    return true;
+  };
+
+  // Resolve immediate climb route (from local cache, fast REST, or #r= hash!) BEFORE streaming 3D textures
+  const immediateCloudRoute = fastRouteRes?.ok
+    ? fastRouteRes.route
+    : (pendingCloudId ? (getRouteById(pendingCloudId) || cachedForDeep) : null);
+
+  const priorityWall = immediateCloudRoute?.focus || shared?.focus || initialWall;
+  if (gymDataLoaded) {
+    loadGymInto3DProgressive(state.data, priorityWall);
+  }
+
+  if (immediateCloudRoute) {
+    openResolvedDeepRoute(immediateCloudRoute, { fly: true });
+  } else if (shared) {
     const existing = getRouteById(pendingCloudId || shared.id);
     const targetRoute = existing || shared;
     // MED-4: Keep transient #r= shared climbs in memory only — never auto-poison localStorage!
@@ -12619,15 +12998,64 @@ async function boot() {
     showToast(t('toast.openedShared', { name: targetRoute.name, grade: formatGradeText(getGradeInfo(targetRoute.gradeIndex)) }), 2400);
   } else {
     setWallFilter(initialWall, { fly: false, instantThumb: true });
+    const keepDeepQuery = Boolean(pendingCloudId || urlClimberUid);
     if (isDesktopLayout()) {
-      enterBrowseMode({ flyToCurrentWall: false, refreshList: true });
+      enterBrowseMode({ flyToCurrentWall: false, refreshList: true, preserveQuery: keepDeepQuery });
     } else {
-      enterSpatialMode({ flyToCurrentWall: false, refreshList: true });
+      enterSpatialMode({ flyToCurrentWall: false, refreshList: true, preserveQuery: keepDeepQuery });
     }
     requestAnimationFrame(() => {
       updateCameraTargetOffset(true);
       flyCameraTo(initialWall, { duration: 1 });
       syncAllLiquidThumbs(true);
+    });
+    if (pendingCloudId && fastRouteRes?.notFound) {
+      deepRouteResolved = true;
+      showToast(t('toast.routeNotFound'), 3200);
+    } else if (pendingCloudId) {
+      showToast(getLang() === 'ja' ? '課題を読み込み中…' : 'Opening climb…', 6000);
+    }
+  }
+
+  // Open scanned Profile QR (?climber=<uid>) immediately on frame 1 when REST/cache resolved!
+  const openResolvedDeepProfile = (profObj) => {
+    if (!urlClimberUid || deepProfileOpened) return;
+    deepProfileOpened = true;
+    const cleanProf = profObj || {};
+    if (cleanProf.displayName) state.profileCache.set(urlClimberUid, cleanProf);
+    openClimberModal(urlClimberUid, cleanProf);
+  };
+
+  if (urlClimberUid) {
+    if (fastProfileRes?.ok && fastProfileRes.profile) {
+      openResolvedDeepProfile(fastProfileRes.profile);
+    } else if (state.profileCache.has(urlClimberUid)) {
+      openResolvedDeepProfile(state.profileCache.get(urlClimberUid));
+    } else if (!fastProfileRes) {
+      showToast(getLang() === 'ja' ? 'プロフィールを読み込み中…' : 'Opening profile…', 6000);
+    }
+  }
+
+  // If slow mobile network kept fast REST promise in flight past 1.4s, resolve as soon as it lands!
+  if (fastRoutePromise && !deepRouteResolved && !fastRouteRes) {
+    fastRoutePromise.then((res) => {
+      if (deepRouteResolved) return;
+      if (res?.ok && res.route) {
+        hideToast();
+        openResolvedDeepRoute(res.route, { fly: true });
+      } else if (res?.notFound) {
+        deepRouteResolved = true;
+        showToast(t('toast.routeNotFound'), 3200);
+      }
+    });
+  }
+  if (fastProfilePromise && !deepProfileOpened && !fastProfileRes) {
+    fastProfilePromise.then((res) => {
+      if (deepProfileOpened) return;
+      if (res?.ok && res.profile) {
+        hideToast();
+        openResolvedDeepProfile(res.profile);
+      }
     });
   }
 
@@ -12649,27 +13077,23 @@ async function boot() {
     enterClimbMode(target, { fly: true });
   });
 
-  // Background cloud sync + ?c=<id> / ?route=<id> / ?climber=<uid> hydration (FIX-1 + IDEA-16)
+  // Background cloud sync + SDK fallback for ?c=<id> / ?route=<id> / ?climber=<uid> (FIX-1 + IDEA-16)
   initCloud({ onAuthChange: handleAuthSessionChange }).then(async () => {
     renderAccountUI();
-    if (pendingCloudId && isCloudReady()) {
-      const liveRoute = getRouteById(pendingCloudId) || await fetchCloudRouteById(pendingCloudId);
+    if (pendingCloudId && !deepRouteResolved) {
+      const liveRoute = getRouteById(pendingCloudId) || (isCloudReady() ? await fetchCloudRouteById(pendingCloudId) : null);
       if (liveRoute) {
-        // Remove transient #r= placeholder if its local id differed from the canonical cloud doc id
-        if (shared && shared.id !== liveRoute.id) {
-          state.routes = state.routes.filter((r) => r.id !== shared.id);
-        }
-        upsertCloudRoute(liveRoute);
-        if (!shared || state.activeRouteId === shared.id || state.activeRouteId === liveRoute.id) {
-          activateCategoryTab(liveRoute.category, true);
-          enterClimbMode(liveRoute, { fly: !shared });
-        }
+        hideToast();
+        openResolvedDeepRoute(liveRoute, { fly: !shared });
       } else if (!shared) {
-        showToast(t('toast.routeNotFound'), 2800);
+        showToast(isCloudReady() ? t('toast.routeNotFound') : t('toast.loadError', { msg: 'Offline' }), 0, {
+          actionLabel: t('toast.loadRetryBtn'),
+          onAction: () => window.location.reload(),
+        });
       }
     }
     if (urlClimberUid) {
-      let prof = state.profileCache.get(urlClimberUid) || {};
+      let prof = state.profileCache.get(urlClimberUid) || null;
       if (isCloudReady()) {
         try {
           const pMap = await hydratePublicProfiles([urlClimberUid]);
@@ -12679,13 +13103,12 @@ async function boot() {
           }
         } catch (_) {}
       }
-      const openDeepClimber = () => openClimberModal(urlClimberUid, prof);
-      // BUG-H4: Defer ?climber= modal if first-visit #lang-modal is currently open!
-      const langDlg = document.getElementById('lang-modal');
-      if (langDlg?.open || !hasStoredLang()) {
-        pendingAfterLangClose = openDeepClimber;
-      } else {
-        openDeepClimber();
+      if (!deepProfileOpened) {
+        hideToast();
+        openResolvedDeepProfile(prof || {});
+      } else if (document.getElementById('climber-modal')?.open && state.climberProfileUid === urlClimberUid) {
+        // Hydrate Recent Sends & fresh profile fields once Firebase SDK becomes ready!
+        openClimberModal(urlClimberUid, prof || {});
       }
     }
   });
@@ -12731,11 +13154,26 @@ async function boot() {
   });
   document.getElementById('toast-close-btn').addEventListener('click', hideToast);
 
+  document.getElementById('send-prompt-save-btn')?.addEventListener('click', () => {
+    haptic(8);
+    const targetRoute = getRouteById(sendSharePromptState.routeId);
+    cancelSendSharePrompt({ immediate: true });
+    if (targetRoute) openRouteShareModal(targetRoute, { initialMode: 'card' });
+  });
+  document.getElementById('send-prompt-later-btn')?.addEventListener('click', () => {
+    haptic(6);
+    cancelSendSharePrompt();
+  });
+
+  // Living B-River Venue Pill -> opens B-River Hita Venue & Activity sheet
   document.getElementById('brand-home-btn')?.addEventListener('click', () => {
-    if (state.wallFilter !== 'overview' || state.focusedKey !== 'overview' || state.userOrbited) {
-      haptic(6);
-      setWallFilter('overview', { fly: true });
-    }
+    haptic(6);
+    openPulseModal();
+  });
+  document.getElementById('venue-overview-btn')?.addEventListener('click', () => {
+    haptic(6);
+    closeModalAnimated(document.getElementById('pulse-modal'));
+    setWallFilter('overview', { fly: true });
   });
   document.getElementById('fit-cam-btn').addEventListener('click', () => {
     haptic(6);
@@ -12749,11 +13187,6 @@ async function boot() {
   });
   document.getElementById('wall-filter-clear')?.addEventListener('click', () => setWallFilter('overview', { fly: true }));
 
-  // Gym Pulse (IDEA-15) & Hold Reverse-Lookup dismiss (IDEA-1)
-  document.getElementById('gym-pulse-btn')?.addEventListener('click', () => {
-    haptic(6);
-    openPulseModal();
-  });
   document.getElementById('pulse-refresh-btn')?.addEventListener('click', () => {
     haptic(6);
     renderPulseModalBody(true);
@@ -13490,6 +13923,7 @@ async function boot() {
   document.getElementById('ascents-claim-form').addEventListener('submit', handleAscentsInlineClaim);
 
   const climberModal = document.getElementById('climber-modal');
+  climberModal?.addEventListener('close', clearClimberUrlQuery);
   const ctabSets = document.getElementById('ctab-sets');
   const ctabSends = document.getElementById('ctab-sends');
   document.getElementById('climber-modal-close').addEventListener('click', () => closeModalAnimated(climberModal));
@@ -13684,7 +14118,7 @@ async function boot() {
 
   window.addEventListener('storage', (e) => {
     if (e.key === THEME_KEY) applyThemePreference(e.newValue || 'dark', false);
-    if (e.key === SURFACE_KEY) applySurfacePreference(e.newValue === 'solid', false);
+    if (e.key === SURFACE_KEY) applySurfacePreference(e.newValue !== 'glass', false);
     if (e.key === LANG_KEY && (e.newValue === 'ja' || e.newValue === 'en')) {
       applyLanguage(e.newValue, { persist: false, announceSwitch: false });
     }
@@ -13918,8 +14352,8 @@ async function boot() {
       else if (e.key === 'ArrowRight') stepClimb(1);
     }
   });
-  // First-visit language selector prompt (shown once until user picks 日本語 or English)
-  initFirstVisitLanguagePrompt();
+  // First-visit language selector prompt (skip obstructing modal when landing via QR climb/profile deep link!)
+  initFirstVisitLanguagePrompt({ skipPrompt: Boolean(pendingCloudId || shared || urlClimberUid) });
 }
 
 boot().catch((err) => {
