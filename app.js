@@ -5477,6 +5477,104 @@ function clearShareHeroCache() {
     _shareHeroCache.result.bitmap.height = 0;
   }
   _shareHeroCache = null;
+  clearPrewarmedStoryCard();
+}
+
+// Native OS Share Sheet file-share detection + instant pre-warmed 1080p PNG cache (0ms iOS gesture activation!)
+let _canSharePngFile = null;
+function supportsNativeImageFileShare() {
+  if (_canSharePngFile !== null) return _canSharePngFile;
+  try {
+    if (typeof navigator?.share !== 'function' || typeof navigator?.canShare !== 'function' || typeof File !== 'function') {
+      _canSharePngFile = false;
+      return false;
+    }
+    const probe = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'b-river.png', { type: 'image/png' });
+    _canSharePngFile = Boolean(navigator.canShare({ files: [probe] }));
+  } catch (_) {
+    _canSharePngFile = false;
+  }
+  return _canSharePngFile;
+}
+
+function isTouchMobileDevice() {
+  return Boolean(window.matchMedia?.('(pointer: coarse)')?.matches || (navigator.maxTouchPoints || 0) > 1);
+}
+
+let _prewarmCardTimer = null;
+let _prewarmCardGen = 0;
+let _prewarmedCard = null; // { key, blob, file, objectUrl, title }
+
+function getStoryCardRenderKey() {
+  const r = state.shareRouteObj || getActiveRoute();
+  const me = getCurrentIdentity();
+  return [
+    state.shareSessionMode ? 'sess' : (r?.id || ''),
+    state.shareSessionTodayOnly ? 'today' : 'all',
+    state.cardStyle,
+    state.cardRatio,
+    state.cardSticker ? 'stk' : 'crd',
+    state.cardShowQr !== false ? 'qr1' : 'qr0',
+    state.cardMode,
+    state.cardCameraMode || 'auto',
+    state.cardStatStyle || 'auto',
+    getLang(),
+    me.uid || '',
+    me.name || '',
+  ].join('|');
+}
+
+function clearPrewarmedStoryCard() {
+  _prewarmCardGen++;
+  if (_prewarmCardTimer) {
+    clearTimeout(_prewarmCardTimer);
+    _prewarmCardTimer = null;
+  }
+  if (_prewarmedCard?.objectUrl) {
+    try { URL.revokeObjectURL(_prewarmedCard.objectUrl); } catch (_) {}
+  }
+  _prewarmedCard = null;
+  const imgEl = document.getElementById('story-card-img');
+  if (imgEl) {
+    imgEl.hidden = true;
+    imgEl.removeAttribute('src');
+  }
+}
+
+function buildStoryCardFileMeta({ unique = false } = {}) {
+  const slug = state.shareSessionMode
+    ? 'logbook'
+    : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
+  const styleTag = state.cardSticker ? `${state.cardStyle}-sticker` : state.cardStyle;
+  const uniq = unique ? `-${Date.now().toString(36).slice(-4)}` : '';
+  const filename = `b-river-${slug}-${styleTag}${uniq}.png`;
+  const title = state.shareSessionMode ? t('session.todayTitle') : (state.shareRouteObj?.name || 'B-River 3D');
+  return { filename, title };
+}
+
+function schedulePrewarmStoryCard() {
+  const dlg = document.getElementById('qr-modal');
+  if (!dlg?.open || state.shareMode !== 'card') return;
+  const key = getStoryCardRenderKey();
+  if (_prewarmedCard?.key === key && _prewarmedCard.file) return;
+  clearPrewarmedStoryCard();
+  const gen = _prewarmCardGen;
+  _prewarmCardTimer = setTimeout(async () => {
+    _prewarmCardTimer = null;
+    if (gen !== _prewarmCardGen || !document.getElementById('qr-modal')?.open || state.shareMode !== 'card') return;
+    const blob = await exportStoryCardBlob();
+    if (!blob || gen !== _prewarmCardGen || !document.getElementById('qr-modal')?.open) return;
+    const { filename, title } = buildStoryCardFileMeta({ unique: false });
+    const file = typeof File === 'function' ? new File([blob], filename, { type: 'image/png' }) : null;
+    const objectUrl = URL.createObjectURL(blob);
+    _prewarmedCard = { key, blob, file, objectUrl, title };
+    const imgEl = document.getElementById('story-card-img');
+    if (imgEl) {
+      imgEl.alt = title;
+      imgEl.src = objectUrl;
+      imgEl.hidden = false;
+    }
+  }, 60);
 }
 
 function getShareOccluderTris() {
@@ -6010,21 +6108,47 @@ function syncShareCardControls() {
   const qrSwitch = document.getElementById('card-qr-switch');
   if (qrSwitch) qrSwitch.checked = state.cardShowQr !== false;
 
-  // Clean 2-button bottom actions (zero tech jargon!)
-  const canShare = typeof navigator.share === 'function';
+  // Native-app action hierarchy: use OS Share Sheet as primary CTA wherever file-sharing is supported!
+  const canShareFile = supportsNativeImageFileShare();
+  const isTouch = isTouchMobileDevice();
   const canCopyImg = typeof ClipboardItem === 'function' && Boolean(navigator.clipboard?.write);
   const copyBtn = document.getElementById('story-card-copy-btn');
   const shareBtn = document.getElementById('story-card-share-btn');
   const dlBtn = document.getElementById('story-card-download-btn');
 
+  const setBtnEmphasis = (btn, primary) => {
+    if (!btn) return;
+    btn.classList.toggle('btn-primary', primary);
+    btn.classList.toggle('btn-tonal', !primary);
+  };
+
   if (state.cardSticker) {
-    if (copyBtn) copyBtn.hidden = !canCopyImg;
-    if (shareBtn) shareBtn.hidden = canCopyImg || !canShare;
     if (dlBtn) dlBtn.textContent = t('card.downloadSticker');
+    if (canCopyImg && canShareFile) {
+      if (copyBtn) { copyBtn.hidden = false; setBtnEmphasis(copyBtn, true); }
+      if (shareBtn) { shareBtn.hidden = false; setBtnEmphasis(shareBtn, false); }
+      if (dlBtn) { dlBtn.hidden = isTouch; setBtnEmphasis(dlBtn, false); }
+    } else if (canShareFile) {
+      if (copyBtn) copyBtn.hidden = true;
+      if (shareBtn) { shareBtn.hidden = false; setBtnEmphasis(shareBtn, true); }
+      if (dlBtn) { dlBtn.hidden = isTouch; setBtnEmphasis(dlBtn, false); }
+    } else {
+      if (copyBtn) { copyBtn.hidden = !canCopyImg; setBtnEmphasis(copyBtn, canCopyImg); }
+      if (shareBtn) shareBtn.hidden = true;
+      if (dlBtn) { dlBtn.hidden = false; setBtnEmphasis(dlBtn, !canCopyImg); }
+    }
   } else {
     if (copyBtn) copyBtn.hidden = true;
-    if (shareBtn) shareBtn.hidden = !canShare;
     if (dlBtn) dlBtn.textContent = t('card.downloadImage');
+    if (canShareFile) {
+      // Mobile: clean single native OS Share Sheet primary CTA (zero browser file-download dialog!)
+      // Desktop with file-share (e.g. macOS Safari): Share primary + subtle Save File secondary
+      if (shareBtn) { shareBtn.hidden = false; setBtnEmphasis(shareBtn, true); }
+      if (dlBtn) { dlBtn.hidden = isTouch; setBtnEmphasis(dlBtn, false); }
+    } else {
+      if (shareBtn) shareBtn.hidden = true;
+      if (dlBtn) { dlBtn.hidden = false; setBtnEmphasis(dlBtn, true); }
+    }
   }
 }
 
@@ -6039,7 +6163,7 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
     const sess = buildLogbookShareStats({ todayOnly: Boolean(state.shareSessionTodayOnly) });
     const gymUrl = getCanonicalShareBaseUrl();
     gymUrl.search = me.isVerifiedCloud && me.uid ? `?climber=${encodeURIComponent(me.uid)}` : '';
-    return renderShareCard(canvas, {
+    const outSess = renderShareCard(canvas, {
       style: state.cardStyle,
       ratio: state.cardRatio,
       sticker: state.cardSticker,
@@ -6057,6 +6181,8 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
       shareUrl: gymUrl.toString(),
       panelRuntime,
     });
+    if (!fullRes && !targetCanvas) schedulePrewarmStoryCard();
+    return outSess;
   }
 
   const route = state.shareRouteObj || getActiveRoute();
@@ -6113,6 +6239,7 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
     hero3d.bitmap.width = 0;
     hero3d.bitmap.height = 0;
   }
+  if (!fullRes && !targetCanvas) schedulePrewarmStoryCard();
   return out;
 }
 
@@ -6137,38 +6264,40 @@ async function exportStoryCardBlob() {
 
 /** Synchronous Promise<Blob> ClipboardItem for rock-solid iOS Safari sticker copy */
 function copyStoryCardSticker() {
+  const fallbackExport = () => (supportsNativeImageFileShare() ? shareStoryCardImage() : downloadStoryCardPng());
   if (typeof ClipboardItem !== 'function' || !navigator.clipboard?.write) {
-    downloadStoryCardPng();
+    fallbackExport();
     return;
   }
   try {
-    const blobPromise = exportStoryCardBlob().then((b) => {
-      if (!b) throw new Error('empty_blob');
-      return b;
-    });
+    const curKey = getStoryCardRenderKey();
+    const blobPromise = (_prewarmedCard?.key === curKey && _prewarmedCard.blob)
+      ? Promise.resolve(_prewarmedCard.blob)
+      : exportStoryCardBlob().then((b) => {
+          if (!b) throw new Error('empty_blob');
+          return b;
+        });
     const item = new ClipboardItem({ 'image/png': blobPromise });
     navigator.clipboard.write([item]).then(() => {
       haptic(10);
       showToast(t('card.copiedStickerToast'), 2400, { allowOverModal: true });
-    }).catch(() => {
-      downloadStoryCardPng();
-    });
+    }).catch(fallbackExport);
   } catch (_) {
-    downloadStoryCardPng();
+    fallbackExport();
   }
 }
 
 async function downloadStoryCardPng() {
-  const blob = await exportStoryCardBlob();
+  const curKey = getStoryCardRenderKey();
+  const blob = (_prewarmedCard?.key === curKey && _prewarmedCard.blob)
+    ? _prewarmedCard.blob
+    : await exportStoryCardBlob();
   if (!blob) {
     showToast(t('toast.storyCardError'), 2600, { allowOverModal: true });
     return;
   }
-  const slug = state.shareSessionMode
-    ? 'logbook'
-    : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
-  const styleTag = state.cardSticker ? `${state.cardStyle}-sticker` : state.cardStyle;
-  triggerBlobDownload(blob, `b-river-${slug}-${styleTag}.png`);
+  const { filename } = buildStoryCardFileMeta({ unique: true });
+  triggerBlobDownload(blob, filename);
   showToast(
     state.cardSticker ? t('card.savedStickerToast') : t('card.savedImageToast'),
     1900,
@@ -6176,27 +6305,39 @@ async function downloadStoryCardPng() {
   );
 }
 
-async function shareStoryCardImage() {
-  const blob = await exportStoryCardBlob();
-  if (!blob) {
-    showToast(t('toast.storyCardError'), 2600, { allowOverModal: true });
+function shareStoryCardImage() {
+  const curKey = getStoryCardRenderKey();
+  // Synchronous fast-path: if 1080p PNG is already pre-warmed, invoke navigator.share() in the SAME click tick!
+  if (_prewarmedCard?.key === curKey && _prewarmedCard.file && supportsNativeImageFileShare()) {
+    const { file, title } = _prewarmedCard;
+    haptic(8);
+    navigator.share({ files: [file], title }).catch((err) => {
+      if (err?.name === 'AbortError') return;
+      downloadStoryCardPng();
+    });
     return;
   }
-  const slug = state.shareSessionMode ? 'logbook' : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
-  const styleTag = state.cardSticker ? `${state.cardStyle}-sticker` : state.cardStyle;
-  const file = new File([blob], `b-river-${slug}-${styleTag}.png`, { type: 'image/png' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({
-        files: [file],
-        title: state.shareSessionMode ? t('session.todayTitle') : (state.shareRouteObj?.name || 'B-River 3D'),
-      });
+
+  // Fallback async path if user tapped Share within the first ~60ms before prewarm completed
+  (async () => {
+    const blob = await exportStoryCardBlob();
+    if (!blob) {
+      showToast(t('toast.storyCardError'), 2600, { allowOverModal: true });
       return;
-    } catch (err) {
-      if (err?.name === 'AbortError') return;
     }
-  }
-  downloadStoryCardPng();
+    const { filename, title } = buildStoryCardFileMeta({ unique: false });
+    const file = typeof File === 'function' ? new File([blob], filename, { type: 'image/png' }) : null;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        haptic(8);
+        await navigator.share({ files: [file], title });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    downloadStoryCardPng();
+  })();
 }
 
 function openRouteShareModal(route, { postPublish = false, skipOpen = false, initialMode = 'card', returnTo = null } = {}) {
@@ -13728,7 +13869,7 @@ async function boot() {
       }
       if (Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.2) {
         stepCardVisualStyle(dx < 0 ? 1 : -1);
-      } else if (Math.hypot(dx, dy) < 14 && dt < 450) {
+      } else if (Math.hypot(dx, dy) < 14 && dt < 340) {
         stepCardVisualStyle(1);
       }
     });
@@ -13771,7 +13912,18 @@ async function boot() {
       fallbackLabel: t('qr.tooLongFallback'),
     });
     if (!blob) return;
-    triggerBlobDownload(blob, `b-river-${slug}-qr.png`);
+    const fname = `b-river-${slug}-qr-${Date.now().toString(36).slice(-4)}.png`;
+    if (isTouchMobileDevice() && supportsNativeImageFileShare()) {
+      const file = new File([blob], fname, { type: 'image/png' });
+      try {
+        haptic(8);
+        await navigator.share({ files: [file], title: `${baseName} · QR` });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    triggerBlobDownload(blob, fname);
     showToast(t('qr.savedPngToast'), 1800, { allowOverModal: true });
   });
 
@@ -14235,7 +14387,18 @@ async function boot() {
     const wallTitle = wallMap[state.gymQrWall] || getWallLabel('overview');
     const blob = await renderGymPlacardPngBlob(url, wallTitle);
     if (!blob) return;
-    triggerBlobDownload(blob, `b-river-placard-${safeFileSlug(state.gymQrWall, 'wall')}.png`);
+    const fname = `b-river-placard-${safeFileSlug(state.gymQrWall, 'wall')}-${Date.now().toString(36).slice(-4)}.png`;
+    if (isTouchMobileDevice() && supportsNativeImageFileShare()) {
+      const file = new File([blob], fname, { type: 'image/png' });
+      try {
+        haptic(8);
+        await navigator.share({ files: [file], title: `${wallTitle} · B-River 3D` });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    triggerBlobDownload(blob, fname);
     showToast(t('qr.savedPngToast'), 1800, { allowOverModal: true });
   });
   document.getElementById('gym-qr-print-btn').addEventListener('click', () => {

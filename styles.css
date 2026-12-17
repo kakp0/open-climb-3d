@@ -7219,6 +7219,22 @@ dialog[data-closing]::backdrop {
   box-shadow: none;
 }
 
+.story-card-img-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  -webkit-touch-callout: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.story-card-img-overlay[hidden] {
+  display: none;
+}
+
 /* One-time gentle "Tap card to change style" prompt (dismissed permanently after first tap) */
 .card-tap-nudge {
   position: absolute;

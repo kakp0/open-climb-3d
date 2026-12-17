@@ -27,7 +27,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=45">
+  <link rel="stylesheet" href="./styles.css?v=46">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -952,6 +952,7 @@
           <div class="ig-canvas-viewport">
             <div class="ig-canvas-frame" id="ig-canvas-frame">
               <canvas id="story-card-canvas" class="story-card-preview" width="540" height="960"></canvas>
+              <img id="story-card-img" class="story-card-img-overlay" alt="" draggable="false" hidden>
               <div class="card-tap-nudge" id="card-tap-nudge" aria-hidden="true">
                 <span class="tap-nudge-ring"></span>
                 <span data-i18n="card.tapHint">タップでスタイル変更</span>
@@ -1931,6 +1932,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=58"></script>
+  <script type="module" src="./app.js?v=59"></script>
 </body>
 </html>
