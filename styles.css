@@ -2549,20 +2549,20 @@ body[data-mode="create"] .flat-zoom-bar {
   font-size: 0.72rem;
 }
 
-/* Individual Japanese Kyū / Dan Color Tokens (12 distinct colors + always-luminous cap ink for Dark/Light AAA contrast!) */
-.grade-8q     { --grade-rail: light-dark(#D63878, #F472B6); --grade-ink: light-dark(#A62B63, #F5A3C7); --grade-cap-ink: #F5A3C7; --grade-bg: light-dark(#FCE8F1, #3D1F2D); --grade-rgb: 244, 114, 182; --grade-solid-rgb: 190, 24, 93;  --grade-jewel-ink: light-dark(#9D174D, #FCE7F3); }
-.grade-7q     { --grade-rail: light-dark(#D9940B, #FBBF24); --grade-ink: light-dark(#8C6008, #F4D27A); --grade-cap-ink: #F4D27A; --grade-bg: light-dark(#FBF0D1, #3B2E12); --grade-rgb: 251, 191, 36;  --grade-solid-rgb: 180, 83, 9;   --grade-jewel-ink: light-dark(#854D0E, #FEF3C7); }
-.grade-6q     { --grade-rail: light-dark(#16A34A, #4ADE80); --grade-ink: light-dark(#16683C, #7FE0A8); --grade-cap-ink: #7FE0A8; --grade-bg: light-dark(#E2F4E9, #183625); --grade-rgb: 74, 222, 128;  --grade-solid-rgb: 21, 128, 61;  --grade-jewel-ink: light-dark(#14532D, #DCFCE7); }
-.grade-5q     { --grade-rail: light-dark(#2563EB, #60A5FA); --grade-ink: light-dark(#1A5AA8, #8BC0FA); --grade-cap-ink: #8BC0FA; --grade-bg: light-dark(#E2EFFC, #192E47); --grade-rgb: 96, 165, 250;  --grade-solid-rgb: 37, 99, 235;  --grade-jewel-ink: light-dark(#1E40AF, #DBEAFE); }
-.grade-4q     { --grade-rail: light-dark(#EA580C, #FB923C); --grade-ink: light-dark(#B54708, #F7AE78); --grade-cap-ink: #F7AE78; --grade-bg: light-dark(#FDEBD9, #402614); --grade-rgb: 251, 146, 60;  --grade-solid-rgb: 217, 79, 12;  --grade-jewel-ink: light-dark(#9A3412, #FFEDD5); }
-.grade-3q     { --grade-rail: light-dark(#DC2626, #F87171); --grade-ink: light-dark(#B42318, #F89B96); --grade-cap-ink: #F89B96; --grade-bg: light-dark(#FCE4E2, #401C1A); --grade-rgb: 248, 113, 113; --grade-solid-rgb: 220, 38, 38;  --grade-jewel-ink: light-dark(#991B1B, #FEE2E2); }
-.grade-2q     { --grade-rail: light-dark(#7C3AED, #A78BFA); --grade-ink: light-dark(#5B36B8, #C2B0FA); --grade-cap-ink: #C2B0FA; --grade-bg: light-dark(#EEEAFB, #2B2147); --grade-rgb: 167, 139, 250; --grade-solid-rgb: 109, 40, 217; --grade-jewel-ink: light-dark(#5B21B6, #EDE9FE); }
-.grade-1q     { --grade-rail: light-dark(#525B6B, #E2E8F0); --grade-ink: light-dark(#242C3A, #EEF2F7); --grade-cap-ink: #EEF2F7; --grade-bg: light-dark(#E6EBF2, #2E3440); --grade-rgb: 203, 213, 225; --grade-solid-rgb: 71, 85, 105;  --grade-jewel-ink: light-dark(#1E293B, #F8FAFC); }
-.grade-shodan { --grade-rail: light-dark(#CA8A04, #FACC15); --grade-ink: light-dark(#A16207, #F5D57C); --grade-cap-ink: #F5D57C; --grade-bg: light-dark(#1B1E26, #2F2A22); --grade-rgb: 250, 204, 21;  --grade-solid-rgb: 161, 98, 7;   --grade-jewel-ink: light-dark(#854D0E, #FEF08A); }
-.grade-2dan   { --grade-rail: light-dark(#C026D3, #E879F9); --grade-ink: light-dark(#A21CAF, #F0ABFC); --grade-cap-ink: #F0ABFC; --grade-bg: light-dark(#1B1E26, #301E36); --grade-rgb: 232, 121, 249; --grade-solid-rgb: 162, 28, 175; --grade-jewel-ink: light-dark(#86198F, #FAE8FF); }
-.grade-3dan   { --grade-rail: light-dark(#E11D48, #FB7185); --grade-ink: light-dark(#BE123C, #FDA4AF); --grade-cap-ink: #FDA4AF; --grade-bg: light-dark(#1B1E26, #321E24); --grade-rgb: 251, 113, 133; --grade-solid-rgb: 190, 18, 60;  --grade-jewel-ink: light-dark(#9F1239, #FFE4E8); }
-.grade-4dan   { --grade-rail: light-dark(#0891B2, #22D3EE); --grade-ink: light-dark(#0E7490, #67E8F9); --grade-cap-ink: #67E8F9; --grade-bg: light-dark(#1B1E26, #1A2C32); --grade-rgb: 34, 211, 238;  --grade-solid-rgb: 14, 116, 144; --grade-jewel-ink: light-dark(#155E75, #CFFAFE); }
-.grade-dan    { --grade-rail: light-dark(#C026D3, #E879F9); --grade-ink: light-dark(#A21CAF, #F0ABFC); --grade-cap-ink: #F0ABFC; --grade-bg: light-dark(#1B1E26, #301E36); --grade-rgb: 232, 121, 249; --grade-solid-rgb: 162, 28, 175; --grade-jewel-ink: light-dark(#86198F, #FAE8FF); }
+/* Official B-River Hita Pillar Kyū / Dan Color Tokens (8級 Rose -> 7級 Yellow -> 6級 Swiss Orange -> 5級 Carmine Red -> 4級 Alpine Sky -> 3級 Klein Cobalt -> 2級 Cedar Emerald -> 1級 Silver -> 初段 Obsidian) */
+.grade-8q     { --grade-rail: light-dark(#C83F7D, #EA6AA3); --grade-ink: light-dark(#9E255C, #F7B1D0); --grade-cap-ink: #F7B1D0; --grade-bg: light-dark(#FDEAF2, #3C1C2B); --grade-rgb: 214, 76, 138;  --grade-solid-rgb: 200, 63, 125; --grade-jewel-ink: light-dark(#961E55, #FCE7F3); }
+.grade-7q     { --grade-rail: light-dark(#C99704, #F3C31E); --grade-ink: light-dark(#7C5A00, #F9DB76); --grade-cap-ink: #F9DB76; --grade-bg: light-dark(#FCF2CD, #382D0E); --grade-rgb: 243, 195, 30;  --grade-solid-rgb: 201, 151, 4;  --grade-jewel-ink: light-dark(#785500, #FEF3C7); }
+.grade-6q     { --grade-rail: light-dark(#DF5F12, #F4803B); --grade-ink: light-dark(#A84208, #FBB384); --grade-cap-ink: #FBB384; --grade-bg: light-dark(#FDECE0, #3E2212); --grade-rgb: 236, 106, 28;  --grade-solid-rgb: 223, 95, 18;  --grade-jewel-ink: light-dark(#9C3B06, #FFEDD5); }
+.grade-5q     { --grade-rail: light-dark(#C7222B, #EE565E); --grade-ink: light-dark(#9E1A22, #FA9CA1); --grade-cap-ink: #FA9CA1; --grade-bg: light-dark(#FCE6E8, #3E191C); --grade-rgb: 212, 43, 52;   --grade-solid-rgb: 199, 34, 43;  --grade-jewel-ink: light-dark(#96171F, #FFE4E6); }
+.grade-4q     { --grade-rail: light-dark(#2381D0, #53ABF0); --grade-ink: light-dark(#145B9C, #96CFFA); --grade-cap-ink: #96CFFA; --grade-bg: light-dark(#E3F2FD, #152E44); --grade-rgb: 62, 154, 230;  --grade-solid-rgb: 35, 129, 208; --grade-jewel-ink: light-dark(#135591, #E0F2FE); }
+.grade-3q     { --grade-rail: light-dark(#1B429B, #5E8EFF); --grade-ink: light-dark(#163682, #9EBCFF); --grade-cap-ink: #9EBCFF; --grade-bg: light-dark(#E4EBFA, #18264A); --grade-rgb: 72, 122, 232;  --grade-solid-rgb: 27, 66, 155;  --grade-jewel-ink: light-dark(#153278, #DBEAFE); }
+.grade-2q     { --grade-rail: light-dark(#196140, #3BC485); --grade-ink: light-dark(#124D32, #7EE0B2); --grade-cap-ink: #7EE0B2; --grade-bg: light-dark(#E1F2EA, #143324); --grade-rgb: 59, 196, 133;  --grade-solid-rgb: 25, 97, 64;   --grade-jewel-ink: light-dark(#11492F, #DCFCE7); }
+.grade-1q     { --grade-rail: light-dark(#5E6775, #D5DBE3); --grade-ink: light-dark(#28303D, #EDF1F6); --grade-cap-ink: #EDF1F6; --grade-bg: light-dark(#E9EDF3, #2C323D); --grade-rgb: 213, 219, 227; --grade-solid-rgb: 94, 103, 117; --grade-jewel-ink: light-dark(#1F2632, #F8FAFC); }
+.grade-shodan { --grade-rail: light-dark(#17191F, #E8ECF2); --grade-ink: light-dark(#F7F8FA, #F7F8FA); --grade-cap-ink: #F7F8FA; --grade-bg: light-dark(#14161B, #0E1015); --grade-rgb: 226, 230, 238; --grade-solid-rgb: 18, 19, 23;   --grade-jewel-ink: light-dark(#14161B, #F7F8FA); }
+.grade-2dan   { --grade-rail: light-dark(#B5861D, #E5C068); --grade-ink: light-dark(#F5D88B, #F5D88B); --grade-cap-ink: #F5D88B; --grade-bg: light-dark(#15161B, #252014); --grade-rgb: 229, 192, 104; --grade-solid-rgb: 181, 134, 29; --grade-jewel-ink: light-dark(#8C640F, #FEF08A); }
+.grade-3dan   { --grade-rail: light-dark(#BE123C, #FB7185); --grade-ink: light-dark(#FDA4AF, #FDA4AF); --grade-cap-ink: #FDA4AF; --grade-bg: light-dark(#171319, #311A22); --grade-rgb: 251, 113, 133; --grade-solid-rgb: 190, 18, 60;  --grade-jewel-ink: light-dark(#9F1239, #FFE4E8); }
+.grade-4dan   { --grade-rail: light-dark(#0284C7, #38BDF8); --grade-ink: light-dark(#7DD3FC, #7DD3FC); --grade-cap-ink: #7DD3FC; --grade-bg: light-dark(#10171D, #142A36); --grade-rgb: 56, 189, 248;  --grade-solid-rgb: 2, 132, 199;  --grade-jewel-ink: light-dark(#0369A1, #E0F2FE); }
+.grade-dan    { --grade-rail: light-dark(#B5861D, #E5C068); --grade-ink: light-dark(#F5D88B, #F5D88B); --grade-cap-ink: #F5D88B; --grade-bg: light-dark(#15161B, #252014); --grade-rgb: 229, 192, 104; --grade-solid-rgb: 181, 134, 29; --grade-jewel-ink: light-dark(#8C640F, #FEF08A); }
 
 .grade-swatch.grade-8q,
 .grade-swatch.grade-7q,
@@ -2575,11 +2575,11 @@ body[data-mode="create"] .flat-zoom-bar {
   background: var(--grade-bg);
   color: var(--grade-ink);
 }
-.grade-swatch.grade-shodan { background: var(--grade-bg); color: #F5D57C; box-shadow: inset 0 0 0 1px rgba(245, 213, 124, 0.42); }
+.grade-swatch.grade-shodan { background: var(--grade-bg); color: #F7F8FA; box-shadow: inset 0 0 0 1px rgba(247, 248, 250, 0.36); }
 .grade-swatch.grade-2dan,
-.grade-swatch.grade-dan    { background: var(--grade-bg); color: #F0ABFC; box-shadow: inset 0 0 0 1px rgba(240, 171, 252, 0.42); }
-.grade-swatch.grade-3dan   { background: var(--grade-bg); color: #FDA4AF; box-shadow: inset 0 0 0 1px rgba(253, 164, 175, 0.42); }
-.grade-swatch.grade-4dan   { background: var(--grade-bg); color: #67E8F9; box-shadow: inset 0 0 0 1px rgba(103, 232, 249, 0.42); }
+.grade-swatch.grade-dan    { background: var(--grade-bg); color: #F5D88B; box-shadow: inset 0 0 0 1px rgba(229, 192, 104, 0.44); }
+.grade-swatch.grade-3dan   { background: var(--grade-bg); color: #FDA4AF; box-shadow: inset 0 0 0 1px rgba(251, 113, 133, 0.44); }
+.grade-swatch.grade-4dan   { background: var(--grade-bg); color: #7DD3FC; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.44); }
 
 /* ============================================================================
    STATE 3 (MOBILE): VARIANT A2 TRUE 5-LAYER LIQUID GLASS CLIMB DECK
@@ -6227,11 +6227,11 @@ dialog[data-closing]::backdrop {
   transform: scale(1.03);
 }
 
-.grade-pick-btn.grade-shodan { color: #F5D57C; }
+.grade-pick-btn.grade-shodan { color: #F7F8FA; border-color: rgba(247, 248, 250, 0.32); }
 .grade-pick-btn.grade-2dan,
-.grade-pick-btn.grade-dan    { color: #F0ABFC; }
+.grade-pick-btn.grade-dan    { color: #F5D88B; }
 .grade-pick-btn.grade-3dan   { color: #FDA4AF; }
-.grade-pick-btn.grade-4dan   { color: #67E8F9; }
+.grade-pick-btn.grade-4dan   { color: #7DD3FC; }
 
 .tape-fields-box {
   padding: 0.82rem;
@@ -6902,31 +6902,74 @@ dialog[data-closing]::backdrop {
 }
 
 .share-pane.is-ig-studio {
-  gap: 0.68rem;
+  position: relative;
+  gap: 0.62rem;
 }
 
-.ig-card-stage {
+.modal-body.is-share-body {
+  position: relative;
+}
+
+.card-settings-orb[aria-expanded="true"] {
+  background: light-dark(rgba(11, 104, 204, 0.14), rgba(77, 163, 255, 0.24));
+  border-color: light-dark(rgba(11, 104, 204, 0.42), rgba(77, 163, 255, 0.62));
+  color: var(--accent);
+}
+
+/* Minimalist Instagram Tap-to-Switch Hero Stage */
+.ig-card-stage.is-minimal-stage {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.48rem;
-  padding: 0.56rem 0.62rem 0.66rem;
-  border-radius: 20px;
-  background: light-dark(#E9EEF5, #12161E);
-  border: 0.5px solid var(--rule);
-  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.06));
-  transition: background-color 180ms ease;
+  justify-content: center;
+  padding: 0.36rem 0.25rem;
+  border-radius: 22px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
   touch-action: pan-y;
   user-select: none;
-  outline-offset: 2px;
+  -webkit-tap-highlight-color: transparent;
+  outline-offset: 4px;
+  transition: opacity 180ms ease;
 }
 
-.ig-card-stage:focus-visible {
+.ig-card-stage.is-minimal-stage.is-dimmed {
+  opacity: 0.42;
+}
+
+.ig-card-stage.is-minimal-stage:focus-visible {
   outline: 2px solid var(--accent);
 }
 
-.ig-card-stage.is-alpha-checker {
+.ig-canvas-viewport {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+
+.ig-canvas-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.44), 0 0 0 1px light-dark(rgba(20, 25, 34, 0.12), rgba(255, 255, 255, 0.13));
+  will-change: transform, opacity;
+  transition: transform 140ms var(--spring-snappy);
+}
+
+.ig-card-stage.is-minimal-stage:active .ig-canvas-frame {
+  transform: scale(0.985);
+}
+
+.ig-canvas-frame.is-alpha-checker {
   background-color: #161A22;
   background-image:
     linear-gradient(45deg, #242A37 25%, transparent 25%),
@@ -6937,339 +6980,272 @@ dialog[data-closing]::backdrop {
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
-.ig-stage-toolbar {
-  width: 100%;
+.story-card-preview {
+  display: block;
+  max-height: min(54dvh, 476px);
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* One-time gentle "Tap card to change style" prompt (dismissed permanently after first tap) */
+.card-tap-nudge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.46rem;
+  padding: 0.54rem 0.96rem;
+  border-radius: 999px;
+  background: rgba(14, 18, 28, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #FFFFFF;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.card-tap-nudge[hidden] {
+  display: none;
+}
+
+.tap-nudge-ring {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 2px solid #58B2FF;
+  background: rgba(88, 178, 255, 0.28);
+  display: grid;
+  place-items: center;
+  flex: 0 0 17px;
+  animation: tapNudgePulse 2.1s ease-in-out infinite;
+}
+
+.tap-nudge-ring::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #FFFFFF;
+}
+
+@keyframes tapNudgePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(88, 178, 255, 0.55); }
+  60%      { box-shadow: 0 0 0 7px rgba(88, 178, 255, 0); }
+}
+
+/* Subtle iOS-style page dots + active style whisper */
+.card-style-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  padding: 0.1rem 0 0.18rem;
+}
+
+.card-dot-btn {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: light-dark(rgba(20, 25, 34, 0.22), rgba(255, 255, 255, 0.24));
+  cursor: pointer;
+  transition: width 220ms var(--spring-snappy), background-color 180ms ease;
+}
+
+.card-dot-btn:hover {
+  background: light-dark(rgba(20, 25, 34, 0.46), rgba(255, 255, 255, 0.52));
+}
+
+.card-dot-btn[aria-pressed="true"] {
+  width: 22px;
+  background: var(--text-primary);
+}
+
+.card-dot-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.card-style-label {
+  margin-left: 0.36rem;
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
+/* Frosted Liquid Glass Settings Popover (Format / Size / Wall Angle / QR Switch) */
+.card-settings-popover {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  width: min(272px, 100%);
+  padding: 0.84rem;
+  border-radius: 22px;
+  background: light-dark(rgba(248, 250, 254, 0.94), rgba(22, 27, 38, 0.94));
+  border: 1px solid light-dark(rgba(20, 25, 34, 0.14), rgba(255, 255, 255, 0.18));
+  backdrop-filter: blur(26px) saturate(1.4);
+  -webkit-backdrop-filter: blur(26px) saturate(1.4);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.46), inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.22));
+  display: flex;
+  flex-direction: column;
+  gap: 0.68rem;
+  z-index: 12;
+  transform-origin: top right;
+  animation: cardPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-settings-popover[hidden] {
+  display: none;
+}
+
+@keyframes cardPopIn {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.95); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+.card-pop-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.45rem;
+  gap: 0.6rem;
 }
 
-.ig-stage-toolbar:has(> .ig-glass-chip[hidden]) {
-  justify-content: center;
+.card-pop-row.is-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.38rem;
 }
 
-.ig-glass-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.36rem;
-  height: 30px;
-  padding: 0 0.68rem;
-  border-radius: var(--r-pill);
-  border: 0.5px solid light-dark(rgba(20, 25, 34, 0.14), rgba(255, 255, 255, 0.16));
-  background: light-dark(rgba(255, 255, 255, 0.84), rgba(28, 34, 44, 0.86));
-  color: var(--text-primary);
-  font-size: 0.74rem;
+.card-pop-row[hidden],
+.card-pop-sep[hidden] {
+  display: none;
+}
+
+.card-pop-label {
+  font-size: 0.76rem;
   font-weight: 650;
-  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.card-pop-row.is-switch-row {
   cursor: pointer;
-  transition: transform 140ms ease-out, background-color 150ms ease, border-color 150ms ease;
+  padding: 0.08rem 0;
 }
 
-.ig-glass-chip:hover {
-  border-color: var(--rule-strong);
+.card-pop-row.is-switch-row .card-pop-label {
+  color: var(--text-primary);
 }
 
-.ig-glass-chip:active {
-  transform: scale(0.96);
+.card-pop-sep {
+  height: 1px;
+  background: light-dark(rgba(20, 25, 34, 0.09), rgba(255, 255, 255, 0.09));
 }
 
-.ig-glass-chip:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.ig-mode-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-tertiary);
-  transition: background-color 150ms ease, box-shadow 150ms ease;
-}
-
-.ig-glass-chip[aria-pressed="true"] .ig-mode-dot {
-  background: #22C55E;
-  box-shadow: 0 0 0 2.5px rgba(34, 197, 94, 0.24);
-}
-
-.ig-ratio-bar {
-  display: inline-flex;
-  align-items: center;
+.card-pop-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 2px;
   padding: 2.5px;
-  border-radius: var(--r-pill);
-  border: 0.5px solid light-dark(rgba(20, 25, 34, 0.12), rgba(255, 255, 255, 0.14));
-  background: light-dark(rgba(255, 255, 255, 0.78), rgba(28, 34, 44, 0.84));
+  border-radius: 11px;
+  background: light-dark(rgba(20, 25, 34, 0.06), rgba(255, 255, 255, 0.06));
+  border: 0.5px solid light-dark(rgba(20, 25, 34, 0.08), rgba(255, 255, 255, 0.10));
 }
 
-.ig-ratio-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  height: 25px;
-  padding: 0 0.52rem;
-  border-radius: var(--r-pill);
+.card-pop-seg-btn {
   border: 0;
+  border-radius: 8.5px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 0.70rem;
+  font-size: 0.74rem;
   font-weight: 650;
+  padding: 0.36rem 0.38rem;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease, transform 130ms ease-out;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
-.ig-ratio-btn:hover {
+.card-pop-seg-btn:hover {
   color: var(--text-primary);
 }
 
-.ig-ratio-btn:active {
-  transform: scale(0.96);
+.card-pop-seg-btn[aria-pressed="true"] {
+  background: light-dark(#FFFFFF, rgba(255, 255, 255, 0.17));
+  color: var(--text-primary);
+  box-shadow: 0 1px 4px light-dark(rgba(20, 25, 34, 0.14), rgba(0, 0, 0, 0.32));
 }
 
-.ig-ratio-btn:focus-visible {
+.card-pop-seg-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.ig-ratio-btn[aria-pressed="true"] {
-  background: light-dark(#141922, #F2F6FC);
-  color: light-dark(#FFFFFF, #10141C);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+/* Native HTML switch (Safari 17.4+) with crisp iOS-style fallback for Chrome/Firefox */
+.card-ios-switch {
+  accent-color: #34C759;
+  margin: 0;
+  cursor: pointer;
 }
 
-.ig-frame-glyph {
-  display: inline-block;
-  border: 1.4px solid currentColor;
-  border-radius: 2px;
-  opacity: 0.9;
-}
-
-.ig-frame-glyph.is-r-story  { width: 7px;  height: 11px; }
-.ig-frame-glyph.is-r-post   { width: 9px;  height: 11px; }
-.ig-frame-glyph.is-r-square { width: 10px; height: 10px; }
-
-.ig-canvas-viewport {
+.card-ios-switch:not(.has-native-switch) {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 42px;
+  height: 25px;
+  border-radius: 999px;
+  background: light-dark(rgba(20, 25, 34, 0.20), rgba(255, 255, 255, 0.20));
   position: relative;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 220px;
+  flex: 0 0 42px;
+  transition: background-color 180ms ease;
 }
 
-.ig-canvas-frame {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  will-change: transform, opacity;
-}
-
-.ig-stage-nav {
+.card-ios-switch:not(.has-native-switch)::after {
+  content: '';
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 2;
-  width: 30px;
-  height: 30px;
+  top: 2.5px;
+  left: 2.5px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  border: 0.5px solid light-dark(rgba(20, 25, 34, 0.14), rgba(255, 255, 255, 0.16));
-  background: light-dark(rgba(255, 255, 255, 0.86), rgba(24, 29, 38, 0.82));
-  color: var(--text-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 150ms ease, transform 140ms ease-out, background-color 150ms ease;
+  background: #FFFFFF;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
+  transition: transform 180ms var(--spring-snappy);
 }
 
-.ig-stage-nav.is-prev { left: 4px; }
-.ig-stage-nav.is-next { right: 4px; }
-
-.ig-card-stage:hover .ig-stage-nav,
-.ig-card-stage:focus-within .ig-stage-nav {
-  opacity: 0.92;
+.card-ios-switch:not(.has-native-switch):checked {
+  background: #34C759;
 }
 
-@media (hover: none) {
-  .ig-stage-nav {
-    opacity: 0.72;
-  }
+.card-ios-switch:not(.has-native-switch):checked::after {
+  transform: translateX(17px);
 }
 
-.ig-stage-nav:hover {
-  opacity: 1;
-  background: light-dark(#FFFFFF, rgba(38, 46, 58, 0.95));
-}
-
-.ig-stage-nav:active {
-  transform: translateY(-50%) scale(0.93);
-}
-
-.ig-stage-nav:focus-visible {
-  opacity: 1;
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.story-card-preview {
-  display: block;
-  max-height: min(42dvh, 368px);
-  max-width: 100%;
-  width: auto;
-  height: auto;
-  border-radius: 13px;
-  box-shadow: var(--shadow-modal);
-}
-
-.ig-card-stage.is-alpha-checker .story-card-preview {
-  box-shadow: none;
-}
-
-/* Instagram-Style Horizontal Scroll-Snap Visual Finish Medallion Reel */
-.ig-style-reel {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.35rem;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  padding: 0.16rem 0.18rem 0.08rem;
-}
-
-.ig-style-reel::-webkit-scrollbar {
-  display: none;
-}
-
-.ig-style-orb {
-  flex: 1 0 58px;
-  scroll-snap-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.28rem;
-  padding: 0.1rem 0.08rem;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: color 150ms ease, transform 150ms ease-out;
-}
-
-.ig-style-orb:hover {
-  color: var(--text-primary);
-}
-
-.ig-style-orb:active .ig-orb-ring {
-  transform: scale(0.94);
-}
-
-.ig-style-orb:focus-visible {
+.card-ios-switch:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
-  border-radius: 12px;
-}
-
-.ig-orb-ring {
-  width: 50px;
-  height: 50px;
-  padding: 3px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: border-color 160ms ease, transform 180ms var(--spring-snappy), box-shadow 160ms ease;
-}
-
-.ig-style-orb[aria-pressed="true"] .ig-orb-ring {
-  border-color: var(--accent);
-  transform: scale(1.06);
-  box-shadow: 0 3px 10px light-dark(rgba(11, 104, 204, 0.22), rgba(77, 163, 255, 0.28));
-}
-
-.ig-orb-disc {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border: 0.75px solid light-dark(rgba(20, 25, 34, 0.16), rgba(255, 255, 255, 0.22));
-  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.25);
-}
-
-.ig-orb-micro-bar {
-  width: 20px;
-  height: 4px;
-  border-radius: 999px;
-}
-
-.ig-orb-disc.is-orb-titanium {
-  background: linear-gradient(145deg, #434B59 0%, #222731 55%, #12151B 100%);
-}
-.ig-orb-disc.is-orb-titanium .ig-orb-micro-bar {
-  background: linear-gradient(90deg, #93C5FD, #E2E8F0);
-}
-
-.ig-orb-disc.is-orb-aluminum {
-  background: linear-gradient(145deg, #F4F4F1 0%, #D9D9D4 58%, #BDBDB6 100%);
-  border-color: rgba(20, 25, 34, 0.24);
-}
-.ig-orb-disc.is-orb-aluminum .ig-orb-micro-bar {
-  background: #1C2026;
-}
-
-.ig-orb-disc.is-orb-ceramic {
-  background: radial-gradient(circle at 30% 25%, #23262E 0%, #0E1014 75%);
-  border-color: rgba(201, 178, 138, 0.72);
-}
-.ig-orb-disc.is-orb-ceramic .ig-orb-micro-bar {
-  background: #C9B28A;
-}
-
-.ig-orb-disc.is-orb-carbon {
-  background:
-    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 5px),
-    linear-gradient(145deg, #242A35, #0B0E13);
-}
-.ig-orb-disc.is-orb-carbon .ig-orb-micro-bar {
-  background: #F87171;
-}
-
-.ig-orb-disc.is-orb-sticker {
-  color: #E2E8F0;
-  background-color: #181D26;
-  background-image:
-    linear-gradient(45deg, #2A3140 25%, transparent 25%),
-    linear-gradient(-45deg, #2A3140 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #2A3140 75%),
-    linear-gradient(-45deg, transparent 75%, #2A3140 75%);
-  background-size: 10px 10px;
-  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
-}
-
-.ig-orb-lbl {
-  font-size: 0.70rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  line-height: 1.15;
-  white-space: nowrap;
-}
-
-.ig-style-orb[aria-pressed="true"] .ig-orb-lbl {
-  color: var(--text-primary);
-  font-weight: 700;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ig-orb-ring,
-  .ig-stage-nav,
-  .ig-glass-chip,
-  .ig-ratio-btn {
+  .tap-nudge-ring,
+  .card-settings-popover {
+    animation: none;
+  }
+  .ig-canvas-frame,
+  .card-dot-btn,
+  .card-pop-seg-btn {
     transition: none;
   }
 }
@@ -7277,15 +7253,17 @@ dialog[data-closing]::backdrop {
 .story-card-actions {
   display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
-  gap: 0.46rem;
+  flex-wrap: nowrap;
+  gap: 0.52rem;
 }
 
 .story-card-actions > button {
   flex: 1 1 0;
   min-width: 0;
-  padding: 0 0.72rem;
-  font-size: 0.84rem;
+  height: 44px;
+  padding: 0 0.78rem;
+  font-size: 0.86rem;
+  font-weight: 700;
 }
 
 /* Profile: Today's Session, Mastery Badges, Calendar, Crew & Height */
@@ -8565,18 +8543,18 @@ dialog[data-closing]::backdrop {
   dialog::backdrop { background: rgba(0, 0, 0, 0.66); }
   .google-btn { background: #131314; color: #E3E3E3; border: 1px solid rgba(255, 255, 255, 0.22); }
   .today-session-card { background: var(--surface-card); border: 0.5px solid rgba(77, 163, 255, 0.28); }
-  .grade-8q { --grade-rail: #F472B6; --grade-ink: #F5A3C7; --grade-bg: #3D1F2D; }
-  .grade-7q { --grade-rail: #FBBF24; --grade-ink: #F4D27A; --grade-bg: #3B2E12; }
-  .grade-6q { --grade-rail: #4ADE80; --grade-ink: #7FE0A8; --grade-bg: #183625; }
-  .grade-5q { --grade-rail: #60A5FA; --grade-ink: #8BC0FA; --grade-bg: #192E47; }
-  .grade-4q { --grade-rail: #FB923C; --grade-ink: #F7AE78; --grade-bg: #402614; }
-  .grade-3q { --grade-rail: #F87171; --grade-ink: #F89B96; --grade-bg: #401C1A; }
-  .grade-2q { --grade-rail: #A78BFA; --grade-ink: #C2B0FA; --grade-bg: #2B2147; }
-  .grade-1q { --grade-rail: #E2E8F0; --grade-ink: #EEF2F7; --grade-bg: #2E3440; }
-  .grade-shodan { --grade-rail: #FACC15; --grade-ink: #F5D57C; --grade-bg: #2F2A22; }
-  .grade-2dan, .grade-dan { --grade-rail: #E879F9; --grade-ink: #F0ABFC; --grade-bg: #301E36; }
-  .grade-3dan { --grade-rail: #FB7185; --grade-ink: #FDA4AF; --grade-bg: #321E24; }
-  .grade-4dan { --grade-rail: #22D3EE; --grade-ink: #67E8F9; --grade-bg: #1A2C32; }
+  .grade-8q { --grade-rail: #EA6AA3; --grade-ink: #F7B1D0; --grade-bg: #3C1C2B; }
+  .grade-7q { --grade-rail: #F3C31E; --grade-ink: #F9DB76; --grade-bg: #382D0E; }
+  .grade-6q { --grade-rail: #F4803B; --grade-ink: #FBB384; --grade-bg: #3E2212; }
+  .grade-5q { --grade-rail: #EE565E; --grade-ink: #FA9CA1; --grade-bg: #3E191C; }
+  .grade-4q { --grade-rail: #53ABF0; --grade-ink: #96CFFA; --grade-bg: #152E44; }
+  .grade-3q { --grade-rail: #5E8EFF; --grade-ink: #9EBCFF; --grade-bg: #18264A; }
+  .grade-2q { --grade-rail: #3BC485; --grade-ink: #7EE0B2; --grade-bg: #143324; }
+  .grade-1q { --grade-rail: #D5DBE3; --grade-ink: #EDF1F6; --grade-bg: #2C323D; }
+  .grade-shodan { --grade-rail: #E8ECF2; --grade-ink: #F7F8FA; --grade-bg: #0E1015; }
+  .grade-2dan, .grade-dan { --grade-rail: #E5C068; --grade-ink: #F5D88B; --grade-bg: #252014; }
+  .grade-3dan { --grade-rail: #FB7185; --grade-ink: #FDA4AF; --grade-bg: #311A22; }
+  .grade-4dan { --grade-rail: #38BDF8; --grade-ink: #7DD3FC; --grade-bg: #142A36; }
 
   html[data-theme="light"] .toast-pill { background: rgba(20, 25, 34, 0.94); border-color: rgba(20, 25, 34, 0.10); }
   html[data-theme="light"] .climb-deck,
@@ -8598,18 +8576,18 @@ dialog[data-closing]::backdrop {
   }
   html[data-theme="light"] dialog::backdrop { background: rgba(15, 20, 28, 0.42); }
   html[data-theme="light"] .google-btn { background: #FFFFFF; color: #1F1F1F; border-color: rgba(20, 25, 34, 0.16); }
-  html[data-theme="light"] .grade-8q { --grade-rail: #D63878; --grade-ink: #A62B63; --grade-bg: #FCE8F1; }
-  html[data-theme="light"] .grade-7q { --grade-rail: #D9940B; --grade-ink: #8C6008; --grade-bg: #FBF0D1; }
-  html[data-theme="light"] .grade-6q { --grade-rail: #16A34A; --grade-ink: #16683C; --grade-bg: #E2F4E9; }
-  html[data-theme="light"] .grade-5q { --grade-rail: #2563EB; --grade-ink: #1A5AA8; --grade-bg: #E2EFFC; }
-  html[data-theme="light"] .grade-4q { --grade-rail: #EA580C; --grade-ink: #B54708; --grade-bg: #FDEBD9; }
-  html[data-theme="light"] .grade-3q { --grade-rail: #DC2626; --grade-ink: #B42318; --grade-bg: #FCE4E2; }
-  html[data-theme="light"] .grade-2q { --grade-rail: #7C3AED; --grade-ink: #5B36B8; --grade-bg: #EEEAFB; }
-  html[data-theme="light"] .grade-1q { --grade-rail: #525B6B; --grade-ink: #242C3A; --grade-bg: #E6EBF2; }
-  html[data-theme="light"] .grade-shodan { --grade-rail: #CA8A04; --grade-ink: #A16207; --grade-bg: #1B1E26; }
-  html[data-theme="light"] .grade-2dan, html[data-theme="light"] .grade-dan { --grade-rail: #C026D3; --grade-ink: #A21CAF; --grade-bg: #1B1E26; }
-  html[data-theme="light"] .grade-3dan { --grade-rail: #E11D48; --grade-ink: #BE123C; --grade-bg: #1B1E26; }
-  html[data-theme="light"] .grade-4dan { --grade-rail: #0891B2; --grade-ink: #0E7490; --grade-bg: #1B1E26; }
+  html[data-theme="light"] .grade-8q { --grade-rail: #C83F7D; --grade-ink: #9E255C; --grade-bg: #FDEAF2; }
+  html[data-theme="light"] .grade-7q { --grade-rail: #C99704; --grade-ink: #7C5A00; --grade-bg: #FCF2CD; }
+  html[data-theme="light"] .grade-6q { --grade-rail: #DF5F12; --grade-ink: #A84208; --grade-bg: #FDECE0; }
+  html[data-theme="light"] .grade-5q { --grade-rail: #C7222B; --grade-ink: #9E1A22; --grade-bg: #FCE6E8; }
+  html[data-theme="light"] .grade-4q { --grade-rail: #2381D0; --grade-ink: #145B9C; --grade-bg: #E3F2FD; }
+  html[data-theme="light"] .grade-3q { --grade-rail: #1B429B; --grade-ink: #163682; --grade-bg: #E4EBFA; }
+  html[data-theme="light"] .grade-2q { --grade-rail: #196140; --grade-ink: #124D32; --grade-bg: #E1F2EA; }
+  html[data-theme="light"] .grade-1q { --grade-rail: #5E6775; --grade-ink: #28303D; --grade-bg: #E9EDF3; }
+  html[data-theme="light"] .grade-shodan { --grade-rail: #17191F; --grade-ink: #F7F8FA; --grade-bg: #14161B; }
+  html[data-theme="light"] .grade-2dan, html[data-theme="light"] .grade-dan { --grade-rail: #B5861D; --grade-ink: #F5D88B; --grade-bg: #15161B; }
+  html[data-theme="light"] .grade-3dan { --grade-rail: #BE123C; --grade-ink: #FDA4AF; --grade-bg: #171319; }
+  html[data-theme="light"] .grade-4dan { --grade-rail: #0284C7; --grade-ink: #7DD3FC; --grade-bg: #10171D; }
 }
 
 /* ============================================================================
@@ -9482,12 +9460,12 @@ dialog[data-closing]::backdrop {
   transform: scale(1.04);
 }
 
-/* Luminous high-contrast metallic ink for obsidian Dan buttons in both Light & Dark mode */
-.island-kyu-btn.grade-shodan { color: #F5D57C; }
+/* Luminous high-contrast chalk/metallic ink for obsidian Dan buttons in both Light & Dark mode */
+.island-kyu-btn.grade-shodan { color: #F7F8FA; border-color: rgba(247, 248, 250, 0.34); }
 .island-kyu-btn.grade-2dan,
-.island-kyu-btn.grade-dan    { color: #F0ABFC; }
+.island-kyu-btn.grade-dan    { color: #F5D88B; }
 .island-kyu-btn.grade-3dan   { color: #FDA4AF; }
-.island-kyu-btn.grade-4dan   { color: #67E8F9; }
+.island-kyu-btn.grade-4dan   { color: #7DD3FC; }
 
 .island-intent-row {
   display: flex;

@@ -7,7 +7,7 @@ import {
   buildSubtleBRiverLogoSvgGroup,
   drawSubtleBRiverLogoCanvas,
 } from './qr.js?v=31';
-import { renderMachinedShareCard } from './share-cards.js?v=2';
+import { renderShareCard, getShareHeroSpec } from './share-cards.js?v=3';
 import {
   BADGE_ICONS,
   BADGE_ICON_BY_ID,
@@ -37,7 +37,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=35';
+} from './i18n.js?v=36';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -154,20 +154,20 @@ const GRADES = [
 ];
 const GRADE_BY_IDX = Object.fromEntries(GRADES.map((g) => [g.idx, g]));
 
-// 12-color Kyū/Dan palette for Canvas Story Cards, Session Cards & Printed Stickers
+// Official B-River Hita Pillar 12-grade Kyū/Dan palette for Canvas Story Cards, Session Cards & Printed Stickers
 const CANVAS_GRADE_PALETTE = [
-  { rail: '#F472B6', bg: '#3D1F2D', ink: '#F5A3C7', printBg: '#FCE8F1', printInk: '#A62B63', printBorder: '#D63878' },
-  { rail: '#FBBF24', bg: '#3B2E12', ink: '#F4D27A', printBg: '#FBF0D1', printInk: '#8C6008', printBorder: '#D9940B' },
-  { rail: '#4ADE80', bg: '#183625', ink: '#7FE0A8', printBg: '#E2F4E9', printInk: '#16683C', printBorder: '#16A34A' },
-  { rail: '#60A5FA', bg: '#192E47', ink: '#8BC0FA', printBg: '#E2EFFC', printInk: '#1A5AA8', printBorder: '#2563EB' },
-  { rail: '#FB923C', bg: '#402614', ink: '#F7AE78', printBg: '#FDEBD9', printInk: '#B54708', printBorder: '#EA580C' },
-  { rail: '#F87171', bg: '#401C1A', ink: '#F89B96', printBg: '#FCE4E2', printInk: '#B42318', printBorder: '#DC2626' },
-  { rail: '#A78BFA', bg: '#2B2147', ink: '#C2B0FA', printBg: '#EEEAFB', printInk: '#5B36B8', printBorder: '#7C3AED' },
-  { rail: '#E2E8F0', bg: '#2E3440', ink: '#EEF2F7', printBg: '#E6EBF2', printInk: '#242C3A', printBorder: '#525B6B' },
-  { rail: '#FACC15', bg: '#2F2A22', ink: '#F5D57C', printBg: '#1B1E26', printInk: '#F5D57C', printBorder: '#CA8A04' },
-  { rail: '#E879F9', bg: '#301E36', ink: '#F0ABFC', printBg: '#1B1E26', printInk: '#F0ABFC', printBorder: '#C026D3' },
-  { rail: '#FB7185', bg: '#321E24', ink: '#FDA4AF', printBg: '#1B1E26', printInk: '#FDA4AF', printBorder: '#E11D48' },
-  { rail: '#22D3EE', bg: '#1A2C32', ink: '#67E8F9', printBg: '#1B1E26', printInk: '#67E8F9', printBorder: '#0891B2' },
+  { rail: '#D64C8A', bg: '#3C1C2B', ink: '#F7B1D0', printBg: '#FDEAF2', printInk: '#9E255C', printBorder: '#C83F7D' },
+  { rail: '#F3C31E', bg: '#382D0E', ink: '#F9DB76', printBg: '#FCF2CD', printInk: '#7C5A00', printBorder: '#C99704' },
+  { rail: '#EC6A1C', bg: '#3E2212', ink: '#FBB384', printBg: '#FDECE0', printInk: '#A84208', printBorder: '#DF5F12' },
+  { rail: '#D42B34', bg: '#3E191C', ink: '#FA9CA1', printBg: '#FCE6E8', printInk: '#9E1A22', printBorder: '#C7222B' },
+  { rail: '#3E9AE6', bg: '#152E44', ink: '#96CFFA', printBg: '#E3F2FD', printInk: '#145B9C', printBorder: '#2381D0' },
+  { rail: '#1B429B', bg: '#18264A', ink: '#9EBCFF', printBg: '#E4EBFA', printInk: '#163682', printBorder: '#1B429B' },
+  { rail: '#196140', bg: '#143324', ink: '#7EE0B2', printBg: '#E1F2EA', printInk: '#124D32', printBorder: '#196140' },
+  { rail: '#D5DBE3', bg: '#2C323D', ink: '#EDF1F6', printBg: '#E9EDF3', printInk: '#28303D', printBorder: '#5E6775' },
+  { rail: '#121317', bg: '#0E1015', ink: '#F7F8FA', printBg: '#14161B', printInk: '#F7F8FA', printBorder: '#17191F' },
+  { rail: '#E5C068', bg: '#252014', ink: '#F5D88B', printBg: '#15161B', printInk: '#F5D88B', printBorder: '#B5861D' },
+  { rail: '#FB7185', bg: '#311A22', ink: '#FDA4AF', printBg: '#171319', printInk: '#FDA4AF', printBorder: '#BE123C' },
+  { rail: '#38BDF8', bg: '#142A36', ink: '#7DD3FC', printBg: '#10171D', printInk: '#7DD3FC', printBorder: '#0284C7' },
 ];
 function getCanvasGradePalette(gradeIndex) {
   return CANVAS_GRADE_PALETTE[gradeIndex] || CANVAS_GRADE_PALETTE[3];
@@ -449,13 +449,17 @@ const state = {
   draftCategory: 'custom',
   draftTapeColor: '#16A34A',
   qrPostPublish: false,
-  shareMode: 'qr',         // 'qr' | 'card'
-  cardStyle: 'titanium',   // 'titanium' (default) | 'aluminum' | 'ceramic' | 'carbon'
-  cardRatio: 'story',      // 'story' (9:16) | 'post' (4:5) | 'square' (1:1)
-  cardMode: 'problem',     // 'problem' | 'ascent'
-  cardSticker: false,      // true = Transparent Video Sticker (alpha = 0 PNG)
+  shareMode: 'card',        // 'card' (default) | 'qr'
+  cardStyle: 'spine',       // 'spine' (default) | 'editorial' | 'swiss'
+  cardRatio: 'story',       // 'story' (9:16) | 'post' (4:5) | 'square' (1:1)
+  cardMode: 'problem',      // 'problem' | 'ascent'
+  cardSticker: false,       // true = Transparent Sticker (alpha = 0 PNG)
+  cardShowQr: true,         // true = Show QR code (default ON)
+  cardCameraMode: 'auto',   // 'auto' (Smart Multi-Wall 3D) | 'user' (My View)
+  shareFrozenCam: null,
   shareRouteObj: null,
   shareSessionMode: false,
+  shareSessionTodayOnly: false,
   shareProfileMode: false,
   qrReturnTo: null, // null | 'profile'
   gymQrWall: 'all',
@@ -1188,7 +1192,11 @@ function applyLanguage(lang, { persist = true, announceSwitch = false } = {}) {
   if (state.warmupQueue.length) updateWarmupBanner();
   if (document.getElementById('gym-qr-modal')?.open) renderGymQrModal();
   if (document.getElementById('qr-modal')?.open && state.shareRouteObj && !state.shareProfileMode) {
-    openRouteShareModal(state.shareRouteObj, { postPublish: state.qrPostPublish, skipOpen: true, returnTo: state.qrReturnTo });
+    openRouteShareModal(state.shareRouteObj, { postPublish: state.qrPostPublish, skipOpen: true, initialMode: state.shareMode, returnTo: state.qrReturnTo });
+  } else if (document.getElementById('qr-modal')?.open && state.shareSessionMode) {
+    document.getElementById('qr-modal-title').textContent = state.shareSessionTodayOnly ? t('session.todayTitle') : t('profile.tabLogbook');
+    syncShareCardControls();
+    renderStoryCardCanvas();
   }
   if (document.getElementById('ascents-modal')?.open && state.ascentsModalRouteId) {
     const ar = state.routes.find((x) => x.id === state.ascentsModalRouteId);
@@ -5068,12 +5076,17 @@ function decodeRouteFromHash() {
 
 function activateShareMode(mode, instant = false) {
   const prev = state.shareMode;
-  state.shareMode = mode === 'card' ? 'card' : 'qr';
+  state.shareMode = mode === 'qr' ? 'qr' : 'card';
   const isCard = state.shareMode === 'card';
   const qrBtn = document.getElementById('stab-qr');
   const cardBtn = document.getElementById('stab-card');
   qrBtn?.setAttribute('aria-selected', String(!isCard));
   cardBtn?.setAttribute('aria-selected', String(isCard));
+  const settingsBtn = document.getElementById('card-settings-btn');
+  if (settingsBtn) {
+    settingsBtn.hidden = !isCard || Boolean(state.shareProfileMode);
+  }
+  if (!isCard) closeCardSettingsPopover();
   const climbHead = document.getElementById('qr-climb-head');
   if (climbHead) {
     climbHead.hidden = isCard || Boolean(state.shareProfileMode) || Boolean(state.shareSessionMode);
@@ -5083,7 +5096,7 @@ function activateShareMode(mode, instant = false) {
   if (qrPane) qrPane.hidden = isCard;
   if (cardPane) cardPane.hidden = !isCard;
   if (!instant && prev !== state.shareMode) {
-    animatePaneSwap(isCard ? cardPane : qrPane, isCard ? 'next' : 'prev');
+    animatePaneSwap(isCard ? cardPane : qrPane, isCard ? 'prev' : 'next');
   }
   moveLiquidThumb(
     document.getElementById('share-mode-bar'),
@@ -5152,7 +5165,7 @@ function buildLogbookShareStats({ todayOnly = false } = {}) {
       if (ts < todayMs) continue;
     }
     tops++;
-    if (entry.flashed) flashes++;
+    if (entry.flash) flashes++;
     if (getUserPodiumRank(r, me.uid) === 1) firstAscents++;
     const gi = Math.max(0, Math.min(11, Number(r.gradeIndex ?? 0)));
     pyramid[gi]++;
@@ -5201,94 +5214,569 @@ function resolveRouteAscentBadge(route, me) {
   return null;
 }
 
-const SHARE_STYLE_ORDER = ['titanium', 'aluminum', 'ceramic', 'carbon', 'sticker'];
+const SHARE_STYLE_ORDER = ['spine', 'editorial', 'swiss'];
+const SHARE_TAP_SEEN_KEY = 'briver_share_tap_seen_v1';
 
-function getActiveCardVisualKey() {
-  return state.cardSticker ? 'sticker' : (state.cardStyle || 'titanium');
+// ============================================================================
+// SMART MULTI-WALL 3D HERO CAPTURE ENGINE (Zero extra VRAM · Zero flicker!)
+// ============================================================================
+let _shareOccluderTris = null;
+let _shareShotCam = null;
+let _shareHeroCache = null;
+
+function clearShareHeroCache() {
+  if (_shareHeroCache?.result?.bitmap) {
+    _shareHeroCache.result.bitmap.width = 0;
+    _shareHeroCache.result.bitmap.height = 0;
+  }
+  _shareHeroCache = null;
+}
+
+function getShareOccluderTris() {
+  if (_shareOccluderTris && _shareOccluderTris.length > 0) return _shareOccluderTris;
+  const tris = [];
+  for (const [pid, rt] of Object.entries(panelRuntime)) {
+    const pos = rt?.geom?.getAttribute('position');
+    if (!pos || pos.count < 3) continue;
+    const frontSideOnly = pid === 'campus';
+    for (let i = 0; i < pos.count; i += 3) {
+      const a = new THREE.Vector3().fromBufferAttribute(pos, i);
+      const b = new THREE.Vector3().fromBufferAttribute(pos, i + 1);
+      const c = new THREE.Vector3().fromBufferAttribute(pos, i + 2);
+      const e1 = new THREE.Vector3().subVectors(b, a);
+      const e2 = new THREE.Vector3().subVectors(c, a);
+      const n = new THREE.Vector3().crossVectors(e1, e2).normalize();
+      tris.push({ pid, a, e1, e2, n, frontSideOnly });
+    }
+  }
+  if (tris.length > 0) _shareOccluderTris = tris;
+  return tris;
+}
+
+/** Fast Möller–Trumbore ray-triangle segment intersection for <0.3ms gym occlusion check */
+function rayHitsTriSegment(orig, dir, maxDist, tri) {
+  if (tri.frontSideOnly && dir.dot(tri.n) >= 0) return false;
+  const hx = dir.y * tri.e2.z - dir.z * tri.e2.y;
+  const hy = dir.z * tri.e2.x - dir.x * tri.e2.z;
+  const hz = dir.x * tri.e2.y - dir.y * tri.e2.x;
+  const det = tri.e1.x * hx + tri.e1.y * hy + tri.e1.z * hz;
+  if (Math.abs(det) < 1e-6) return false;
+  const invDet = 1 / det;
+  const sx = orig.x - tri.a.x;
+  const sy = orig.y - tri.a.y;
+  const sz = orig.z - tri.a.z;
+  const u = (sx * hx + sy * hy + sz * hz) * invDet;
+  if (u < 0 || u > 1) return false;
+  const qx = sy * tri.e1.z - sz * tri.e1.y;
+  const qy = sz * tri.e1.x - sx * tri.e1.z;
+  const qz = sx * tri.e1.y - sy * tri.e1.x;
+  const v = (dir.x * qx + dir.y * qy + dir.z * qz) * invDet;
+  if (v < 0 || u + v > 1) return false;
+  const t = (tri.e2.x * qx + tri.e2.y * qy + tri.e2.z * qz) * invDet;
+  return t > 0.08 && t < maxDist - 0.10;
+}
+
+function countOccludedShareHolds(camPos, entries, occluders) {
+  let occluded = 0;
+  const dir = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  for (const e of entries) {
+    target.copy(e.pos3).addScaledVector(e.normal, 0.045);
+    dir.subVectors(target, camPos);
+    const dist = dir.length();
+    if (dist < 0.1) continue;
+    dir.divideScalar(dist);
+    // Reject hold facing away from camera
+    if (-dir.dot(e.normal) <= 0.10) {
+      occluded++;
+      continue;
+    }
+    let blocked = false;
+    for (let i = 0; i < occluders.length; i++) {
+      const tri = occluders[i];
+      if (tri.pid === e.pid) continue;
+      if (rayHitsTriSegment(camPos, dir, dist, tri)) {
+        blocked = true;
+        break;
+      }
+    }
+    if (blocked) occluded++;
+  }
+  return occluded;
+}
+
+function vantageToDirVec(azRad, elRad) {
+  return new THREE.Vector3(
+    Math.sin(azRad) * Math.cos(elRad),
+    Math.sin(elRad),
+    Math.cos(azRad) * Math.cos(elRad)
+  ).normalize();
+}
+
+function solveFrustumFitForVantage(entries, azRad, elRad, spec) {
+  const { width: W, height: H, insetT, insetB, insetL, insetR, fovDeg, padM, fillH, fillV } = spec;
+  const safeW = Math.max(40, W - insetL - insetR);
+  const safeH = Math.max(40, H - insetT - insetB);
+  const dir = vantageToDirVec(azRad, elRad);
+  const rAx = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir);
+  if (rAx.lengthSq() < 1e-6) rAx.set(1, 0, 0);
+  else rAx.normalize();
+  const uAx = new THREE.Vector3().crossVectors(dir, rAx).normalize();
+
+  const pts = [];
+  for (const e of entries) {
+    pts.push(e.pos3.clone().addScaledVector(rAx, padM).addScaledVector(uAx, padM));
+    pts.push(e.pos3.clone().addScaledVector(rAx, -padM).addScaledVector(uAx, -padM));
+    for (const p3 of e.poly3) pts.push(p3);
+  }
+  const pivot = new THREE.Vector3();
+  for (const p of pts) pivot.add(p);
+  pivot.divideScalar(Math.max(1, pts.length));
+
+  const fovRad = THREE.MathUtils.degToRad(fovDeg);
+  const tanV = Math.tan(fovRad * 0.5) * (safeH / H) * fillV;
+  const tanH = Math.tan(fovRad * 0.5) * (W / H) * (safeW / W) * fillH;
+
+  let dist = 6.0;
+  let fillRatio = 0.5;
+  for (let outer = 0; outer < 5; outer++) {
+    let maxW = -Infinity;
+    const rels = pts.map((p) => {
+      const d = new THREE.Vector3().subVectors(p, pivot);
+      const w = d.dot(dir);
+      if (w > maxW) maxW = w;
+      return { u: d.dot(rAx), v: d.dot(uAx), w };
+    });
+    let lo = Math.max(1.35, maxW + 0.55);
+    let hi = 24.0;
+    const fits = (d0) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const r of rels) {
+        const dp = d0 - r.w;
+        if (dp <= 0.4) return false;
+        const rx = r.u / dp;
+        const ry = r.v / dp;
+        if (rx < x0) x0 = rx;
+        if (rx > x1) x1 = rx;
+        if (ry < y0) y0 = ry;
+        if (ry > y1) y1 = ry;
+      }
+      return (x1 - x0) <= 2 * tanH && (y1 - y0) <= 2 * tanV;
+    };
+    for (let it = 0; it < 20; it++) {
+      const mid = (lo + hi) * 0.5;
+      if (fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    dist = hi;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, dSum = 0;
+    for (const r of rels) {
+      const dp = dist - r.w;
+      dSum += dp;
+      const rx = r.u / dp;
+      const ry = r.v / dp;
+      if (rx < x0) x0 = rx;
+      if (rx > x1) x1 = rx;
+      if (ry < y0) y0 = ry;
+      if (ry > y1) y1 = ry;
+    }
+    const avgD = dSum / Math.max(1, rels.length);
+    pivot.addScaledVector(rAx, (x0 + x1) * 0.5 * avgD);
+    pivot.addScaledVector(uAx, (y0 + y1) * 0.5 * avgD);
+    fillRatio = Math.max((x1 - x0) / Math.max(0.01, 2 * tanH), (y1 - y0) / Math.max(0.01, 2 * tanV));
+  }
+
+  const camPos = pivot.clone().addScaledVector(dir, dist);
+  // Coupled floor-mat clearance (keep camera above mat!)
+  if (camPos.y < 0.90) camPos.y = 0.90;
+  return { camPos, pivot, dist, dir, fillRatio };
+}
+
+function solveShareHeroCamera(entries, spec) {
+  // Hold-weighted 3D surface normal prior
+  const avgN = new THREE.Vector3();
+  for (const e of entries) {
+    const wt = (e.role.startsWith('start') || e.role === 'top') ? 1.3 : 1.0;
+    avgN.addScaledVector(e.normal, wt);
+  }
+  if (avgN.lengthSq() < 1e-6) avgN.set(0, 0, 1);
+  else avgN.normalize();
+
+  const az0 = Math.atan2(avgN.x, avgN.z);
+  // Spotter low-angle overhang tilt on steep walls so overhanging holds read heroically
+  const isOverhang = avgN.y < -0.15;
+  const el0Deg = isOverhang ? THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.asin(avgN.y)) * 0.32, -13, -4) : -2.5;
+  const el0 = THREE.MathUtils.degToRad(el0Deg);
+
+  const occluders = getShareOccluderTris();
+  const dAzList = [0, -14, 14, -26, 26, -38, 38];
+  const dElList = [0, -7, 7];
+
+  let best = null;
+  let bestScore = -Infinity;
+
+  for (const dAzDeg of dAzList) {
+    for (const dElDeg of dElList) {
+      const az = az0 + THREE.MathUtils.degToRad(dAzDeg);
+      const el = THREE.MathUtils.clamp(el0 + THREE.MathUtils.degToRad(dElDeg), THREE.MathUtils.degToRad(-22), THREE.MathUtils.degToRad(14));
+      const solved = solveFrustumFitForVantage(entries, az, el, spec);
+      const occ = countOccludedShareHolds(solved.camPos, entries, occluders);
+
+      let meanCos = 0;
+      const toCam = new THREE.Vector3();
+      for (const e of entries) {
+        toCam.subVectors(solved.camPos, e.pos3).normalize();
+        meanCos += Math.max(0, toCam.dot(e.normal));
+      }
+      meanCos /= Math.max(1, entries.length);
+
+      // Gentle room-interior bonus so camera never clips outside left/right/rear walls
+      let outOfRoomPen = 0;
+      if (solved.camPos.x < 0.30) outOfRoomPen += (0.30 - solved.camPos.x) * 40;
+      if (solved.camPos.x > XE1 - 0.30) outOfRoomPen += (solved.camPos.x - (XE1 - 0.30)) * 40;
+      if (solved.camPos.z < 0.35) outOfRoomPen += (0.35 - solved.camPos.z) * 45;
+
+      const priorPen = (Math.abs(dAzDeg) * 0.008) + (Math.abs(dElDeg) * 0.010);
+      const score = (-occ * 1000) + (meanCos * 24) - (solved.dist * 0.65) - outOfRoomPen - priorPen;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = solved;
+      }
+    }
+  }
+  return best || solveFrustumFitForVantage(entries, az0, el0, spec);
+}
+
+function captureShareCard3DHero(route, spec, { cameraMode = 'auto', fullRes = false } = {}) {
+  if (!renderer || !scene || webglContextLost || !route?.holds) return null;
+
+  const holdsSig = Object.entries(route.holds)
+    .filter(([, r]) => typeof r === 'string')
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, r]) => `${id}:${r}`)
+    .join(',');
+  if (!holdsSig) return null;
+
+  const cacheKey = `${route.id || ''}|${spec.width}x${spec.height}|${spec.insetT},${spec.insetB},${spec.insetL},${spec.insetR}|${cameraMode}|${fullRes ? 1 : 0}|${holdsSig}`;
+  if (!fullRes && _shareHeroCache && _shareHeroCache.key === cacheKey) {
+    return _shareHeroCache.result;
+  }
+
+  // Collect all 3D hold centroids, normals & projected polygons across EVERY wall panel
+  const entries = [];
+  for (const [pid, rt] of Object.entries(panelRuntime)) {
+    if (!rt?.geom || !rt.holds?.length) continue;
+    for (const h of rt.holds) {
+      const role = route.holds[h.id];
+      if (!role || typeof role !== 'string' || !h.polygon_norm?.length) continue;
+      const sampled = samplePanelWorldPos(pid, h.centroid[0], h.centroid[1]);
+      if (!sampled) continue;
+      const poly3 = [];
+      for (const [nx, ny] of h.polygon_norm) {
+        const sp = samplePanelWorldPos(pid, nx, ny);
+        if (sp) poly3.push(sp.pos);
+      }
+      entries.push({ h, pid, role, pos3: sampled.pos, normal: sampled.normal, poly3 });
+    }
+  }
+  if (!entries.length) return null;
+
+  const W = spec.width;
+  const H = spec.height;
+  const safeW = Math.max(40, W - spec.insetL - spec.insetR);
+  const safeH = Math.max(40, H - spec.insetT - spec.insetB);
+  const safeCX = spec.insetL + safeW * 0.5;
+  const safeCY = spec.insetT + safeH * 0.5;
+
+  if (!_shareShotCam) _shareShotCam = new THREE.PerspectiveCamera(46, W / H, 0.1, 80);
+  const cam = _shareShotCam;
+
+  if (cameraMode === 'user' && state.shareFrozenCam) {
+    cam.fov = state.shareFrozenCam.fov || 48;
+    cam.aspect = W / H;
+    cam.clearViewOffset();
+    cam.updateProjectionMatrix();
+    cam.position.copy(state.shareFrozenCam.pos);
+    cam.lookAt(state.shareFrozenCam.target);
+    cam.updateMatrixWorld(true);
+  } else {
+    const solved = solveShareHeroCamera(entries, spec);
+    cam.fov = spec.fovDeg || 46;
+    cam.aspect = W / H;
+    cam.setViewOffset(W, H, W * 0.5 - safeCX, H * 0.5 - safeCY, W, H);
+    cam.updateProjectionMatrix();
+    cam.position.copy(solved.camPos);
+    cam.lookAt(solved.pivot);
+    cam.updateMatrixWorld(true);
+  }
+
+  // Save live renderer & scene state, paint clean dimmed walls + bright route holds, render 1 synchronous frame, then restore atomically!
+  const prevSize = new THREE.Vector2();
+  renderer.getSize(prevSize);
+  const prevDpr = renderer.getPixelRatio();
+  const prevClearCol = new THREE.Color();
+  renderer.getClearColor(prevClearCol);
+  const prevClearAlpha = renderer.getClearAlpha();
+  const modifiedPanels = [];
+
+  let outCanvas = null;
+  try {
+    const dimAlpha = spec.dimAlpha ?? 0.42;
+    for (const [pid, rt] of Object.entries(panelRuntime)) {
+      const baseSrc = rt?.brightCanvas || rt?.img;
+      if (!rt?.canvas || !rt.ctx || !baseSrc) continue;
+      const pctx = rt.ctx;
+      const pw = rt.canvas.width;
+      const ph = rt.canvas.height;
+      pctx.clearRect(0, 0, pw, ph);
+      pctx.drawImage(baseSrc, 0, 0, pw, ph);
+      pctx.fillStyle = `rgba(10,12,17,${dimAlpha})`;
+      pctx.fillRect(0, 0, pw, ph);
+
+      for (const h of rt.holds || []) {
+        const role = route.holds[h.id];
+        if (!role || typeof role !== 'string' || !h.polygon_norm?.length) continue;
+        pctx.save();
+        pctx.beginPath();
+        pctx.moveTo(h.polygon_norm[0][0] * pw, h.polygon_norm[0][1] * ph);
+        for (let i = 1; i < h.polygon_norm.length; i++) {
+          pctx.lineTo(h.polygon_norm[i][0] * pw, h.polygon_norm[i][1] * ph);
+        }
+        pctx.closePath();
+        pctx.clip();
+        pctx.drawImage(baseSrc, 0, 0, pw, ph);
+        pctx.restore();
+      }
+      if (rt.tex) rt.tex.needsUpdate = true;
+      modifiedPanels.push(pid);
+    }
+
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    renderer.setClearColor(0x0b0e14, 1);
+    renderer.render(scene, cam);
+
+    outCanvas = document.createElement('canvas');
+    outCanvas.width = W;
+    outCanvas.height = H;
+    const outCtx = outCanvas.getContext('2d');
+    if (outCtx) outCtx.drawImage(renderer.domElement, 0, 0, W, H);
+  } catch (err) {
+    console.warn('3D Share Hero capture warning:', err);
+    outCanvas = null;
+  } finally {
+    renderer.setPixelRatio(prevDpr);
+    renderer.setSize(prevSize.x, prevSize.y, false);
+    renderer.setClearColor(prevClearCol, prevClearAlpha);
+    for (const pid of modifiedPanels) {
+      redrawPanelCanvas(pid, { force: true });
+    }
+    if (camera) renderer.render(scene, camera);
+  }
+
+  if (!outCanvas) return null;
+
+  const proj = (v3) => {
+    const p = v3.clone().project(cam);
+    return [(p.x * 0.5 + 0.5) * W, (-p.y * 0.5 + 0.5) * H];
+  };
+  const projected = entries.map((e) => {
+    const [px, py] = proj(e.pos3);
+    const poly2 = e.poly3.map(proj);
+    let maxR = 12 * (fullRes ? 1 : 0.5);
+    for (const [qx, qy] of poly2) maxR = Math.max(maxR, Math.hypot(qx - px, qy - py));
+    return {
+      ...e,
+      px,
+      py,
+      poly2,
+      ringR: Math.max(12 * (fullRes ? 1 : 0.5), Math.min(60 * (fullRes ? 1 : 0.5), maxR * 1.12)),
+    };
+  });
+
+  const sRef = (projected.find((h) => h.role.startsWith('start')) || projected[0])?.pos3;
+  const tRef = (projected.find((h) => h.role === 'top') || projected[projected.length - 1])?.pos3;
+  const climbAxis = new THREE.Vector3();
+  if (sRef && tRef) climbAxis.subVectors(tRef, sRef);
+  if (climbAxis.lengthSq() < 1e-4) climbAxis.set(0, 1, 0);
+  else climbAxis.normalize();
+  const spine = projected
+    .filter((h) => h.role !== 'foot')
+    .sort((a, b) => a.pos3.dot(climbAxis) - b.pos3.dot(climbAxis));
+
+  const result = { bitmap: outCanvas, holds: projected, spine };
+  if (!fullRes) {
+    clearShareHeroCache();
+    _shareHeroCache = { key: cacheKey, result };
+  }
+  return result;
+}
+
+// ============================================================================
+// MINIMALIST INSTAGRAM TAP-TO-SWITCH SHARE STUDIO CONTROLS
+// ============================================================================
+function hasSeenShareTapHint() {
+  try { return localStorage.getItem(SHARE_TAP_SEEN_KEY) === '1'; } catch (_) { return false; }
+}
+
+function dismissShareTapHint() {
+  try { localStorage.setItem(SHARE_TAP_SEEN_KEY, '1'); } catch (_) {}
+  const nudge = document.getElementById('card-tap-nudge');
+  if (nudge) nudge.hidden = true;
+}
+
+function isCardSettingsOpen() {
+  const pop = document.getElementById('card-settings-popover');
+  return Boolean(pop && !pop.hidden);
+}
+
+function closeCardSettingsPopover() {
+  const pop = document.getElementById('card-settings-popover');
+  const btn = document.getElementById('card-settings-btn');
+  const stage = document.getElementById('story-card-stage');
+  const nudge = document.getElementById('card-tap-nudge');
+  if (pop) pop.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  if (stage) stage.classList.remove('is-dimmed');
+  if (nudge) nudge.hidden = hasSeenShareTapHint();
+}
+
+function toggleCardSettingsPopover() {
+  const pop = document.getElementById('card-settings-popover');
+  const btn = document.getElementById('card-settings-btn');
+  const stage = document.getElementById('story-card-stage');
+  const nudge = document.getElementById('card-tap-nudge');
+  if (!pop) return;
+  const nextOpen = pop.hidden;
+  pop.hidden = !nextOpen;
+  if (btn) btn.setAttribute('aria-expanded', String(nextOpen));
+  if (stage) stage.classList.toggle('is-dimmed', nextOpen);
+  if (nudge) nudge.hidden = nextOpen || hasSeenShareTapHint();
+  if (nextOpen) haptic(6);
 }
 
 function animateShareCanvasSwap(dir = 0) {
   if (prefersReducedMotion()) return;
   const frame = document.getElementById('ig-canvas-frame');
   if (!frame || typeof frame.animate !== 'function') return;
-  const dx = dir === 0 ? 0 : (dir > 0 ? 18 : -18);
+  const dx = dir === 0 ? 0 : (dir > 0 ? 16 : -16);
   frame.animate(
     [
-      { opacity: 0.72, transform: `translate3d(${dx}px, 0, 0) scale(0.975)` },
+      { opacity: 0.76, transform: `translate3d(${dx}px, 0, 0) scale(0.978)` },
       { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
     ],
-    { duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+    { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
   );
 }
 
-function selectCardVisualStyle(key, { dir = 0, scrollOrb = true } = {}) {
-  const prevKey = getActiveCardVisualKey();
-  if (key === 'sticker') {
-    state.cardSticker = true;
-  } else if (['titanium', 'aluminum', 'ceramic', 'carbon'].includes(key)) {
-    state.cardSticker = false;
-    state.cardStyle = key;
-  } else {
-    return;
-  }
-  const nextKey = getActiveCardVisualKey();
-  if (nextKey === prevKey && dir === 0) return;
-  const slideDir = dir !== 0 ? dir : (SHARE_STYLE_ORDER.indexOf(nextKey) >= SHARE_STYLE_ORDER.indexOf(prevKey) ? 1 : -1);
+function selectCardVisualStyle(styleKey, { dir = 0 } = {}) {
+  if (!SHARE_STYLE_ORDER.includes(styleKey)) return;
+  const prevKey = state.cardStyle || 'spine';
+  if (styleKey === prevKey && dir === 0) return;
+  const slideDir = dir !== 0 ? dir : (SHARE_STYLE_ORDER.indexOf(styleKey) >= SHARE_STYLE_ORDER.indexOf(prevKey) ? 1 : -1);
+  state.cardStyle = styleKey;
+  dismissShareTapHint();
   haptic(6);
-  syncShareCardControls({ scrollOrb });
+  syncShareCardControls();
   renderStoryCardCanvas();
   animateShareCanvasSwap(slideDir);
 }
 
-function stepCardVisualStyle(delta) {
-  const cur = getActiveCardVisualKey();
+function stepCardVisualStyle(delta = 1) {
+  const cur = state.cardStyle || 'spine';
   const idx = Math.max(0, SHARE_STYLE_ORDER.indexOf(cur));
   const nextIdx = (idx + delta + SHARE_STYLE_ORDER.length) % SHARE_STYLE_ORDER.length;
-  selectCardVisualStyle(SHARE_STYLE_ORDER[nextIdx], { dir: delta >= 0 ? 1 : -1, scrollOrb: true });
+  selectCardVisualStyle(SHARE_STYLE_ORDER[nextIdx], { dir: delta >= 0 ? 1 : -1 });
 }
 
-function syncShareCardControls({ scrollOrb = false } = {}) {
+function getCardStyleDisplayLabel(styleKey) {
+  const keyMap = {
+    spine: 'card.styleSpine',
+    editorial: 'card.styleEditorial',
+    swiss: 'card.styleSwiss',
+  };
+  const base = t(keyMap[styleKey] || 'card.styleSpine');
+  return state.cardSticker ? `${base} · ${t('card.formatSticker')}` : base;
+}
+
+function syncShareCardControls() {
   const isSession = Boolean(state.shareSessionMode);
   const route = state.shareRouteObj || getActiveRoute();
   const me = getCurrentIdentity();
   const hasAscent = !isSession && Boolean(resolveRouteAscentBadge(route, me));
-  const activeVisual = getActiveCardVisualKey();
+  const activeStyle = SHARE_STYLE_ORDER.includes(state.cardStyle) ? state.cardStyle : 'spine';
+  state.cardStyle = activeStyle;
 
-  for (const btn of document.querySelectorAll('#card-style-bar [data-card-style]')) {
-    const isSelected = btn.dataset.cardStyle === activeVisual;
-    btn.setAttribute('aria-pressed', String(isSelected));
-    if (isSelected && scrollOrb) {
-      btn.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
-    }
+  // Quiet style indicator dots + active style whisper
+  for (const dot of document.querySelectorAll('#card-style-dots [data-card-style]')) {
+    dot.setAttribute('aria-pressed', String(dot.dataset.cardStyle === activeStyle));
+  }
+  const styleLbl = document.getElementById('card-style-label');
+  if (styleLbl) styleLbl.textContent = getCardStyleDisplayLabel(activeStyle);
+
+  // First-time tap prompt (shown once until first tap/swipe/dot)
+  const nudge = document.getElementById('card-tap-nudge');
+  if (nudge) nudge.hidden = hasSeenShareTapHint() || isCardSettingsOpen();
+
+  // Checkerboard backdrop only when transparent Sticker mode is active
+  const frame = document.getElementById('ig-canvas-frame');
+  if (frame) frame.classList.toggle('is-alpha-checker', Boolean(state.cardSticker));
+
+  // Settings popover controls
+  for (const btn of document.querySelectorAll('[data-card-format]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.cardFormat === (state.cardSticker ? 'sticker' : 'card')));
   }
   for (const btn of document.querySelectorAll('[data-card-ratio]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.cardRatio === state.cardRatio));
   }
+  for (const btn of document.querySelectorAll('[data-card-angle]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.cardAngle === (state.cardCameraMode || 'auto')));
+  }
+  const showAngle = !isSession && !state.cardSticker && Boolean(state.shareFrozenCam) && Boolean(renderer && !webglContextLost);
+  const angleRow = document.getElementById('card-set-angle-row');
+  const angleSep = document.getElementById('card-set-angle-sep');
+  if (angleRow) angleRow.hidden = !showAngle;
+  if (angleSep) angleSep.hidden = !showAngle;
 
-  const modeBtn = document.getElementById('card-mode-toggle-btn');
-  const modeLbl = document.getElementById('card-mode-toggle-label');
-  if (modeBtn) {
-    modeBtn.hidden = isSession || !hasAscent;
-    const isAscent = state.cardMode === 'ascent';
-    modeBtn.setAttribute('aria-pressed', String(isAscent));
-    if (modeLbl) modeLbl.textContent = isAscent ? t('card.modeAscent') : t('card.modeProblem');
+  const postRow = document.getElementById('card-set-posttype-row');
+  const rangeRow = document.getElementById('card-set-range-row');
+  const ctxSep = document.getElementById('card-set-context-sep');
+  const showPostRow = !isSession && hasAscent;
+  const showRangeRow = isSession;
+  if (postRow) postRow.hidden = !showPostRow;
+  if (rangeRow) rangeRow.hidden = !showRangeRow;
+  if (ctxSep) ctxSep.hidden = !(showPostRow || showRangeRow);
+
+  for (const btn of document.querySelectorAll('[data-card-mode]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.cardMode === state.cardMode));
+  }
+  for (const btn of document.querySelectorAll('[data-card-range]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.cardRange === (state.shareSessionTodayOnly ? 'today' : 'all')));
   }
 
-  const stage = document.getElementById('story-card-stage');
-  if (stage) stage.classList.toggle('is-alpha-checker', Boolean(state.cardSticker));
+  const qrSwitch = document.getElementById('card-qr-switch');
+  if (qrSwitch) qrSwitch.checked = state.cardShowQr !== false;
 
-  const dlBtn = document.getElementById('story-card-download-btn');
-  if (dlBtn) {
-    dlBtn.textContent = state.cardSticker ? t('card.downloadAlphaPng') : t('card.downloadPng');
-  }
+  // Clean 2-button bottom actions (zero tech jargon!)
+  const canShare = typeof navigator.share === 'function';
+  const canCopyImg = typeof ClipboardItem === 'function' && Boolean(navigator.clipboard?.write);
   const copyBtn = document.getElementById('story-card-copy-btn');
-  if (copyBtn) {
-    const canCopyImg = typeof ClipboardItem === 'function' && Boolean(navigator.clipboard?.write);
-    copyBtn.hidden = !(state.cardSticker && canCopyImg);
+  const shareBtn = document.getElementById('story-card-share-btn');
+  const dlBtn = document.getElementById('story-card-download-btn');
+
+  if (state.cardSticker) {
+    if (copyBtn) copyBtn.hidden = !canCopyImg;
+    if (shareBtn) shareBtn.hidden = canCopyImg || !canShare;
+    if (dlBtn) dlBtn.textContent = t('card.downloadSticker');
+  } else {
+    if (copyBtn) copyBtn.hidden = true;
+    if (shareBtn) shareBtn.hidden = !canShare;
+    if (dlBtn) dlBtn.textContent = t('card.downloadImage');
   }
 }
 
-/** Client-side 1080p 4-Style Machined Slab & Broadcast Video Sticker PNG Generator */
+/** Client-side 1080p 3-Style Story Card & Transparent Sticker Generator */
 function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
   const canvas = targetCanvas || document.getElementById('story-card-canvas');
   if (!canvas) return null;
@@ -5300,15 +5788,20 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
     const gymUrl = new URL(window.location.href);
     gymUrl.search = me.isVerifiedCloud && me.uid ? `?climber=${encodeURIComponent(me.uid)}` : '';
     gymUrl.hash = '';
-    return renderMachinedShareCard(canvas, {
+    return renderShareCard(canvas, {
       style: state.cardStyle,
       ratio: state.cardRatio,
       sticker: state.cardSticker,
+      showQr: state.cardShowQr !== false,
       fullRes,
       cardMode: 'session',
+      todayOnly: Boolean(state.shareSessionTodayOnly),
       lang,
       session: sess,
       climberName: me.name || t('profile.climberFallback'),
+      hasCustomName: me.hasCustomName,
+      avatarColor: me.avatarColor,
+      avatarIcon: me.avatarIcon,
       shareUrl: gymUrl.toString(),
       panelRuntime,
     });
@@ -5322,25 +5815,53 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
   const setterName = isOfficialSetterRoute(route)
     ? (lang === 'ja' ? 'B-River 公式' : 'B-River Official')
     : (route.setterName || t('profile.climberFallback'));
-  const faHolder = Array.isArray(route.firstAscents) && route.firstAscents.length
-    ? String(route.firstAscents[0]?.name || '')
-    : (route.faName || '');
 
-  return renderMachinedShareCard(canvas, {
+  const ascentStatus = getAscentStatus(route.id);
+  const isSetter = Boolean(me.uid && route.setterUid && route.setterUid === me.uid && !isOfficialSetterRoute(route));
+  const ascentInfo = {
+    status: ascentStatus,
+    flash: isRouteFlashed(route.id),
+    podiumRank: ascentStatus === 'top' ? getUserPodiumRank(route, me.uid) : 0,
+    isSetter,
+    isProjecting: Array.isArray(state.projects) && state.projects.includes(route.id),
+  };
+
+  let hero3d = null;
+  if (!state.cardSticker) {
+    const spec = getShareHeroSpec(state.cardStyle, state.cardRatio, { fullRes });
+    hero3d = captureShareCard3DHero(route, spec, {
+      cameraMode: state.cardCameraMode || 'auto',
+      fullRes,
+    });
+  }
+
+  const out = renderShareCard(canvas, {
     style: state.cardStyle,
     ratio: state.cardRatio,
     sticker: state.cardSticker,
+    showQr: state.cardShowQr !== false,
     fullRes,
     cardMode: effectiveMode,
     ascentBadge,
+    ascent: ascentInfo,
     route,
+    hero3d,
     panelRuntime,
     lang,
     shareUrl,
     climberName: me.name || t('profile.climberFallback'),
+    hasCustomName: me.hasCustomName,
+    avatarColor: me.avatarColor,
+    avatarIcon: me.avatarIcon,
     setterName,
-    faName: faHolder,
   });
+
+  // Immediately release temporary full-res 3D capture canvas so VRAM stays flat
+  if (fullRes && hero3d?.bitmap) {
+    hero3d.bitmap.width = 0;
+    hero3d.bitmap.height = 0;
+  }
+  return out;
 }
 
 async function exportStoryCardBlob() {
@@ -5362,16 +5883,24 @@ async function exportStoryCardBlob() {
   }
 }
 
-async function copyStoryCardSticker() {
-  const blob = await exportStoryCardBlob();
-  if (!blob) {
-    showToast(t('toast.storyCardError'), 2600, { allowOverModal: true });
+/** Synchronous Promise<Blob> ClipboardItem for rock-solid iOS Safari sticker copy */
+function copyStoryCardSticker() {
+  if (typeof ClipboardItem !== 'function' || !navigator.clipboard?.write) {
+    downloadStoryCardPng();
     return;
   }
   try {
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-    haptic(10);
-    showToast(t('card.copiedStickerToast'), 2400, { allowOverModal: true });
+    const blobPromise = exportStoryCardBlob().then((b) => {
+      if (!b) throw new Error('empty_blob');
+      return b;
+    });
+    const item = new ClipboardItem({ 'image/png': blobPromise });
+    navigator.clipboard.write([item]).then(() => {
+      haptic(10);
+      showToast(t('card.copiedStickerToast'), 2400, { allowOverModal: true });
+    }).catch(() => {
+      downloadStoryCardPng();
+    });
   } catch (_) {
     downloadStoryCardPng();
   }
@@ -5386,9 +5915,13 @@ async function downloadStoryCardPng() {
   const slug = state.shareSessionMode
     ? 'logbook'
     : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
-  const styleTag = state.cardSticker ? 'alpha-sticker' : state.cardStyle;
+  const styleTag = state.cardSticker ? `${state.cardStyle}-sticker` : state.cardStyle;
   triggerBlobDownload(blob, `b-river-${slug}-${styleTag}.png`);
-  showToast(t('card.savedToast'), 1800, { allowOverModal: true });
+  showToast(
+    state.cardSticker ? t('card.savedStickerToast') : t('card.savedImageToast'),
+    1900,
+    { allowOverModal: true }
+  );
 }
 
 async function shareStoryCardImage() {
@@ -5398,7 +5931,7 @@ async function shareStoryCardImage() {
     return;
   }
   const slug = state.shareSessionMode ? 'logbook' : safeFileSlug(state.shareRouteObj?.name || 'climb', 'climb');
-  const styleTag = state.cardSticker ? 'sticker' : state.cardStyle;
+  const styleTag = state.cardSticker ? `${state.cardStyle}-sticker` : state.cardStyle;
   const file = new File([blob], `b-river-${slug}-${styleTag}.png`, { type: 'image/png' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
@@ -5414,7 +5947,7 @@ async function shareStoryCardImage() {
   downloadStoryCardPng();
 }
 
-function openRouteShareModal(route, { postPublish = false, skipOpen = false, initialMode = 'qr', returnTo = null } = {}) {
+function openRouteShareModal(route, { postPublish = false, skipOpen = false, initialMode = 'card', returnTo = null } = {}) {
   if (!route) return;
   state.qrPostPublish = postPublish;
   state.shareRouteObj = route;
@@ -5422,10 +5955,18 @@ function openRouteShareModal(route, { postPublish = false, skipOpen = false, ini
   state.shareSessionTodayOnly = false;
   state.shareProfileMode = false;
   state.qrReturnTo = returnTo;
-  // Auto-select Ascent Log mode if the climber has topped/zoned/FA'd this route
+  if (!skipOpen) {
+    state.cardSticker = false;
+    state.cardCameraMode = 'auto';
+    state.shareFrozenCam = (camera && controls && renderer && !webglContextLost)
+      ? { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov }
+      : null;
+    clearShareHeroCache();
+    closeCardSettingsPopover();
+  }
+  // Auto-select Ascent mode if the climber has topped/zoned/FA'd this route
   const me = getCurrentIdentity();
   state.cardMode = resolveRouteAscentBadge(route, me) ? 'ascent' : 'problem';
-  if (!skipOpen) state.cardSticker = false;
   const qrBack = document.getElementById('qr-back-btn');
   if (qrBack) qrBack.hidden = !returnTo;
 
@@ -5433,7 +5974,6 @@ function openRouteShareModal(route, { postPublish = false, skipOpen = false, ini
   const url = encodeRouteToUrl(route);
 
   document.getElementById('qr-modal-title').textContent = postPublish ? t('qr.titlePublished') : t('qr.titleShare');
-  document.getElementById('qr-climb-head').hidden = false;
   document.getElementById('share-mode-bar').hidden = false;
 
   const swatch = document.getElementById('qr-climb-grade');
@@ -5457,7 +5997,6 @@ function openRouteShareModal(route, { postPublish = false, skipOpen = false, ini
 
   const nativeBtn = document.getElementById('native-share-btn');
   nativeBtn.hidden = typeof navigator.share !== 'function';
-  document.getElementById('story-card-share-btn').hidden = typeof navigator.share !== 'function';
   document.getElementById('qr-done-btn').hidden = !postPublish;
 
   syncShareCardControls();
@@ -5515,13 +6054,15 @@ function openTodaySessionShareCard({ todayOnly = true } = {}) {
   state.shareSessionTodayOnly = todayOnly;
   state.shareProfileMode = false;
   state.cardSticker = false;
+  state.shareFrozenCam = null;
+  clearShareHeroCache();
+  closeCardSettingsPopover();
   state.qrReturnTo = 'profile';
   const qrBack = document.getElementById('qr-back-btn');
   if (qrBack) qrBack.hidden = false;
   document.getElementById('qr-modal-title').textContent = todayOnly ? t('session.todayTitle') : t('profile.tabLogbook');
   document.getElementById('qr-climb-head').hidden = true;
   document.getElementById('share-mode-bar').hidden = true;
-  document.getElementById('story-card-share-btn').hidden = typeof navigator.share !== 'function';
   syncShareCardControls();
   activateShareMode('card', true);
   handoffModal(document.getElementById('account-modal'), () => {
@@ -12462,10 +13003,15 @@ async function boot() {
     confirmSaveRoute({ setNext: false });
   });
 
-  // Share / QR / Story Card PNG Modal (IDEA-2 + FIX-1 + FIX-8 + v18 Back Handoff)
+  // Share / Story Card Studio / QR Code Modal
   const qrModal = document.getElementById('qr-modal');
   const stabQr = document.getElementById('stab-qr');
   const stabCard = document.getElementById('stab-card');
+  qrModal?.addEventListener('close', () => {
+    closeCardSettingsPopover();
+    clearShareHeroCache();
+    state.shareFrozenCam = null;
+  });
   document.getElementById('qr-back-btn')?.addEventListener('click', () => {
     if (state.qrReturnTo === 'profile') {
       handoffModal(qrModal, () => openProfileModal('logbook'), 'pop');
@@ -12475,11 +13021,11 @@ async function boot() {
   });
   document.getElementById('qr-modal-close').addEventListener('click', () => closeModalAnimated(qrModal));
   document.getElementById('qr-done-btn').addEventListener('click', () => closeModalAnimated(qrModal));
-  stabQr?.addEventListener('click', () => { haptic(6); activateShareMode('qr', false); });
   stabCard?.addEventListener('click', () => { haptic(6); activateShareMode('card', false); });
-  if (stabQr && stabCard) {
-    wireTabKeyboardNav(document.getElementById('share-mode-bar'), [stabQr, stabCard], (idx) =>
-      activateShareMode(idx === 1 ? 'card' : 'qr', false)
+  stabQr?.addEventListener('click', () => { haptic(6); activateShareMode('qr', false); });
+  if (stabCard && stabQr) {
+    wireTabKeyboardNav(document.getElementById('share-mode-bar'), [stabCard, stabQr], (idx) =>
+      activateShareMode(idx === 0 ? 'card' : 'qr', false)
     );
   }
   // Route Book Option A Bookmarks Quick-Toggle Orb
@@ -12490,57 +13036,141 @@ async function boot() {
     renderRouteLists();
   });
 
-  // Instagram-Style Visual Share Card Studio Controls (4 Machined Slabs + Transparent Sticker + Swipe)
-  document.getElementById('card-style-bar')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-card-style]');
-    if (!btn) return;
-    selectCardVisualStyle(btn.dataset.cardStyle || 'titanium', { scrollOrb: true });
+  // Minimalist Instagram Tap-to-Switch Share Studio Controls + Settings Popover
+  const cardSettingsBtn = document.getElementById('card-settings-btn');
+  const cardSettingsPop = document.getElementById('card-settings-popover');
+  const qrSwitchEl = document.getElementById('card-qr-switch');
+  if (qrSwitchEl && 'switch' in HTMLInputElement.prototype) {
+    qrSwitchEl.classList.add('has-native-switch');
+  }
+  cardSettingsBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleCardSettingsPopover();
   });
-  document.getElementById('card-style-prev-btn')?.addEventListener('click', () => stepCardVisualStyle(-1));
-  document.getElementById('card-style-next-btn')?.addEventListener('click', () => stepCardVisualStyle(1));
+  qrModal?.addEventListener('click', (e) => {
+    if (!isCardSettingsOpen()) return;
+    if (cardSettingsPop?.contains(e.target) || cardSettingsBtn?.contains(e.target)) return;
+    closeCardSettingsPopover();
+  });
+  qrModal?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isCardSettingsOpen()) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCardSettingsPopover();
+      cardSettingsBtn?.focus();
+    }
+  });
 
+  cardSettingsPop?.addEventListener('click', (e) => {
+    const fmtBtn = e.target.closest('button[data-card-format]');
+    if (fmtBtn) {
+      const wantSticker = fmtBtn.dataset.cardFormat === 'sticker';
+      if (state.cardSticker !== wantSticker) {
+        state.cardSticker = wantSticker;
+        haptic(6);
+        syncShareCardControls();
+        renderStoryCardCanvas();
+        animateShareCanvasSwap(0);
+      }
+      return;
+    }
+    const ratioBtn = e.target.closest('button[data-card-ratio]');
+    if (ratioBtn) {
+      const next = ratioBtn.dataset.cardRatio;
+      if (next && state.cardRatio !== next) {
+        state.cardRatio = next;
+        haptic(6);
+        syncShareCardControls();
+        renderStoryCardCanvas();
+        animateShareCanvasSwap(0);
+      }
+      return;
+    }
+    const angleBtn = e.target.closest('button[data-card-angle]');
+    if (angleBtn) {
+      const next = angleBtn.dataset.cardAngle === 'user' ? 'user' : 'auto';
+      if (state.cardCameraMode !== next) {
+        state.cardCameraMode = next;
+        haptic(6);
+        syncShareCardControls();
+        renderStoryCardCanvas();
+        animateShareCanvasSwap(0);
+      }
+      return;
+    }
+    const modeBtn = e.target.closest('button[data-card-mode]');
+    if (modeBtn) {
+      const next = modeBtn.dataset.cardMode === 'ascent' ? 'ascent' : 'problem';
+      if (state.cardMode !== next) {
+        state.cardMode = next;
+        haptic(6);
+        syncShareCardControls();
+        renderStoryCardCanvas();
+        animateShareCanvasSwap(0);
+      }
+      return;
+    }
+    const rangeBtn = e.target.closest('button[data-card-range]');
+    if (rangeBtn) {
+      const wantToday = rangeBtn.dataset.cardRange === 'today';
+      if (state.shareSessionTodayOnly !== wantToday) {
+        state.shareSessionTodayOnly = wantToday;
+        document.getElementById('qr-modal-title').textContent = wantToday ? t('session.todayTitle') : t('profile.tabLogbook');
+        haptic(6);
+        syncShareCardControls();
+        renderStoryCardCanvas();
+        animateShareCanvasSwap(0);
+      }
+    }
+  });
+  qrSwitchEl?.addEventListener('change', () => {
+    state.cardShowQr = Boolean(qrSwitchEl.checked);
+    haptic(6);
+    renderStoryCardCanvas();
+  });
+
+  // Style Indicator Dots (direct jump to Spine / Editorial / Swiss)
+  document.getElementById('card-style-dots')?.addEventListener('click', (e) => {
+    const dot = e.target.closest('button[data-card-style]');
+    if (!dot) return;
+    selectCardVisualStyle(dot.dataset.cardStyle || 'spine');
+  });
+
+  // Tap OR Swipe on Hero Card Stage cycles Spine → Editorial → Swiss!
   const cardStageEl = document.getElementById('story-card-stage');
   if (cardStageEl) {
-    let swipeStart = null;
+    let gestureStart = null;
     cardStageEl.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button')) return;
-      swipeStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      if (e.button && e.button !== 0) return;
+      gestureStart = { x: e.clientX, y: e.clientY, id: e.pointerId, t: Date.now() };
     });
     cardStageEl.addEventListener('pointerup', (e) => {
-      if (!swipeStart || e.pointerId !== swipeStart.id) return;
-      const dx = e.clientX - swipeStart.x;
-      const dy = e.clientY - swipeStart.y;
-      swipeStart = null;
+      if (!gestureStart || e.pointerId !== gestureStart.id) return;
+      const dx = e.clientX - gestureStart.x;
+      const dy = e.clientY - gestureStart.y;
+      const dt = Date.now() - gestureStart.t;
+      gestureStart = null;
+      if (isCardSettingsOpen()) {
+        closeCardSettingsPopover();
+        return;
+      }
       if (Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.2) {
         stepCardVisualStyle(dx < 0 ? 1 : -1);
+      } else if (Math.hypot(dx, dy) < 14 && dt < 450) {
+        stepCardVisualStyle(1);
       }
     });
-    cardStageEl.addEventListener('pointercancel', () => { swipeStart = null; });
+    cardStageEl.addEventListener('pointercancel', () => { gestureStart = null; });
     cardStageEl.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight') { e.preventDefault(); stepCardVisualStyle(1); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); stepCardVisualStyle(-1); }
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        stepCardVisualStyle(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepCardVisualStyle(-1);
+      }
     });
   }
-
-  const setCardRatio = (next) => {
-    if (state.cardRatio === next) return;
-    state.cardRatio = next;
-    haptic(6);
-    syncShareCardControls();
-    renderStoryCardCanvas();
-    animateShareCanvasSwap(0);
-  };
-  document.getElementById('card-ratio-story')?.addEventListener('click', () => setCardRatio('story'));
-  document.getElementById('card-ratio-post')?.addEventListener('click', () => setCardRatio('post'));
-  document.getElementById('card-ratio-square')?.addEventListener('click', () => setCardRatio('square'));
-
-  document.getElementById('card-mode-toggle-btn')?.addEventListener('click', () => {
-    state.cardMode = state.cardMode === 'ascent' ? 'problem' : 'ascent';
-    haptic(6);
-    syncShareCardControls();
-    renderStoryCardCanvas();
-    animateShareCanvasSwap(0);
-  });
 
   document.getElementById('story-card-copy-btn')?.addEventListener('click', copyStoryCardSticker);
   document.getElementById('story-card-download-btn')?.addEventListener('click', downloadStoryCardPng);

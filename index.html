@@ -27,7 +27,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=41">
+  <link rel="stylesheet" href="./styles.css?v=42">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -824,9 +824,9 @@
   </dialog>
 
   <!-- ======================================================================
-       MODAL 2: SHARE CLIMB & QR CODE
+       MODAL 2: SHARE CLIMB, STORY CARD STUDIO & QR CODE
        ====================================================================== -->
-  <dialog id="qr-modal" class="modal-dialog" closedby="any" aria-labelledby="qr-modal-title">
+  <dialog id="qr-modal" class="modal-dialog is-share-studio-dialog" closedby="any" aria-labelledby="qr-modal-title">
     <div class="modal-head">
       <div class="modal-head-nav">
         <button type="button" id="qr-back-btn" class="back-link-btn is-compact-back" hidden>
@@ -835,13 +835,18 @@
         </button>
         <h1 id="qr-modal-title" data-i18n="qr.titleShare">課題を共有</h1>
       </div>
-      <button type="button" class="icon-close-btn" id="qr-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-      </button>
+      <div class="modal-head-actions">
+        <button type="button" class="icon-close-btn card-settings-orb" id="card-settings-btn" aria-expanded="false" aria-controls="card-settings-popover" data-i18n-aria="card.settingsAria" data-i18n-title="card.settingsAria" aria-label="カード設定" title="カード設定">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+        </button>
+        <button type="button" class="icon-close-btn" id="qr-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
     </div>
 
-    <div class="modal-body">
-      <div class="qr-climb-head" id="qr-climb-head">
+    <div class="modal-body is-share-body">
+      <div class="qr-climb-head" id="qr-climb-head" hidden>
         <span class="grade-swatch" id="qr-climb-grade">1級</span>
         <div class="qr-climb-meta">
           <div class="qr-climb-name" id="qr-climb-name">D壁 プロウ・リップ越え</div>
@@ -849,14 +854,103 @@
         </div>
       </div>
 
-      <!-- 2-Mode Share Switcher: QR Link | Story Card PNG (IDEA-2) -->
+      <!-- 2-Mode Share Switcher: Story Card (DEFAULT #1) | QR Code (#2) -->
       <div class="profile-tab-bar is-inner-tabs liquid-seg-track" id="share-mode-bar" role="tablist">
         <span class="liquid-thumb is-tab-thumb" id="share-mode-thumb" aria-hidden="true"></span>
-        <button type="button" role="tab" id="stab-qr" aria-selected="true" aria-controls="spane-qr" data-i18n="card.tabQr">QR共有</button>
-        <button type="button" role="tab" id="stab-card" aria-selected="false" aria-controls="spane-card" data-i18n="card.tabStory">画像カード</button>
+        <button type="button" role="tab" id="stab-card" aria-selected="true" aria-controls="spane-card" data-i18n="card.tabStory">ストーリー</button>
+        <button type="button" role="tab" id="stab-qr" aria-selected="false" aria-controls="spane-qr" data-i18n="card.tabQr">QRコード</button>
       </div>
 
-      <div role="tabpanel" id="spane-qr" aria-labelledby="stab-qr" class="share-pane">
+      <!-- PANE 1 (DEFAULT): Minimalist Instagram Tap-to-Switch Share Studio -->
+      <div role="tabpanel" id="spane-card" aria-labelledby="stab-card" class="share-pane is-ig-studio">
+        <!-- Frosted Liquid Glass Settings Popover (Opens ONLY on tapping the sliders orb) -->
+        <div class="card-settings-popover" id="card-settings-popover" hidden role="region" data-i18n-aria="card.settingsAria" aria-label="カード設定">
+          <div class="card-pop-row is-col" id="card-set-format-row">
+            <span class="card-pop-label" data-i18n="card.formatLabel">形式</span>
+            <div class="card-pop-seg" role="group" data-i18n-aria="card.formatLabel" aria-label="形式">
+              <button type="button" class="card-pop-seg-btn" data-card-format="card" aria-pressed="true" data-i18n="card.formatCard">ストーリー</button>
+              <button type="button" class="card-pop-seg-btn" data-card-format="sticker" aria-pressed="false" data-i18n="card.formatSticker">ステッカー</button>
+            </div>
+          </div>
+
+          <div class="card-pop-sep"></div>
+
+          <div class="card-pop-row is-col" id="card-set-ratio-row">
+            <span class="card-pop-label" data-i18n="card.sizeLabel">サイズ</span>
+            <div class="card-pop-seg" id="card-ratio-bar" role="group" data-i18n-aria="card.ratioAria" aria-label="アスペクト比">
+              <button type="button" class="card-pop-seg-btn" id="card-ratio-story" data-card-ratio="story" aria-pressed="true" data-i18n-aria="card.ratioStoryAria" aria-label="9:16 ストーリー">9:16</button>
+              <button type="button" class="card-pop-seg-btn" id="card-ratio-post" data-card-ratio="post" aria-pressed="false" data-i18n-aria="card.ratioPostAria" aria-label="4:5 投稿">4:5</button>
+              <button type="button" class="card-pop-seg-btn" id="card-ratio-square" data-card-ratio="square" aria-pressed="false" data-i18n-aria="card.ratioSquareAria" aria-label="1:1 スクエア">1:1</button>
+            </div>
+          </div>
+
+          <div class="card-pop-sep" id="card-set-angle-sep"></div>
+
+          <div class="card-pop-row is-col" id="card-set-angle-row">
+            <span class="card-pop-label" data-i18n="card.angleLabel">壁のアングル</span>
+            <div class="card-pop-seg" role="group" data-i18n-aria="card.angleLabel" aria-label="壁のアングル">
+              <button type="button" class="card-pop-seg-btn" data-card-angle="auto" aria-pressed="true" data-i18n="card.angleAuto">自動 3D</button>
+              <button type="button" class="card-pop-seg-btn" data-card-angle="user" aria-pressed="false" data-i18n="card.angleUser">現在の視点</button>
+            </div>
+          </div>
+
+          <div class="card-pop-sep" id="card-set-context-sep" hidden></div>
+
+          <div class="card-pop-row is-col" id="card-set-posttype-row" hidden>
+            <span class="card-pop-label" data-i18n="card.postTypeLabel">表示内容</span>
+            <div class="card-pop-seg" role="group" data-i18n-aria="card.postTypeLabel" aria-label="表示内容">
+              <button type="button" class="card-pop-seg-btn" data-card-mode="ascent" aria-pressed="true" data-i18n="card.modeAscent">登攀記録</button>
+              <button type="button" class="card-pop-seg-btn" data-card-mode="problem" aria-pressed="false" data-i18n="card.modeProblem">課題</button>
+            </div>
+          </div>
+
+          <div class="card-pop-row is-col" id="card-set-range-row" hidden>
+            <span class="card-pop-label" data-i18n="card.rangeLabel">期間</span>
+            <div class="card-pop-seg" role="group" data-i18n-aria="card.rangeLabel" aria-label="期間">
+              <button type="button" class="card-pop-seg-btn" data-card-range="today" aria-pressed="true" data-i18n="card.rangeToday">今日</button>
+              <button type="button" class="card-pop-seg-btn" data-card-range="all" aria-pressed="false" data-i18n="card.rangeAll">通算</button>
+            </div>
+          </div>
+
+          <div class="card-pop-sep"></div>
+
+          <label class="card-pop-row is-switch-row" for="card-qr-switch">
+            <span class="card-pop-label" data-i18n="card.showQrLabel">QRコードを表示</span>
+            <input type="checkbox" switch id="card-qr-switch" class="card-ios-switch" checked>
+          </label>
+        </div>
+
+        <!-- 1. Pure Tappable Hero Stage (Tap or Swipe to cycle Spine → Editorial → Swiss) -->
+        <div class="ig-card-stage is-minimal-stage" id="story-card-stage" tabindex="0" role="button" data-i18n-aria="card.stageAria" aria-label="カードをタップまたはスワイプでスタイル切替">
+          <div class="ig-canvas-viewport">
+            <div class="ig-canvas-frame" id="ig-canvas-frame">
+              <canvas id="story-card-canvas" class="story-card-preview" width="540" height="960"></canvas>
+              <div class="card-tap-nudge" id="card-tap-nudge" aria-hidden="true">
+                <span class="tap-nudge-ring"></span>
+                <span data-i18n="card.tapHint">タップでスタイル変更</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Quiet Page Dots + Active Style Name -->
+        <div class="card-style-dots" id="card-style-dots" role="group" data-i18n-aria="card.styleReelAria" aria-label="カードスタイル">
+          <button type="button" class="card-dot-btn" data-card-style="spine" aria-pressed="true" data-i18n-aria="card.styleSpine" aria-label="スパイン"></button>
+          <button type="button" class="card-dot-btn" data-card-style="editorial" aria-pressed="false" data-i18n-aria="card.styleEditorial" aria-label="エディトリアル"></button>
+          <button type="button" class="card-dot-btn" data-card-style="swiss" aria-pressed="false" data-i18n-aria="card.styleSwiss" aria-label="スイス"></button>
+          <span class="card-style-label" id="card-style-label">スパイン</span>
+        </div>
+
+        <!-- 3. Clean 2-Button Action Row (Story Card: Share / Save Image · Sticker: Copy Sticker / Save Sticker) -->
+        <div class="modal-footer-stack story-card-actions">
+          <button type="button" id="story-card-copy-btn" class="btn-tonal liquid-press" hidden data-i18n="card.copySticker">ステッカーをコピー</button>
+          <button type="button" id="story-card-share-btn" class="btn-tonal liquid-press" hidden data-i18n="card.shareImage">共有</button>
+          <button type="button" id="story-card-download-btn" class="btn-primary liquid-press" data-i18n="card.downloadImage">画像を保存</button>
+        </div>
+      </div>
+
+      <!-- PANE 2: QR Code & Direct Link -->
+      <div role="tabpanel" id="spane-qr" aria-labelledby="stab-qr" class="share-pane" hidden>
         <p class="modal-sub" id="qr-caption" data-i18n="qr.captionShare">スマホで読み取るとこの課題を直接開けます。</p>
 
         <div class="qr-card" id="qr-svg-host" data-i18n-aria="qr.aria" aria-label="QRコード"></div>
@@ -874,87 +968,6 @@
           <button type="button" id="native-share-btn" class="btn-primary btn-full liquid-press" hidden data-i18n="qr.nativeShare">友だちに共有</button>
           <button type="button" id="qr-download-btn" class="btn-tonal btn-full" data-i18n="qr.saveSvg">QR画像を保存（PNG）</button>
           <button type="button" id="qr-done-btn" class="btn-tonal btn-full" hidden data-i18n="qr.doneClimb">完了して登る</button>
-        </div>
-      </div>
-
-      <div role="tabpanel" id="spane-card" aria-labelledby="stab-card" class="share-pane is-ig-studio" hidden>
-        <!-- 1. Instagram-Style Hero Studio Stage (Swipe Left/Right to flip finishes) -->
-        <div class="ig-card-stage" id="story-card-stage" tabindex="0" role="region" data-i18n-aria="card.stageAria" aria-label="カードプレビュー（左右にスワイプでスタイル切替）">
-          <div class="ig-stage-toolbar">
-            <button type="button" class="ig-glass-chip" id="card-mode-toggle-btn" hidden aria-pressed="true">
-              <span class="ig-mode-dot" aria-hidden="true"></span>
-              <span id="card-mode-toggle-label" data-i18n="card.modeAscent">登攀記録</span>
-            </button>
-            <div class="ig-ratio-bar" id="card-ratio-bar" role="group" data-i18n-aria="card.ratioAria" aria-label="アスペクト比">
-              <button type="button" class="ig-ratio-btn" id="card-ratio-story" data-card-ratio="story" aria-pressed="true" data-i18n-aria="card.ratioStoryAria" aria-label="9:16 ストーリー">
-                <span class="ig-frame-glyph is-r-story" aria-hidden="true"></span>
-                <span>9:16</span>
-              </button>
-              <button type="button" class="ig-ratio-btn" id="card-ratio-post" data-card-ratio="post" aria-pressed="false" data-i18n-aria="card.ratioPostAria" aria-label="4:5 投稿">
-                <span class="ig-frame-glyph is-r-post" aria-hidden="true"></span>
-                <span>4:5</span>
-              </button>
-              <button type="button" class="ig-ratio-btn" id="card-ratio-square" data-card-ratio="square" aria-pressed="false" data-i18n-aria="card.ratioSquareAria" aria-label="1:1 スクエア">
-                <span class="ig-frame-glyph is-r-square" aria-hidden="true"></span>
-                <span>1:1</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="ig-canvas-viewport">
-            <button type="button" class="ig-stage-nav is-prev" id="card-style-prev-btn" data-i18n-aria="card.prevStyleAria" aria-label="前のスタイル">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-            </button>
-            <div class="ig-canvas-frame" id="ig-canvas-frame">
-              <canvas id="story-card-canvas" class="story-card-preview" width="540" height="960"></canvas>
-            </div>
-            <button type="button" class="ig-stage-nav is-next" id="card-style-next-btn" data-i18n-aria="card.nextStyleAria" aria-label="次のスタイル">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- 2. Instagram-Style Visual Finish Medallion Reel (4 Machined Slabs + Transparent Sticker) -->
-        <div class="ig-style-reel" id="card-style-bar" role="group" data-i18n-aria="card.styleReelAria" aria-label="カードスタイル">
-          <button type="button" class="ig-style-orb" data-card-style="titanium" aria-pressed="true">
-            <span class="ig-orb-ring" aria-hidden="true">
-              <span class="ig-orb-disc is-orb-titanium"><span class="ig-orb-micro-bar"></span></span>
-            </span>
-            <span class="ig-orb-lbl" data-i18n="card.styleShortTitanium">チタン</span>
-          </button>
-          <button type="button" class="ig-style-orb" data-card-style="aluminum" aria-pressed="false">
-            <span class="ig-orb-ring" aria-hidden="true">
-              <span class="ig-orb-disc is-orb-aluminum"><span class="ig-orb-micro-bar"></span></span>
-            </span>
-            <span class="ig-orb-lbl" data-i18n="card.styleShortAluminum">シルバー</span>
-          </button>
-          <button type="button" class="ig-style-orb" data-card-style="ceramic" aria-pressed="false">
-            <span class="ig-orb-ring" aria-hidden="true">
-              <span class="ig-orb-disc is-orb-ceramic"><span class="ig-orb-micro-bar"></span></span>
-            </span>
-            <span class="ig-orb-lbl" data-i18n="card.styleShortCeramic">セラミック</span>
-          </button>
-          <button type="button" class="ig-style-orb" data-card-style="carbon" aria-pressed="false">
-            <span class="ig-orb-ring" aria-hidden="true">
-              <span class="ig-orb-disc is-orb-carbon"><span class="ig-orb-micro-bar"></span></span>
-            </span>
-            <span class="ig-orb-lbl" data-i18n="card.styleShortCarbon">カーボン</span>
-          </button>
-          <button type="button" class="ig-style-orb" data-card-style="sticker" aria-pressed="false">
-            <span class="ig-orb-ring" aria-hidden="true">
-              <span class="ig-orb-disc is-orb-sticker">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
-              </span>
-            </span>
-            <span class="ig-orb-lbl" data-i18n="card.styleShortSticker">透過</span>
-          </button>
-        </div>
-
-        <!-- 3. Primary Share / Save Footer -->
-        <div class="modal-footer-stack story-card-actions">
-          <button type="button" id="story-card-copy-btn" class="btn-tonal liquid-press" hidden data-i18n="card.copySticker">ステッカーをコピー</button>
-          <button type="button" id="story-card-share-btn" class="btn-primary liquid-press" hidden data-i18n="card.shareImage">SNSで共有</button>
-          <button type="button" id="story-card-download-btn" class="btn-primary liquid-press" data-i18n="card.downloadPng">画像を保存 (PNG)</button>
         </div>
       </div>
     </div>
@@ -1868,6 +1881,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=50"></script>
+  <script type="module" src="./app.js?v=52"></script>
 </body>
 </html>
