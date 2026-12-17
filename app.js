@@ -7,7 +7,7 @@ import {
   buildSubtleBRiverLogoSvgGroup,
   drawSubtleBRiverLogoCanvas,
 } from './qr.js?v=31';
-import { renderShareCard, getShareHeroSpec } from './share-cards.js?v=4';
+import { renderShareCard, getShareHeroSpec } from './share-cards.js?v=5';
 import {
   BADGE_ICONS,
   BADGE_ICON_BY_ID,
@@ -37,7 +37,7 @@ import {
   getBadgeIconName,
   getTapeColorName,
   getLocalizedSeedMeta,
-} from './i18n.js?v=37';
+} from './i18n.js?v=38';
 import {
   isValidDocId,
   sanitizeHexColor,
@@ -358,6 +358,7 @@ const ROUTES_KEY  = 'open_climb_routes_v6';
 const ASCENTS_KEY = 'open_climb_ascents_v6';
 const GUEST_KEY   = 'open_climb_guest_v6';
 const THEME_KEY   = 'open_climb_theme_v10';
+const SURFACE_KEY = 'open_climb_surface_v1';
 const PREFS_KEY   = 'open_climb_prefs_v10';
 const LAST_WALL_KEY = 'open_climb_last_wall_v10';
 const DRAFT_KEY   = 'open_climb_setter_draft_v10';
@@ -398,11 +399,13 @@ const state = {
   setterHeatmap: false,
 
   flatZoom: 1.0,
-  spotlight: true,
+  spotlight: false,
   prefs: {
     gradeScale: 'jp',       // 'jp' | 'jp_v'
-    spotlight: true,
-    wallDim: 25,            // 0..100 (%) wall dim strength when viewing or building a climb
+    solidSurface: false,    // true = Opaque Settings-style dark/light panels instead of Liquid Glass
+    spotlight: false,       // Default OFF (0% wall dimming)
+    wallDim: 0,             // 0..100 (%) wall dim strength when viewing or building a climb
+    wallDimOffMigrated: true,
     browseOutlines: false,
     startWall: 'overview',  // 'overview' | 'last' | 'wall_A'..
     haptics: true,
@@ -456,6 +459,7 @@ const state = {
   cardSticker: false,       // true = Transparent Sticker (alpha = 0 PNG)
   cardShowQr: true,         // true = Show QR code (default ON)
   cardCameraMode: 'auto',   // 'auto' (Smart Multi-Wall 3D) | 'user' (My View)
+  cardStatStyle: 'auto',    // 'auto' (flattering auto-swap) | 'abstract' (always Style) | 'flash' (raw Flash %)
   shareFrozenCam: null,
   shareRouteObj: null,
   shareSessionMode: false,
@@ -1385,7 +1389,24 @@ function getRouteById(routeId) {
   return state.routeById.get(routeId) || state.routes.find((r) => r.id === routeId) || null;
 }
 
-const DEFAULT_WALL_DIM = 25;
+const DEFAULT_WALL_DIM = 0;
+const ENABLED_WALL_DIM = 25;
+
+function applySurfacePreference(solid, persist = true) {
+  const isSolid = Boolean(solid);
+  state.prefs.solidSurface = isSolid;
+  if (isSolid) {
+    document.documentElement.dataset.uiSurface = 'solid';
+  } else {
+    delete document.documentElement.dataset.uiSurface;
+  }
+  const cb = document.getElementById('pref-solid-ui');
+  if (cb) cb.checked = isSolid;
+  if (persist) {
+    try { localStorage.setItem(SURFACE_KEY, isSolid ? 'solid' : 'glass'); } catch (_) {}
+    savePrefs();
+  }
+}
 
 function normalizeWallDim(raw, fallback = DEFAULT_WALL_DIM) {
   const n = Number(raw);
@@ -1409,20 +1430,37 @@ function loadLocalStore() {
     }
   } catch (_) {}
 
+  let migratedWallDim = false;
+  try {
+    const savedSurf = localStorage.getItem(SURFACE_KEY);
+    if (savedSurf === 'solid') state.prefs.solidSurface = true;
+  } catch (_) {}
+
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
     if (p && typeof p === 'object') {
       if (p.gradeScale === 'jp' || p.gradeScale === 'jp_v') state.prefs.gradeScale = p.gradeScale;
-      if (typeof p.spotlight === 'boolean') state.prefs.spotlight = p.spotlight;
-      if (typeof p.wallDim === 'number' && Number.isFinite(p.wallDim)) {
-        state.prefs.wallDim = normalizeWallDim(p.wallDim, DEFAULT_WALL_DIM);
+      if (typeof p.solidSurface === 'boolean') state.prefs.solidSurface = p.solidSurface;
+      if (!p.wallDimOffMigrated && p.spotlight === true && (p.wallDim === undefined || p.wallDim === 25)) {
+        // Migrate untouched factory default (25% ON) to new factory default (OFF / 0%)
+        state.prefs.spotlight = false;
+        state.prefs.wallDim = 0;
+        migratedWallDim = true;
+      } else {
+        if (typeof p.spotlight === 'boolean') state.prefs.spotlight = p.spotlight;
+        if (typeof p.wallDim === 'number' && Number.isFinite(p.wallDim)) {
+          state.prefs.wallDim = normalizeWallDim(p.wallDim, DEFAULT_WALL_DIM);
+        }
       }
       if (typeof p.browseOutlines === 'boolean') state.prefs.browseOutlines = p.browseOutlines;
       if (typeof p.startWall === 'string') state.prefs.startWall = p.startWall;
       if (typeof p.haptics === 'boolean') state.prefs.haptics = p.haptics;
     }
   } catch (_) {}
+  state.prefs.wallDimOffMigrated = true;
   state.spotlight = Boolean(state.prefs.spotlight && state.prefs.wallDim > 0);
+  applySurfacePreference(state.prefs.solidSurface, false);
+  if (migratedWallDim) savePrefs();
 
   try {
     const g = JSON.parse(localStorage.getItem(GUEST_KEY) || 'null');
@@ -5162,6 +5200,7 @@ function buildLogbookShareStats({ todayOnly = false } = {}) {
   const wallCounts = new Map();
   const activeDayKeys = new Set();
   const degMap = { A: '0°', F: '0°', E: '20°', B: '30°', C: '40°', D: '57°' };
+  const degNumMap = { A: 0, F: 0, E: 20, B: 30, C: 40, D: 57 };
 
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
@@ -5171,6 +5210,8 @@ function buildLogbookShareStats({ todayOnly = false } = {}) {
   let flashes = 0;
   let firstAscents = 0;
   let bestGradeIdx = -1;
+  let angleSum = 0;
+  let angleCount = 0;
 
   for (const [rid, entry] of Object.entries(state.ascents || {})) {
     if (!entry || typeof entry !== 'object' || entry.status !== 'top') continue;
@@ -5199,6 +5240,8 @@ function buildLogbookShareStats({ todayOnly = false } = {}) {
       wallCounts.set(letter, (wallCounts.get(letter) || 0) + 1);
       const dk = degMap[letter] || '0°';
       angleBuckets[dk] = (angleBuckets[dk] || 0) + 1;
+      angleSum += degNumMap[letter] ?? 0;
+      angleCount++;
     }
   }
 
@@ -5212,6 +5255,9 @@ function buildLogbookShareStats({ todayOnly = false } = {}) {
     }
   }
 
+  const climbsSet = state.routes.filter((r) => isRouteOwnedByMe(r) && !isOfficialSetterRoute(r)).length;
+  const gradeSpread = pyramid.filter((n) => n > 0).length;
+
   return {
     tops,
     flashes,
@@ -5219,6 +5265,9 @@ function buildLogbookShareStats({ todayOnly = false } = {}) {
     firstAscents,
     activeDays: activeDayKeys.size || (tops > 0 ? 1 : 0),
     wallsHit: wallCounts.size,
+    avgAngle: angleCount > 0 ? Math.round(angleSum / angleCount) : 0,
+    gradeSpread,
+    climbsSet,
     bestGradeIdx,
     favWall,
     pyramid,
@@ -5766,11 +5815,13 @@ function syncShareCardControls() {
 
   const postRow = document.getElementById('card-set-posttype-row');
   const rangeRow = document.getElementById('card-set-range-row');
+  const statStyleRow = document.getElementById('card-set-statstyle-row');
   const ctxSep = document.getElementById('card-set-context-sep');
   const showPostRow = !isSession && hasAscent;
   const showRangeRow = isSession;
   if (postRow) postRow.hidden = !showPostRow;
   if (rangeRow) rangeRow.hidden = !showRangeRow;
+  if (statStyleRow) statStyleRow.hidden = !showRangeRow;
   if (ctxSep) ctxSep.hidden = !(showPostRow || showRangeRow);
 
   for (const btn of document.querySelectorAll('[data-card-mode]')) {
@@ -5778,6 +5829,9 @@ function syncShareCardControls() {
   }
   for (const btn of document.querySelectorAll('[data-card-range]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.cardRange === (state.shareSessionTodayOnly ? 'today' : 'all')));
+  }
+  for (const btn of document.querySelectorAll('[data-card-statstyle]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.cardStatstyle === (state.cardStatStyle || 'auto')));
   }
 
   const qrSwitch = document.getElementById('card-qr-switch');
@@ -5818,6 +5872,7 @@ function renderStoryCardCanvas(targetCanvas = null, fullRes = false) {
       ratio: state.cardRatio,
       sticker: state.cardSticker,
       showQr: state.cardShowQr !== false,
+      statStyle: state.cardStatStyle || 'auto',
       fullRes,
       cardMode: 'session',
       todayOnly: Boolean(state.shareSessionTodayOnly),
@@ -9927,6 +9982,8 @@ function syncPreferencesUI() {
   for (const b of document.querySelectorAll('#grade-scale-control button')) {
     b.setAttribute('aria-pressed', String(b.dataset.gradeScale === state.prefs.gradeScale));
   }
+  const solidCb = document.getElementById('pref-solid-ui');
+  if (solidCb) solidCb.checked = Boolean(state.prefs.solidSurface);
   const sp = document.getElementById('pref-spotlight');
   if (sp) sp.checked = Boolean(state.spotlight);
   syncWallDimSliderUI();
@@ -12816,7 +12873,7 @@ async function boot() {
     closeClimbMorePopover();
     state.spotlight = !state.spotlight;
     if (state.spotlight && normalizeWallDim(state.prefs.wallDim, DEFAULT_WALL_DIM) <= 0) {
-      state.prefs.wallDim = DEFAULT_WALL_DIM;
+      state.prefs.wallDim = ENABLED_WALL_DIM;
     }
     state.prefs.spotlight = state.spotlight;
     savePrefs();
@@ -13191,6 +13248,18 @@ async function boot() {
         renderStoryCardCanvas();
         animateShareCanvasSwap(0);
       }
+      return;
+    }
+    const statBtn = e.target.closest('button[data-card-statstyle]');
+    if (statBtn) {
+      const next = ['auto', 'abstract', 'flash'].includes(statBtn.dataset.cardStatstyle) ? statBtn.dataset.cardStatstyle : 'auto';
+      if (state.cardStatStyle !== next) {
+        state.cardStatStyle = next;
+        haptic(6);
+        syncShareCardControls();
+        renderStoryCardCanvas();
+        animateShareCanvasSwap(0);
+      }
     }
   });
   qrSwitchEl?.addEventListener('change', () => {
@@ -13554,10 +13623,14 @@ async function boot() {
   for (const b of document.querySelectorAll('#grade-scale-control button')) {
     b.addEventListener('click', () => applyGradeScale(b.dataset.gradeScale, true));
   }
+  document.getElementById('pref-solid-ui')?.addEventListener('change', (e) => {
+    haptic(6);
+    applySurfacePreference(Boolean(e.target.checked), true);
+  });
   document.getElementById('pref-spotlight').addEventListener('change', (e) => {
     const on = Boolean(e.target.checked);
     if (on && normalizeWallDim(state.prefs.wallDim, DEFAULT_WALL_DIM) <= 0) {
-      state.prefs.wallDim = DEFAULT_WALL_DIM;
+      state.prefs.wallDim = ENABLED_WALL_DIM;
     }
     state.prefs.spotlight = on;
     state.spotlight = on;
@@ -13611,6 +13684,7 @@ async function boot() {
 
   window.addEventListener('storage', (e) => {
     if (e.key === THEME_KEY) applyThemePreference(e.newValue || 'dark', false);
+    if (e.key === SURFACE_KEY) applySurfacePreference(e.newValue === 'solid', false);
     if (e.key === LANG_KEY && (e.newValue === 'ja' || e.newValue === 'en')) {
       applyLanguage(e.newValue, { persist: false, announceSwitch: false });
     }

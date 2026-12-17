@@ -1338,18 +1338,144 @@ function formatShortSessionDate(lang) {
   return `${months[d.getMonth()]} ${d.getDate()} · ’${yr}`;
 }
 
-function renderSessionCard(ctx, W, H, ratio, style, opts) {
-  const lang = opts.lang === 'ja' ? 'ja' : 'en';
-  const sess = opts.session || {};
+function resolveLogbookStatHighlight(sess, { lang = 'en', todayOnly = false, statStyle = 'auto' } = {}) {
   const tops = Number(sess.tops || 0);
   const flashes = Number(sess.flashes || 0);
   const firstAscents = Number(sess.firstAscents || 0);
   const activeDays = Number(sess.activeDays || 0);
   const wallsHit = Number(sess.wallsHit || 0);
+  const avgAngle = Number(sess.avgAngle || 0);
+  const gradeSpread = Number(sess.gradeSpread || 0);
+  const climbsSet = Number(sess.climbsSet || 0);
   const flashRate = tops > 0 ? Math.round((flashes / tops) * 100) : null;
+
+  if (tops === 0) {
+    return {
+      useFlash: false,
+      midKpi: { v: '06', l: lang === 'ja' ? 'ウォール' : 'WALLS', col: '#60A5FA' },
+      thirdKpi: { v: '09', l: lang === 'ja' ? 'グレード' : 'GRADES', col: '#E2E8F0' },
+      swissHeadline: lang === 'ja' ? '登攀ログを開始' : 'READY TO CLIMB',
+      swissHeadlineCol: '#93C5FD',
+      editorialHeadline: lang === 'ja' ? '登攀ログを開始' : 'Ready to climb',
+      summary: lang === 'ja' ? 'B-River ボルダリング · 大分・日田' : 'Ready to climb · Hita, Ōita',
+    };
+  }
+
+  // Decide whether Flash Rate is genuinely flattering (auto >= 40% & >= 2 flashes) or forced
+  const flatteringFlash = flashRate !== null && flashRate >= 40 && flashes >= 2;
+  const useFlash = statStyle === 'flash' || (statStyle !== 'abstract' && flatteringFlash);
+
+  if (useFlash) {
+    const midKpi = todayOnly
+      ? { v: String(flashes), l: lang === 'ja' ? '一撃' : 'FLASHES', col: '#FBBF24' }
+      : { v: `${flashRate}%`, l: lang === 'ja' ? '一撃率' : 'FLASH RATE', col: '#FBBF24' };
+    const thirdKpi = todayOnly
+      ? { v: `${Math.max(1, wallsHit)}/6`, l: lang === 'ja' ? 'ウォール' : 'WALLS', col: '#60A5FA' }
+      : { v: String(Math.max(1, activeDays)), l: lang === 'ja' ? '登攀日' : 'DAYS', col: '#60A5FA' };
+
+    const parts = [];
+    if (lang === 'ja') {
+      parts.push(`${flashes}一撃`);
+      if (firstAscents > 0) parts.push(`${firstAscents}初登`);
+      if (sess.favWall) parts.push(sess.favWall);
+    } else {
+      parts.push(`${flashes} Flashed`);
+      if (firstAscents > 0) parts.push(`${firstAscents} First Ascent${firstAscents === 1 ? '' : 's'}`);
+      if (sess.favWall) parts.push(sess.favWall);
+    }
+    return {
+      useFlash: true,
+      midKpi,
+      thirdKpi,
+      swissHeadline: lang === 'ja' ? `一撃率 ${flashRate}%` : `${flashRate}% FLASHED`,
+      swissHeadlineCol: '#FBBF24',
+      editorialHeadline: lang === 'ja' ? `${tops}完登 · 一撃率 ${flashRate}%` : `${tops} Sends · ${flashRate}% Flash Rate`,
+      summary: parts.join(' · '),
+    };
+  }
+
+  // Smart Automatic Flattering / Abstract Climbing Identity & Highlight!
+  let midKpi;
+  if (firstAscents >= 1) {
+    midKpi = { v: String(firstAscents), l: lang === 'ja' ? '初登' : 'FIRST ASCENTS', col: '#FBBF24' };
+  } else if (wallsHit >= 2 && !todayOnly) {
+    midKpi = { v: `${wallsHit}/6`, l: lang === 'ja' ? '踏破ウォール' : 'WALLS', col: '#FBBF24' };
+  } else if (avgAngle >= 30) {
+    midKpi = { v: `${avgAngle}°`, l: lang === 'ja' ? '平均傾斜' : 'AVG INCLINE', col: '#FBBF24' };
+  } else if (climbsSet >= 1) {
+    midKpi = { v: String(climbsSet), l: lang === 'ja' ? '作成課題' : 'ROUTES SET', col: '#FBBF24' };
+  } else if (gradeSpread >= 2) {
+    midKpi = { v: String(gradeSpread), l: lang === 'ja' ? 'グレード幅' : 'GRADES', col: '#FBBF24' };
+  } else if (avgAngle <= 20) {
+    midKpi = { v: lang === 'ja' ? '精緻' : 'FLOW', l: lang === 'ja' ? 'スタイル' : 'STYLE', col: '#FBBF24' };
+  } else {
+    midKpi = { v: lang === 'ja' ? '粘り' : 'GRIT', l: lang === 'ja' ? 'スタイル' : 'STYLE', col: '#FBBF24' };
+  }
+
+  const thirdKpi = todayOnly
+    ? { v: `${Math.max(1, wallsHit)}/6`, l: lang === 'ja' ? 'ウォール' : 'WALLS', col: '#60A5FA' }
+    : { v: String(Math.max(1, activeDays)), l: lang === 'ja' ? '登攀日' : 'DAYS', col: '#60A5FA' };
+
+  let personaEn = 'PURE PERSISTENCE';
+  let personaJa = '粘りの完登スタイル';
+  if (firstAscents >= 1) {
+    personaEn = 'FIRST ASCENT CLUB';
+    personaJa = '初登コレクター';
+  } else if (avgAngle >= 40) {
+    personaEn = 'OVERHANG SPECIALIST';
+    personaJa = '強傾斜スタイル';
+  } else if (wallsHit >= 4) {
+    personaEn = 'FULL GYM EXPLORER';
+    personaJa = '全壁エクスプローラー';
+  } else if (avgAngle <= 15) {
+    personaEn = 'PRECISION FOOTWORK';
+    personaJa = '精密フットワーク';
+  } else if (climbsSet >= 1) {
+    personaEn = 'ROUTE SETTER';
+    personaJa = 'ルートセッター';
+  } else if (flashes >= 1 && statStyle !== 'abstract') {
+    personaEn = `${flashes} FLASHED`;
+    personaJa = `${flashes} 一撃完登`;
+  }
+
+  const parts = [];
+  if (lang === 'ja') {
+    if (firstAscents > 0) parts.push(`${firstAscents}初登`);
+    else if (wallsHit >= 2) parts.push(`${wallsHit}ウォール踏破`);
+    if (sess.favWall) parts.push(sess.favWall);
+    else parts.push('B-River Hita');
+  } else {
+    if (firstAscents > 0) parts.push(`${firstAscents} First Ascent${firstAscents === 1 ? '' : 's'}`);
+    else if (wallsHit >= 2) parts.push(`${wallsHit} Walls Climbed`);
+    if (sess.favWall) parts.push(sess.favWall);
+    else parts.push('B-River Hita');
+  }
+
+  const personaTitle = lang === 'ja' ? personaJa : personaEn;
+  const editorialSub = lang === 'ja'
+    ? `${tops}完登 · ${personaJa}`
+    : `${tops} Sends · ${personaEn.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}`;
+
+  return {
+    useFlash: false,
+    midKpi,
+    thirdKpi,
+    swissHeadline: personaTitle,
+    swissHeadlineCol: '#FBBF24',
+    editorialHeadline: editorialSub,
+    summary: parts.join(' · '),
+  };
+}
+
+function renderSessionCard(ctx, W, H, ratio, style, opts) {
+  const lang = opts.lang === 'ja' ? 'ja' : 'en';
+  const sess = opts.session || {};
+  const tops = Number(sess.tops || 0);
+  const activeDays = Number(sess.activeDays || 0);
   const showQr = opts.showQr !== false;
   const sticker = Boolean(opts.sticker);
   const todayOnly = Boolean(opts.todayOnly);
+  const statStyle = ['auto', 'abstract', 'flash'].includes(opts.statStyle) ? opts.statStyle : 'auto';
   const hasName = opts.hasCustomName !== false && Boolean(String(opts.climberName || '').trim());
   const climberName = hasName
     ? String(opts.climberName).trim()
@@ -1380,40 +1506,13 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
         ? (lang === 'ja' ? '今日のセッション' : 'TODAY’S SESSION')
         : (lang === 'ja' ? 'クライミング・ログブック' : 'CLIMBING LOGBOOK'));
 
-  // 3 clean, non-reductive KPIs (no Kyū pill, no "—" dash, no awkward "0 FA")
-  const kpis = tops === 0
-    ? [
-        { v: '00', l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
-        { v: '06', l: lang === 'ja' ? 'ウォール' : 'WALLS', col: '#60A5FA' },
-        { v: '09', l: lang === 'ja' ? 'グレード' : 'GRADES', col: '#E2E8F0' },
-      ]
-    : todayOnly
-      ? [
-          { v: String(tops), l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
-          { v: String(flashes), l: lang === 'ja' ? '一撃' : 'FLASHES', col: '#FBBF24' },
-          { v: `${Math.max(1, wallsHit)}/6`, l: lang === 'ja' ? 'ウォール' : 'WALLS', col: '#60A5FA' },
-        ]
-      : [
-          { v: String(tops), l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
-          { v: `${flashRate}%`, l: lang === 'ja' ? '一撃率' : 'FLASH RATE', col: '#FBBF24' },
-          { v: String(Math.max(1, activeDays)), l: lang === 'ja' ? '登攀日' : 'DAYS', col: '#60A5FA' },
-        ];
-
-  const summaryParts = [];
-  if (tops > 0) {
-    if (lang === 'ja') {
-      summaryParts.push(`${flashes}一撃`);
-      if (firstAscents > 0) summaryParts.push(`${firstAscents}初登`);
-      if (sess.favWall) summaryParts.push(sess.favWall);
-    } else {
-      summaryParts.push(`${flashes} Flashed`);
-      if (firstAscents > 0) summaryParts.push(`${firstAscents} First Ascent${firstAscents === 1 ? '' : 's'}`);
-      if (sess.favWall) summaryParts.push(sess.favWall);
-    }
-  } else {
-    summaryParts.push(lang === 'ja' ? 'B-River ボルダリング · 大分・日田' : 'Ready to climb · Hita, Ōita');
-  }
-  const sendSummary = summaryParts.join(' · ');
+  const hl = resolveLogbookStatHighlight(sess, { lang, todayOnly, statStyle });
+  const kpis = [
+    { v: tops === 0 ? '00' : String(tops), l: lang === 'ja' ? '完登' : 'TOPS', col: '#FFFFFF' },
+    hl.midKpi,
+    hl.thirdKpi,
+  ];
+  const sendSummary = hl.summary;
 
   const isStory = ratio === 'story';
   const isSq = ratio === 'square';
@@ -1551,14 +1650,16 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     fillTrackedText(ctx, kicker, rx, topY + 4, 2.1, 'left');
 
     const kpiY = topY + (isStory ? 56 : 44);
+    const colW = Math.round(rw / 3);
     kpis.forEach((k, i) => {
-      const kx = rx + i * Math.round(rw / 3);
+      const kx = rx + i * colW;
+      const kvFit = fitLine(ctx, k.v, colW - 14, isStory ? 84 : (isSq ? 66 : 74), 40, 900, FONT_SANS);
       ctx.fillStyle = k.col;
-      ctx.font = `900 ${isStory ? 84 : (isSq ? 66 : 74)}px ${FONT_SANS}`;
-      ctx.fillText(k.v, kx, kpiY);
+      ctx.font = `900 ${kvFit.size}px ${FONT_SANS}`;
+      ctx.fillText(kvFit.text, kx, kpiY + (isStory ? (84 - kvFit.size) * 0.35 : 0));
       ctx.fillStyle = 'rgba(255,255,255,0.62)';
       ctx.font = `700 ${isStory ? 17 : 15}px ${FONT_MONO}`;
-      fillTrackedText(ctx, k.l, kx + 2, kpiY + (isStory ? 96 : (isSq ? 74 : 84)), 1.7, 'left');
+      fillTrackedText(ctx, k.l, kx + 2, kpiY + (isStory ? 96 : (isSq ? 74 : 84)), 1.5, 'left');
     });
 
     const pyrTop = kpiY + (isStory ? 186 : (isSq ? 132 : 154));
@@ -1682,15 +1783,12 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     ctx.stroke();
 
     if (tops > 0) {
-      ctx.fillStyle = '#FBBF24';
-      ctx.font = `900 ${isSq ? 34 : 42}px ${FONT_SANS}`;
-      ctx.fillText(
-        lang === 'ja' ? `一撃率 ${flashRate}%` : `${flashRate}% FLASHED`,
-        winX + 44,
-        footLineY + (isSq ? 22 : 24)
-      );
+      const hlFit = fitLine(ctx, hl.swissHeadline, winW - 430, isSq ? 34 : 40, 22, 900, FONT_SANS);
+      ctx.fillStyle = hl.swissHeadlineCol;
+      ctx.font = `900 ${hlFit.size}px ${FONT_SANS}`;
+      ctx.fillText(hlFit.text, winX + 44, footLineY + (isSq ? 24 : 26));
       ctx.fillStyle = 'rgba(255,255,255,0.74)';
-      ctx.font = `700 ${isSq ? 21 : 25}px ${FONT_SANS}`;
+      ctx.font = `700 ${isSq ? 20 : 24}px ${FONT_SANS}`;
       ctx.textAlign = 'right';
       const rightStat = todayOnly
         ? (sess.favWall || 'B-River Hita')
@@ -1790,14 +1888,15 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
   const kpiY = headY + (isStory ? 156 : (isSq ? 108 : 122));
   kpis.forEach((k, i) => {
     const kx = 68 + i * 320;
+    const kvFit = fitLine(ctx, k.v, 296, isSq ? 74 : 90, 44, 900, FONT_SANS);
     ctx.fillStyle = k.col;
-    ctx.font = `900 ${isSq ? 74 : 90}px ${FONT_SANS}`;
+    ctx.font = `900 ${kvFit.size}px ${FONT_SANS}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(k.v, kx, kpiY);
+    ctx.fillText(kvFit.text, kx, kpiY + ((isSq ? 74 : 90) - kvFit.size) * 0.35);
     ctx.fillStyle = 'rgba(255,255,255,0.64)';
     ctx.font = `700 18px ${FONT_MONO}`;
-    fillTrackedText(ctx, k.l, kx + 4, kpiY + (isSq ? 86 : 106), 2.0, 'left');
+    fillTrackedText(ctx, k.l, kx + 4, kpiY + (isSq ? 86 : 106), 1.8, 'left');
   });
 
   const qrS = isStory ? 156 : (isSq ? 132 : 144);
@@ -1815,9 +1914,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
   ctx.stroke();
 
   const leftW = showQr ? (1012 - qrS - 32 - 68) : 944;
-  const heroBotLine = tops > 0
-    ? (lang === 'ja' ? `${tops}完登 · 一撃率 ${flashRate}%` : `${tops} Sends · ${flashRate}% Flash Rate`)
-    : (lang === 'ja' ? '登攀ログを開始' : 'Ready to climb');
+  const heroBotLine = hl.editorialHeadline;
   const sf = fitLine(ctx, heroBotLine, leftW, 42, 26, 800, FONT_SANS);
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `800 ${sf.size}px ${FONT_SANS}`;

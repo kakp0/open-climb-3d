@@ -16,6 +16,12 @@
     var appleMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
     if (appleMeta) appleMeta.content = isDark ? 'black-translucent' : 'default';
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    var savedSurf = localStorage.getItem('open_climb_surface_v1');
+    if (savedSurf === 'solid') {
+      document.documentElement.dataset.uiSurface = 'solid';
+    } else {
+      delete document.documentElement.dataset.uiSurface;
+    }
 
     var qpLang = new URLSearchParams(window.location.search).get('lang');
     var savedLang = qpLang === 'en' || qpLang === 'ja' ? qpLang : localStorage.getItem('open_climb_lang_v12');

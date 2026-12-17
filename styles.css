@@ -9738,6 +9738,90 @@ dialog[data-closing]::backdrop {
   }
 }
 
+/* ============================================================================
+   OPTIONAL SOLID / OPAQUE MENU SURFACE (Matches Settings Modal #13161B / #F4F6FA!)
+   Toggleable ON in Profile -> Settings ("Solid Dark Menus")
+   ============================================================================ */
+html[data-ui-surface="solid"] {
+  --glass-bg:      light-dark(rgba(244, 246, 250, 0.96), rgba(19, 22, 27, 0.95));
+  --glass-bg-hov:  light-dark(#FFFFFF, #1C2028);
+  --glass-rim-hi:  light-dark(rgba(20, 25, 34, 0.12), rgba(235, 242, 255, 0.16));
+  --glass-rim-lo:  light-dark(rgba(20, 25, 34, 0.10), rgba(0, 0, 0, 0.45));
+}
+
+html[data-ui-surface="solid"] .hud-plate,
+html[data-ui-surface="solid"] #top-bar-browse .hud-plate.is-lg5-top,
+html[data-ui-surface="solid"] #top-bar-climb .hud-plate,
+html[data-ui-surface="solid"] .spatial-control-deck,
+html[data-ui-surface="solid"] .climb-deck,
+html[data-ui-surface="solid"] .kyu-tray,
+html[data-ui-surface="solid"] .setter-dock,
+html[data-ui-surface="solid"] .panel-shell,
+html[data-ui-surface="solid"] .action-popover,
+html[data-ui-surface="solid"] .action-popover.is-island-popover,
+html[data-ui-surface="solid"] .card-settings-popover,
+html[data-ui-surface="solid"] .maps-search-capsule,
+html[data-ui-surface="solid"] .maps-glass-orb,
+html[data-ui-surface="solid"] .stream-pill,
+html[data-ui-surface="solid"] .edge-pill {
+  background: light-dark(rgba(244, 246, 250, 0.96), rgba(19, 22, 27, 0.95));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  text-shadow: none;
+  border-color: var(--rule-strong);
+  box-shadow:
+    0 0 0 0.5px var(--rule-strong),
+    0 12px 32px -6px light-dark(rgba(15, 23, 42, 0.16), rgba(0, 0, 0, 0.58));
+}
+
+html[data-ui-surface="solid"] #top-bar-browse .hud-plate.is-lg5-top::before,
+html[data-ui-surface="solid"] #top-bar-browse .hud-plate.is-lg5-top::after,
+html[data-ui-surface="solid"] .spatial-control-deck::before,
+html[data-ui-surface="solid"] .spatial-control-deck::after,
+html[data-ui-surface="solid"] .panel-shell::before,
+html[data-ui-surface="solid"] .panel-shell::after,
+html[data-ui-surface="solid"] .climb-deck::before,
+html[data-ui-surface="solid"] .climb-deck::after,
+html[data-ui-surface="solid"] .kyu-tray:not(.is-desk-tray)::before,
+html[data-ui-surface="solid"] .kyu-tray:not(.is-desk-tray)::after {
+  display: none;
+}
+
+html[data-ui-surface="solid"] .maps-search-capsule,
+html[data-ui-surface="solid"] .maps-glass-orb,
+html[data-ui-surface="solid"] .hud-plate:hover {
+  background: light-dark(#FFFFFF, #1C2028);
+}
+
+@supports not (color: light-dark(white, black)) {
+  html[data-ui-surface="solid"] .hud-plate,
+  html[data-ui-surface="solid"] #top-bar-browse .hud-plate.is-lg5-top,
+  html[data-ui-surface="solid"] #top-bar-climb .hud-plate,
+  html[data-ui-surface="solid"] .spatial-control-deck,
+  html[data-ui-surface="solid"] .climb-deck,
+  html[data-ui-surface="solid"] .kyu-tray,
+  html[data-ui-surface="solid"] .setter-dock,
+  html[data-ui-surface="solid"] .panel-shell,
+  html[data-ui-surface="solid"] .action-popover,
+  html[data-ui-surface="solid"] .action-popover.is-island-popover,
+  html[data-ui-surface="solid"] .card-settings-popover {
+    background: rgba(19, 22, 27, 0.95);
+  }
+  html[data-theme="light"][data-ui-surface="solid"] .hud-plate,
+  html[data-theme="light"][data-ui-surface="solid"] #top-bar-browse .hud-plate.is-lg5-top,
+  html[data-theme="light"][data-ui-surface="solid"] #top-bar-climb .hud-plate,
+  html[data-theme="light"][data-ui-surface="solid"] .spatial-control-deck,
+  html[data-theme="light"][data-ui-surface="solid"] .climb-deck,
+  html[data-theme="light"][data-ui-surface="solid"] .kyu-tray,
+  html[data-theme="light"][data-ui-surface="solid"] .setter-dock,
+  html[data-theme="light"][data-ui-surface="solid"] .panel-shell,
+  html[data-theme="light"][data-ui-surface="solid"] .action-popover,
+  html[data-theme="light"][data-ui-surface="solid"] .action-popover.is-island-popover,
+  html[data-theme="light"][data-ui-surface="solid"] .card-settings-popover {
+    background: rgba(244, 246, 250, 0.96);
+  }
+}
+
 @media (forced-colors: active) {
   .hud-plate, .climb-deck, .spatial-control-deck, .setter-dock, .modal-dialog, .action-popover, .maps-search-capsule, .maps-glass-orb {
     border: 1px solid CanvasText;

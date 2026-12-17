@@ -21,13 +21,13 @@
   <meta name="twitter:image" content="https://open-climb-gym-3d.web.app/og-card.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script src="./init-theme.js?v=30"></script>
+  <script src="./init-theme.js?v=31"></script>
   <title>B-River 3D — 日田 ボルダリングマップ</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg?v=23">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=43">
+  <link rel="stylesheet" href="./styles.css?v=44">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -915,6 +915,15 @@
             </div>
           </div>
 
+          <div class="card-pop-row is-col" id="card-set-statstyle-row" hidden>
+            <span class="card-pop-label" data-i18n="card.statStyleLabel">表示スタイル</span>
+            <div class="card-pop-seg" role="group" data-i18n-aria="card.statStyleLabel" aria-label="表示スタイル">
+              <button type="button" class="card-pop-seg-btn" data-card-statstyle="auto" aria-pressed="true" data-i18n="card.statAuto">自動</button>
+              <button type="button" class="card-pop-seg-btn" data-card-statstyle="abstract" aria-pressed="false" data-i18n="card.statStyle">スタイル</button>
+              <button type="button" class="card-pop-seg-btn" data-card-statstyle="flash" aria-pressed="false" data-i18n="card.statFlash">一撃率</button>
+            </div>
+          </div>
+
           <div class="card-pop-sep"></div>
 
           <label class="card-pop-row is-switch-row" for="card-qr-switch">
@@ -1330,19 +1339,27 @@
           <div class="settings-divider-list">
             <label class="toggle-row">
               <span class="toggle-text">
+                <span class="settings-row-title" data-i18n="settings.solidUiTitle">落ち着いた不透明メニュー</span>
+                <span class="settings-row-sub" data-i18n="settings.solidUiSub">リキッドグラスの代わりに、設定画面と同じ濃いマット表示を使う</span>
+              </span>
+              <input type="checkbox" switch class="ios-switch" id="pref-solid-ui">
+            </label>
+
+            <label class="toggle-row">
+              <span class="toggle-text">
                 <span class="settings-row-title" data-i18n="settings.spotlightTitle">ウォール・スポットライト</span>
                 <span class="settings-row-sub" data-i18n="settings.spotlightSub">課題の表示・作成中に周囲の壁を暗くする</span>
               </span>
-              <input type="checkbox" switch class="ios-switch" id="pref-spotlight" checked>
+              <input type="checkbox" switch class="ios-switch" id="pref-spotlight">
             </label>
 
-            <div class="slider-row" id="pref-wall-dim-row">
+            <div class="slider-row is-dim-off" id="pref-wall-dim-row">
               <div class="slider-row-head">
                 <label class="toggle-text" for="pref-wall-dim">
                   <span class="settings-row-title" data-i18n="settings.wallDimTitle">周囲の暗さ</span>
                   <span class="settings-row-sub" data-i18n="settings.wallDimSub">課題の表示・作成時の壁のディミング強度</span>
                 </label>
-                <output class="slider-val-pill tab-num" id="pref-wall-dim-val" for="pref-wall-dim">25%</output>
+                <output class="slider-val-pill tab-num" id="pref-wall-dim-val" for="pref-wall-dim" data-i18n="settings.wallDimOff">オフ</output>
               </div>
               <input
                 type="range"
@@ -1351,8 +1368,8 @@
                 min="0"
                 max="100"
                 step="5"
-                value="25"
-                aria-valuetext="25%"
+                value="0"
+                aria-valuetext="オフ (0%)"
               >
             </div>
 
@@ -1881,6 +1898,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=53"></script>
+  <script type="module" src="./app.js?v=54"></script>
 </body>
 </html>
