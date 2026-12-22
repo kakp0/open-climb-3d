@@ -20,6 +20,8 @@
   <meta name="twitter:description" content="B-River Hita 3D/2D Bouldering Topo · Set Climbs · Track Sends & First Ascents">
   <meta name="twitter:image" content="https://open-climb-gym-3d.web.app/og-card.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="B-River">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script src="./init-theme.js?v=32"></script>
   <title>B-River 3D — 日田 ボルダリングマップ</title>
@@ -27,7 +29,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=46">
+  <link rel="stylesheet" href="./styles.css?v=50">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body data-mode="spatial">
@@ -208,6 +210,19 @@
         上のバーから壁を選び、ホールドをタップして選択
       </div>
 
+      <!-- Setter Heatmap Color Legend Bar (shown while Heatmap 🔥 mode is active) -->
+      <div class="hud-plate setter-heatmap-legend" id="setter-heatmap-legend" data-visible="false" inert role="status" aria-live="polite">
+        <span class="heat-legend-lead">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></svg>
+          <span data-i18n="setter.heatmap">使用頻度</span>
+        </span>
+        <span class="heat-legend-stops">
+          <span class="heat-stop"><i class="heat-dot is-unused" aria-hidden="true"></i><span data-i18n="setter.heatUnused">未使用</span></span>
+          <span class="heat-stop"><i class="heat-dot is-mid" aria-hidden="true"></i><span data-i18n="setter.heatMid">1〜2本</span></span>
+          <span class="heat-stop"><i class="heat-dot is-hot" aria-hidden="true"></i><span data-i18n="setter.heatHot">3本+</span></span>
+        </span>
+      </div>
+
       <!-- 2D Zoom Controls -->
       <div class="hud-plate flat-zoom-bar" id="flat-zoom-bar" data-visible="false" inert>
         <button type="button" id="flat-zoom-out" data-i18n-aria="hud.zoomOutAria" aria-label="2Dウォールを縮小">
@@ -258,11 +273,47 @@
         </div>
       </section>
 
+      <!-- DESKTOP CLIMB VIEW: BOTTOM-RIGHT STAGE SATELLITE WALL DIMMING ORB -->
+      <button type="button" id="desk-dim-orb" class="dim-sat-orb is-desk-sat liquid-press" aria-pressed="false" data-i18n-aria="hud.dimWall" data-i18n-title="hud.dimWall" aria-label="周囲の壁を暗くする" title="周囲の壁を暗くする">
+        <svg class="dim-bulb-svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <defs>
+            <mask id="dimBulbMaskDesk" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+              <rect x="0" y="0" width="24" height="24" fill="#ffffff"/>
+              <path class="dim-bulb-cut" pathLength="30" d="m2 2 20 20" stroke="#000000" stroke-width="4.4" stroke-linecap="round"/>
+            </mask>
+          </defs>
+          <g mask="url(#dimBulbMaskDesk)">
+            <path class="dim-bulb-globe" d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/>
+            <path d="M9 18h6"/>
+            <path d="M10 22h4"/>
+          </g>
+          <path class="dim-bulb-slash" pathLength="30" d="m2 2 20 20"/>
+        </svg>
+      </button>
+
       <!-- ==================================================================
            STATE 3 (MOBILE): VARIANT A2 TRUE 5-LAYER LIQUID GLASS CLIMB DECK
            ================================================================== -->
       <section class="mobile-climb-dock" id="mobile-climb-dock" inert data-i18n-aria="climb.controlsAria" aria-label="課題の操作">
         <div class="climb-deck-anchor" id="mobile-climb-deck-anchor">
+
+          <!-- OPTION 2: ABOVE-DECK RIGHT SATELLITE WALL DIMMING ORB (Rides up smoothly with Kyū Tray!) -->
+          <button type="button" id="mobile-dim-orb" class="dim-sat-orb is-mobile-sat liquid-press" aria-pressed="false" data-i18n-aria="hud.dimWall" data-i18n-title="hud.dimWall" aria-label="周囲の壁を暗くする" title="周囲の壁を暗くする">
+            <svg class="dim-bulb-svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <defs>
+                <mask id="dimBulbMaskMob" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+                  <rect x="0" y="0" width="24" height="24" fill="#ffffff"/>
+                  <path class="dim-bulb-cut" pathLength="30" d="m2 2 20 20" stroke="#000000" stroke-width="4.4" stroke-linecap="round"/>
+                </mask>
+              </defs>
+              <g mask="url(#dimBulbMaskMob)">
+                <path class="dim-bulb-globe" d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/>
+                <path d="M9 18h6"/>
+                <path d="M10 22h4"/>
+              </g>
+              <path class="dim-bulb-slash" pathLength="30" d="m2 2 20 20"/>
+            </svg>
+          </button>
 
           <!-- FLOATING POST-TOP KYŪ ACCESSORY TRAY (A2 2-Row Prompt · Emerges from behind deck top rim!) -->
           <div class="kyu-tray-stage" id="mobile-kyu-tray-stage" data-open="false" data-trigger="auto" inert>
@@ -872,30 +923,24 @@
         </div>
       </div>
 
-      <!-- 2-Mode Share Switcher: Story Card (DEFAULT #1) | QR Code (#2) -->
-      <div class="profile-tab-bar is-inner-tabs liquid-seg-track" id="share-mode-bar" role="tablist">
+      <!-- 3-Mode Share Switcher: Story Card (DEFAULT #1) | Transparent Sticker (#2) | QR (#3) -->
+      <div class="profile-tab-bar is-inner-tabs is-share-3tab liquid-seg-track" id="share-mode-bar" role="tablist">
         <span class="liquid-thumb is-tab-thumb" id="share-mode-thumb" aria-hidden="true"></span>
         <button type="button" role="tab" id="stab-card" aria-selected="true" aria-controls="spane-card" data-i18n="card.tabStory">ストーリー</button>
-        <button type="button" role="tab" id="stab-qr" aria-selected="false" aria-controls="spane-qr" data-i18n="card.tabQr">QRコード</button>
+        <button type="button" role="tab" id="stab-sticker" aria-selected="false" aria-controls="spane-card">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M14 3v4a2 2 0 0 0 2 2h4"/></svg>
+          <span data-i18n="card.tabSticker">ステッカー</span>
+        </button>
+        <button type="button" role="tab" id="stab-qr" aria-selected="false" aria-controls="spane-qr" data-i18n="card.tabQrShort">QR</button>
       </div>
 
       <!-- PANE 1 (DEFAULT): Minimalist Instagram Tap-to-Switch Share Studio -->
       <div role="tabpanel" id="spane-card" aria-labelledby="stab-card" class="share-pane is-ig-studio">
         <!-- Frosted Liquid Glass Settings Popover (Opens ONLY on tapping the sliders orb) -->
         <div class="card-settings-popover" id="card-settings-popover" hidden role="region" data-i18n-aria="card.settingsAria" aria-label="カード設定">
-          <div class="card-pop-row is-col" id="card-set-format-row">
-            <span class="card-pop-label" data-i18n="card.formatLabel">形式</span>
-            <div class="card-pop-seg" role="group" data-i18n-aria="card.formatLabel" aria-label="形式">
-              <button type="button" class="card-pop-seg-btn" data-card-format="card" aria-pressed="true" data-i18n="card.formatCard">ストーリー</button>
-              <button type="button" class="card-pop-seg-btn" data-card-format="sticker" aria-pressed="false" data-i18n="card.formatSticker">ステッカー</button>
-            </div>
-          </div>
-
-          <div class="card-pop-sep"></div>
-
           <div class="card-pop-row is-col" id="card-set-ratio-row">
             <span class="card-pop-label" data-i18n="card.sizeLabel">サイズ</span>
-            <div class="card-pop-seg" id="card-ratio-bar" role="group" data-i18n-aria="card.ratioAria" aria-label="アスペクト比">
+            <div class="card-pop-seg" id="card-ratio-bar" role="group" data-i18n-aria="card.ratioAria" aria-label="サイズ">
               <button type="button" class="card-pop-seg-btn" id="card-ratio-story" data-card-ratio="story" aria-pressed="true" data-i18n-aria="card.ratioStoryAria" aria-label="9:16 ストーリー">9:16</button>
               <button type="button" class="card-pop-seg-btn" id="card-ratio-post" data-card-ratio="post" aria-pressed="false" data-i18n-aria="card.ratioPostAria" aria-label="4:5 投稿">4:5</button>
               <button type="button" class="card-pop-seg-btn" id="card-ratio-square" data-card-ratio="square" aria-pressed="false" data-i18n-aria="card.ratioSquareAria" aria-label="1:1 スクエア">1:1</button>
@@ -917,7 +962,7 @@
           <div class="card-pop-row is-col" id="card-set-posttype-row" hidden>
             <span class="card-pop-label" data-i18n="card.postTypeLabel">表示内容</span>
             <div class="card-pop-seg" role="group" data-i18n-aria="card.postTypeLabel" aria-label="表示内容">
-              <button type="button" class="card-pop-seg-btn" data-card-mode="ascent" aria-pressed="true" data-i18n="card.modeAscent">登攀記録</button>
+              <button type="button" class="card-pop-seg-btn" data-card-mode="ascent" aria-pressed="true" data-i18n="card.modeAscent">完登記録</button>
               <button type="button" class="card-pop-seg-btn" data-card-mode="problem" aria-pressed="false" data-i18n="card.modeProblem">課題</button>
             </div>
           </div>
@@ -931,8 +976,8 @@
           </div>
 
           <div class="card-pop-row is-col" id="card-set-statstyle-row" hidden>
-            <span class="card-pop-label" data-i18n="card.statStyleLabel">表示スタイル</span>
-            <div class="card-pop-seg" role="group" data-i18n-aria="card.statStyleLabel" aria-label="表示スタイル">
+            <span class="card-pop-label" data-i18n="card.statStyleLabel">ハイライト表示</span>
+            <div class="card-pop-seg" role="group" data-i18n-aria="card.statStyleLabel" aria-label="ハイライト表示">
               <button type="button" class="card-pop-seg-btn" data-card-statstyle="auto" aria-pressed="true" data-i18n="card.statAuto">自動</button>
               <button type="button" class="card-pop-seg-btn" data-card-statstyle="abstract" aria-pressed="false" data-i18n="card.statStyle">スタイル</button>
               <button type="button" class="card-pop-seg-btn" data-card-statstyle="flash" aria-pressed="false" data-i18n="card.statFlash">一撃率</button>
@@ -969,11 +1014,11 @@
           <span class="card-style-label" id="card-style-label">スパイン</span>
         </div>
 
-        <!-- 3. Clean 2-Button Action Row (Story Card: Share / Save Image · Sticker: Copy Sticker / Save Sticker) -->
+        <!-- 3. Clean Action Row (Save FIRST for 1-tap Gallery save + Native OS Share Sheet for IG Stories / Apps) -->
         <div class="modal-footer-stack story-card-actions">
+          <button type="button" id="story-card-download-btn" class="btn-tonal liquid-press" data-i18n="card.downloadImage">画像を保存</button>
           <button type="button" id="story-card-copy-btn" class="btn-tonal liquid-press" hidden data-i18n="card.copySticker">ステッカーをコピー</button>
-          <button type="button" id="story-card-share-btn" class="btn-tonal liquid-press" hidden data-i18n="card.shareImage">共有</button>
-          <button type="button" id="story-card-download-btn" class="btn-primary liquid-press" data-i18n="card.downloadImage">画像を保存</button>
+          <button type="button" id="story-card-share-btn" class="btn-primary liquid-press" hidden data-i18n="card.shareImage">共有</button>
         </div>
       </div>
 
@@ -1008,7 +1053,7 @@
     <div class="modal-head has-tabs">
       <h2 id="account-modal-title" data-i18n="profile.title">プロフィール</h2>
       <div class="modal-head-actions">
-        <button type="button" class="icon-close-btn" id="profile-share-card-btn" data-i18n-aria="profile.shareCardAria" data-i18n-title="profile.shareCardAria" aria-label="ログブック画像カードを共有" title="ログブック画像カードを共有">
+        <button type="button" class="icon-close-btn" id="profile-share-card-btn" data-i18n-aria="profile.shareCardAria" data-i18n-title="profile.shareCardAria" aria-label="プロフィール・ログブックを共有" title="プロフィール・ログブックを共有">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
         </button>
         <button type="button" class="icon-close-btn" id="account-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
@@ -1314,7 +1359,7 @@
             </div>
             <label class="toggle-row is-compact-toggle" id="use-google-photo-row" hidden>
               <span data-i18n="settings.useGooglePhoto">Googleプロフィール写真を使う</span>
-              <input type="checkbox" switch class="ios-switch" id="pref-use-google-photo" checked>
+              <input type="checkbox" switch class="ios-switch" id="pref-use-google-photo">
             </label>
           </div>
           <p class="credit-note" data-i18n="settings.identityNote">作成した課題、完登ランキング、初登クレジットに表示されます。</p>
@@ -1348,15 +1393,15 @@
             <div class="theme-seg-track is-two-col liquid-seg-track" id="grade-scale-control" role="group" data-i18n-aria="settings.gradeScaleAria" aria-label="グレード表記スタイル">
               <span class="liquid-thumb is-theme-thumb" id="grade-scale-thumb" aria-hidden="true"></span>
               <button type="button" data-grade-scale="jp" aria-pressed="true" data-i18n="settings.gradeJp">級・段のみ</button>
-              <button type="button" data-grade-scale="jp_v" aria-pressed="false" data-i18n="settings.gradeJpV">級・段 + Vグレード</button>
+              <button type="button" data-grade-scale="jp_v" aria-pressed="false" data-i18n="settings.gradeJpV">級・段 + V</button>
             </div>
           </div>
 
           <div class="settings-divider-list">
             <label class="toggle-row">
               <span class="toggle-text">
-                <span class="settings-row-title" data-i18n="settings.solidUiTitle">落ち着いた不透明メニュー</span>
-                <span class="settings-row-sub" data-i18n="settings.solidUiSub">リキッドグラスの代わりに、設定画面と同じ濃いマット表示を使う</span>
+                <span class="settings-row-title" data-i18n="settings.solidUiTitle">メニューの透過をオフ</span>
+                <span class="settings-row-sub" data-i18n="settings.solidUiSub">リキッドグラスの代わりに、設定画面と同じ不透明サーフェスを使う</span>
               </span>
               <input type="checkbox" switch class="ios-switch" id="pref-solid-ui" checked>
             </label>
@@ -1373,7 +1418,7 @@
               <div class="slider-row-head">
                 <label class="toggle-text" for="pref-wall-dim">
                   <span class="settings-row-title" data-i18n="settings.wallDimTitle">周囲の暗さ</span>
-                  <span class="settings-row-sub" data-i18n="settings.wallDimSub">課題の表示・作成時の壁のディミング強度</span>
+                  <span class="settings-row-sub" data-i18n="settings.wallDimSub">課題の表示・作成時の暗転の強さ</span>
                 </label>
                 <output class="slider-val-pill tab-num" id="pref-wall-dim-val" for="pref-wall-dim" data-i18n="settings.wallDimOff">オフ</output>
               </div>
@@ -1799,8 +1844,8 @@
       </form>
 
       <p class="lang-picker-foot">
-        <span>プロフィール設定からいつでも変更できます</span>
-        <span class="lang-foot-en">Switch anytime in Profile Settings</span>
+        <span>プロフィール › 設定 からいつでも変更できます</span>
+        <span class="lang-foot-en">Switch anytime in Profile › Settings</span>
       </p>
     </div>
   </dialog>
@@ -1850,9 +1895,14 @@
   <dialog id="warmup-modal" class="modal-dialog is-compact" closedby="any" aria-labelledby="warmup-modal-title">
     <div class="modal-head">
       <h2 id="warmup-modal-title" data-i18n="explore.warmupTitle">ウォームアップを組む</h2>
-      <button type="button" class="icon-close-btn" id="warmup-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <div class="modal-head-actions">
+        <button type="button" class="icon-close-btn warmup-shuffle-orb" id="warmup-shuffle-btn" data-i18n-aria="explore.warmupShuffleAria" data-i18n-title="explore.warmupShuffleAria" aria-label="別の課題で組み直す" title="別の課題で組み直す">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>
+        </button>
+        <button type="button" class="icon-close-btn" id="warmup-modal-close" data-i18n-aria="common.close" aria-label="閉じる">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
     </div>
     <div class="modal-body">
       <p class="modal-sub" data-i18n="explore.warmupSub">今日の目標グレードを選ぶと、壁の傾斜に合わせてやさしい順に5本ピックアップします。</p>
@@ -1932,6 +1982,6 @@
   </dialog>
 
   <div id="live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=59"></script>
+  <script type="module" src="./app.js?v=65"></script>
 </body>
 </html>

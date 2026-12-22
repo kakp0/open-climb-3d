@@ -197,15 +197,18 @@ function drawQR(ctx, url, x, y, size, { fg = '#111318', bg = '#FFFFFF', radius =
   const mat = generateQrMatrix(url);
   if (!mat) return false;
   const N = mat.length;
-  // ISO/IEC 18004 requires >= 4 modules of clean quiet zone + exact integer module pixels (zero fractional bleed!).
+  // ISO/IEC 18004 clean quiet zone, guaranteed never to overflow the target `size × size` slot
+  // even for long offline #r= encoded share URLs.
   const minQuiet = 4;
-  const cell = Math.max(2, Math.floor(size / (N + minQuiet * 2)));
-  const qrPx = cell * N;
-  const boxSize = Math.max(size, qrPx + cell * 8);
-  const bx = Math.round(x + (size - boxSize) / 2);
-  const by = Math.round(y + (size - boxSize) / 2);
-  const ox = Math.round(bx + (boxSize - qrPx) / 2);
-  const oy = Math.round(by + (boxSize - qrPx) / 2);
+  const intCell = Math.floor(size / (N + minQuiet * 2));
+  const useInt = intCell >= 2;
+  const cell = useInt ? intCell : (size - Math.max(12, Math.round(size * 0.11))) / N;
+  const qrPx = useInt ? cell * N : cell * N;
+  const boxSize = size;
+  const bx = Math.round(x);
+  const by = Math.round(y);
+  const ox = bx + (boxSize - qrPx) / 2;
+  const oy = by + (boxSize - qrPx) / 2;
 
   ctx.save();
   if (!borderless || solidBackdrop) {
@@ -214,10 +217,26 @@ function drawQR(ctx, url, x, y, size, { fg = '#111318', bg = '#FFFFFF', radius =
     ctx.fill();
   }
   ctx.fillStyle = fg;
-  for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
-      if (mat[r][c] === 1) {
-        ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+  if (useInt) {
+    const iox = Math.round(ox);
+    const ioy = Math.round(oy);
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        if (mat[r][c] === 1) {
+          ctx.fillRect(iox + c * intCell, ioy + r * intCell, intCell, intCell);
+        }
+      }
+    }
+  } else {
+    for (let r = 0; r < N; r++) {
+      const y0 = Math.round(oy + r * cell);
+      const y1 = Math.round(oy + (r + 1) * cell);
+      for (let c = 0; c < N; c++) {
+        if (mat[r][c] === 1) {
+          const x0 = Math.round(ox + c * cell);
+          const x1 = Math.round(ox + (c + 1) * cell);
+          ctx.fillRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+        }
       }
     }
   }
@@ -572,7 +591,7 @@ function resolveStoryIdentityAndCopy(opts) {
     } else if (flash || opts.ascentBadge === 'flash') {
       actionTag  = lang === 'ja' ? '一撃 · FLASH' : 'FLASHED';
       actionVerb = lang === 'ja'
-        ? (rank >= 2 && rank <= 3 ? `一撃完登 · #${rank}登目` : '一撃完登')
+        ? (rank >= 2 && rank <= 3 ? `一撃完登 · ${rank}登目` : '一撃完登')
         : (rank >= 2 && rank <= 3 ? `Flashed · #${rank} Send` : 'Flashed');
       actionIcon = 'bolt';
       actionCol  = '#FBBF24';
@@ -1602,8 +1621,8 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
       ctx.translate(cx, ruleY - (isStory ? 34 : 20));
       ctx.rotate(-Math.PI / 2);
       const mainVert = tops > 0
-        ? (lang === 'ja' ? `${tops} 完登` : `${tops} SENDS`)
-        : 'DAY ONE';
+        ? (lang === 'ja' ? `${tops}完登` : `${tops} ${tops === 1 ? 'SEND' : 'SENDS'}`)
+        : (lang === 'ja' ? '初回ログ' : 'DAY ONE');
       const vf = fitLine(ctx, mainVert, colophonSpan, isStory ? 58 : 44, 28, 900, FONT_SANS);
       ctx.fillStyle = INK;
       ctx.font = `900 ${vf.size}px ${FONT_SANS}`;
@@ -1612,7 +1631,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
       ctx.fillText(vf.text, 0, -5);
       ctx.fillStyle = SUB;
       ctx.font = `800 ${isStory ? 21 : 17}px ${FONT_MONO}`;
-      fillTrackedText(ctx, '登攀記録 · B-RIVER HITA', 0, isStory ? 34 : 26, 1.8, 'left');
+      fillTrackedText(ctx, lang === 'ja' ? '完登ログ · B-RIVER HITA' : 'CLIMBING LOG · B-RIVER HITA', 0, isStory ? 34 : 26, 1.8, 'left');
       ctx.restore();
     }
 
@@ -1668,7 +1687,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     const pyrH = Math.max(220, (botY - 104) - pyrTop);
     ctx.fillStyle = 'rgba(255,255,255,0.62)';
     ctx.font = `700 ${isStory ? 18 : 16}px ${FONT_MONO}`;
-    fillTrackedText(ctx, 'SEND SPECTRUM · 8級 → 初段', rx, pyrTop - 32, 1.9, 'left');
+    fillTrackedText(ctx, lang === 'ja' ? 'グレード分布 · 8級 → 初段' : 'SEND SPECTRUM · 8 KYŪ → DAN', rx, pyrTop - 32, 1.9, 'left');
     drawPillarPyramid(ctx, rx, pyrTop, rw, pyrH, sess.pyramid, { darkBg: true });
 
     const sumFit = fitLine(ctx, sendSummary, rw, isStory ? 24 : 21, 16, 700, FONT_SANS);
@@ -1720,7 +1739,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     ctx.textBaseline = 'middle';
     fillTrackedText(ctx, 'B-RIVER HITA', 64 + markS + 14, topY + markS * 0.5, 2.6, 'left');
     ctx.font = `800 22px ${FONT_MONO}`;
-    fillTrackedText(ctx, todayOnly ? 'SESSION' : 'LOGBOOK', 1016, topY + markS * 0.5, 2.0, 'right');
+    fillTrackedText(ctx, lang === 'ja' ? (todayOnly ? 'セッション' : 'ログブック') : (todayOnly ? 'SESSION' : 'LOGBOOK'), 1016, topY + markS * 0.5, 2.0, 'right');
 
     ctx.strokeStyle = rgba(ink, 0.28);
     ctx.lineWidth = 2;
@@ -1772,7 +1791,7 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     ctx.font = `700 ${isStory ? 20 : 17}px ${FONT_MONO}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    fillTrackedText(ctx, 'SEND SPECTRUM · 8級 → 初段', winX + 44, winY + 32, 2.0, 'left');
+    fillTrackedText(ctx, lang === 'ja' ? 'グレード分布 · 8級 → 初段' : 'SEND SPECTRUM · 8 KYŪ → DAN', winX + 44, winY + 32, 2.0, 'left');
     const footLineH = isSq ? 86 : 112;
     drawPillarPyramid(ctx, winX + 44, winY + 78, winW - 88, Math.max(120, winH - footLineH - 86), sess.pyramid, { darkBg: true });
 
@@ -1792,17 +1811,18 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
       ctx.fillStyle = 'rgba(255,255,255,0.74)';
       ctx.font = `700 ${isSq ? 20 : 24}px ${FONT_SANS}`;
       ctx.textAlign = 'right';
+      const dayCnt = Math.max(1, activeDays);
       const rightStat = todayOnly
         ? (sess.favWall || 'B-River Hita')
         : (lang === 'ja'
-            ? `${Math.max(1, activeDays)}日登攀${sess.favWall ? ` · ${sess.favWall}` : ''}`
-            : `${Math.max(1, activeDays)} Climbing Days${sess.favWall ? ` · ${sess.favWall}` : ''}`);
+            ? `${dayCnt}日セッション${sess.favWall ? ` · ${sess.favWall}` : ''}`
+            : `${dayCnt} Climbing ${dayCnt === 1 ? 'Day' : 'Days'}${sess.favWall ? ` · ${sess.favWall}` : ''}`);
       ctx.fillText(rightStat, winX + winW - 44, footLineY + (isSq ? 28 : 34));
       ctx.textAlign = 'left';
     } else {
       ctx.fillStyle = '#93C5FD';
       ctx.font = `900 ${isSq ? 30 : 38}px ${FONT_SANS}`;
-      ctx.fillText(lang === 'ja' ? '登攀ログを開始' : 'READY TO CLIMB', winX + 44, footLineY + (isSq ? 24 : 26));
+      ctx.fillText(lang === 'ja' ? '完登ログを開始' : 'READY TO CLIMB', winX + 44, footLineY + (isSq ? 24 : 26));
       ctx.fillStyle = 'rgba(255,255,255,0.72)';
       ctx.font = `700 ${isSq ? 20 : 24}px ${FONT_SANS}`;
       ctx.textAlign = 'right';
@@ -1818,7 +1838,8 @@ function renderSessionCard(ctx, W, H, ratio, style, opts) {
     ctx.fillStyle = ink;
     ctx.font = `900 ${nf.size}px ${FONT_SANS}`;
     ctx.fillText(nf.text, 172, avY - 48);
-    const sf = fitLine(ctx, tops > 0 ? `${tops} ${lang === 'ja' ? '完登' : 'Sends'} · ${sendSummary}` : sendSummary, leftW - 110, 28, 20, 700, FONT_SANS);
+    const sendsLabel = lang === 'ja' ? `${tops}完登` : `${tops} ${tops === 1 ? 'Send' : 'Sends'}`;
+    const sf = fitLine(ctx, tops > 0 ? `${sendsLabel} · ${sendSummary}` : sendSummary, leftW - 110, 28, 20, 700, FONT_SANS);
     ctx.fillStyle = rgba(ink, 0.88);
     ctx.font = `700 ${sf.size}px ${FONT_SANS}`;
     ctx.fillText(sf.text, 172, avY + 10);

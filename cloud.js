@@ -140,7 +140,7 @@ export function sanitizeHoldsMap(raw) {
     if (count >= 45) break;
     if (FORBIDDEN_KEYS.has(k) || !HOLD_KEY_RE.test(k)) continue;
     if (typeof val !== 'string' || !ALLOWED_HOLD_ROLES.has(val)) continue;
-    out[k] = val;
+    out[k] = val === 'start_both' ? 'start_2' : val;
     count++;
   }
   return out;
@@ -367,12 +367,14 @@ export function upsertCachedCloudRoute(routeObj) {
   try {
     const raw = localStorage.getItem(ROUTES_CACHE_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
+    const hasFullCache = Boolean(parsed && typeof parsed.at === 'number' && parsed.at > 0 && !parsed.partial);
     const list = (parsed && Array.isArray(parsed.routes)) ? [...parsed.routes] : [];
     const idx = list.findIndex((r) => r && r.id === routeObj.id);
     if (idx >= 0) list[idx] = routeObj;
     else list.unshift(routeObj);
     localStorage.setItem(ROUTES_CACHE_KEY, JSON.stringify({
-      at: (parsed && typeof parsed.at === 'number') ? parsed.at : Date.now(),
+      at: hasFullCache ? parsed.at : 0,
+      partial: !hasFullCache,
       routes: list,
     }));
   } catch (_) {}
@@ -1074,7 +1076,7 @@ export async function fetchCloudRoutes({ force = false, bypassCooldown = false }
   if (!force) {
     try {
       const cached = JSON.parse(localStorage.getItem(ROUTES_CACHE_KEY) || 'null');
-      if (cached && Array.isArray(cached.routes) && (now - cached.at) < ROUTES_CACHE_TTL_MS) {
+      if (cached && !cached.partial && typeof cached.at === 'number' && cached.at > 0 && Array.isArray(cached.routes) && (now - cached.at) < ROUTES_CACHE_TTL_MS) {
         return cached.routes
           .filter((r) => r && isValidDocId(r.id))
           .map((r) => hydrateCloudRouteDoc(r.id, r));
@@ -1620,16 +1622,14 @@ export async function scrubMyPublicPhotos(routes = []) {
     );
     const snap = await sdk.getDocs(q);
     if (!snap.empty) {
-      const batch = sdk.writeBatch(fbDb);
       const now = sdk.serverTimestamp();
-      let count = 0;
+      const tasks = [];
       snap.forEach((d) => {
         if (d.data()?.photo) {
-          batch.update(d.ref, { photo: '', updatedAt: now });
-          count++;
+          tasks.push(sdk.updateDoc(d.ref, { photo: '', updatedAt: now }));
         }
       });
-      if (count > 0) await batch.commit();
+      if (tasks.length) await Promise.allSettled(tasks);
     }
     try { localStorage.removeItem(ROUTES_CACHE_KEY); } catch (_) {}
     climberSendsCache.delete(uid);
@@ -1971,12 +1971,12 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
   const sendRef = sdk.doc(fbDb, 'routes', route.id, 'sends', user.uid);
 
   let candidateUid = null;
-  const isPodiumUnTop = prevStatus === 'top' && nextStatus !== 'top' &&
+  const isPodiumDrop = prevStatus === 'top' && (nextStatus !== 'top' || isPrivate) &&
     Array.isArray(route.firstAscents) &&
     route.firstAscents.length === 3 &&
     route.firstAscents.some((e) => e && e.uid === user.uid);
 
-  if (isPodiumUnTop) {
+  if (isPodiumDrop) {
     try {
       const existingPodium = new Set(route.firstAscents.filter(Boolean).map((e) => e.uid));
       const q4 = sdk.query(
@@ -2105,8 +2105,9 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
 
       const statusUnchanged = wasTop === nowTop && wasZone === nowZone;
       const feedbackChanged = recDelta !== 0 || feltCountDelta !== 0 || feltSumDelta !== 0;
+      const isPrivatePodiumHide = isPrivate && wasTop && nowTop && fas.some((e) => e.uid === user.uid);
 
-      if (statusUnchanged && !feedbackChanged) {
+      if (statusUnchanged && !feedbackChanged && !isPrivatePodiumHide) {
         return {
           ok: true,
           topCount,
@@ -2143,13 +2144,14 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
           at: sdk.Timestamp.now(),
         });
         claimedRank = fas.length;
-      } else if (wasTop && !nowTop) {
+      } else if ((wasTop && !nowTop) || isPrivatePodiumHide) {
         const hadFullPodium = fas.length === 3 && fas.some((e) => e.uid === user.uid);
         fas = fas.filter((e) => e.uid !== user.uid);
         if (hadFullPodium && candSnap && candSnap.exists()) {
           const cd = candSnap.data();
           const cTopTs = cd.toppedAt || cd.at;
-          if (cd.status === 'top' && cTopTs && !fas.some((e) => e.uid === cd.uid)) {
+          const prevPodiumAt = toEpochMs(fas[1]?.at);
+          if (cd.status === 'top' && cTopTs && !fas.some((e) => e.uid === cd.uid) && (!prevPodiumAt || toEpochMs(cTopTs) >= prevPodiumAt)) {
             fas.push({
               uid: isValidDocId(cd.uid) ? cd.uid : candSnap.id,
               name: String(cd.name || '').trim().slice(0, 48) || 'Climber',
@@ -2166,6 +2168,8 @@ export async function syncAscentToCloud(route, prevStatus, nextStatus, {
       if (!statusUnchanged) {
         routePatch.topCount = topCount;
         routePatch.zoneCount = zoneCount;
+      }
+      if (!statusUnchanged || isPrivatePodiumHide) {
         routePatch.firstAscents = fas;
       }
       if (recDelta !== 0 || (!statusUnchanged && recommendCount !== safeInt(d.recommendCount, 0))) {

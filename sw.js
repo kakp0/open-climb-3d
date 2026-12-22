@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'b-river-v46-native-share-sheet';
+const CACHE_VERSION = 'b-river-v52-gm-sticker-fix';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -23,37 +23,38 @@ const SHELL_URLS = [
   './',
   './index.html',
   './init-theme.js?v=32',
-  './styles.css?v=46',
-  './app.js?v=59',
-  './share-cards.js?v=6',
-  './icons.js?v=30',
-  './i18n.js?v=40',
-  './cloud.js?v=33',
+  './styles.css?v=50',
+  './app.js?v=65',
+  './share-cards.js?v=7',
+  './icons.js?v=31',
+  './i18n.js?v=44',
+  './cloud.js?v=34',
   './qr.js?v=32',
   './firebase-config.js?v=10',
   './manifest.webmanifest',
 ];
 
 const MEDIA_URLS = [
-  './gym_data.json?v15',
+  './gym_data.json?v16',
   './vendor/three/three.module.js',
   './vendor/three/three.core.js',
   './vendor/three/OrbitControls.js',
   './icon.svg?v=23',
   './icon-192.png?v=23',
   './icon-512.png',
+  './icon-maskable-512.png',
   './apple-touch-icon.png?v=23',
-  './textures/wall_A.webp?v15',
-  './textures/wall_B.webp?v15',
-  './textures/wall_C.webp?v15',
-  './textures/wall_C_left.webp?v15',
-  './textures/wall_D_left.webp?v15',
-  './textures/wall_D_lower.webp?v15',
-  './textures/wall_D_upper.webp?v15',
-  './textures/wall_D_right.webp?v15',
-  './textures/wall_E.webp?v15',
-  './textures/wall_F.webp?v15',
-  './textures/campus.webp?v15',
+  './textures/wall_A.webp?v16',
+  './textures/wall_B.webp?v16',
+  './textures/wall_C.webp?v16',
+  './textures/wall_C_left.webp?v16',
+  './textures/wall_D_left.webp?v16',
+  './textures/wall_D_lower.webp?v16',
+  './textures/wall_D_upper.webp?v16',
+  './textures/wall_D_right.webp?v16',
+  './textures/wall_E.webp?v16',
+  './textures/wall_F.webp?v16',
+  './textures/campus.webp?v16',
 ];
 
 const BYPASS_HOSTS = [
@@ -94,6 +95,12 @@ async function fetchWithTimeout(req, timeoutMs = NET_TIMEOUT_MS) {
   }
 }
 
+async function mustCacheUrl(cache, url) {
+  const res = await fetch(new Request(url, { cache: 'reload' }));
+  if (!isCacheableBasicOk(res)) throw new Error(`Shell precache failed: ${url}`);
+  await cache.put(url, res);
+}
+
 async function safeCacheUrl(cache, url) {
   try {
     const res = await fetch(new Request(url, { cache: 'reload' }));
@@ -107,7 +114,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const shell = await caches.open(SHELL_CACHE);
-      await Promise.allSettled(SHELL_URLS.map((u) => safeCacheUrl(shell, u)));
+      await Promise.all(SHELL_URLS.map((u) => mustCacheUrl(shell, u)));
       const media = await caches.open(MEDIA_CACHE);
       await Promise.allSettled(MEDIA_URLS.map((u) => safeCacheUrl(media, u)));
       await self.skipWaiting();
@@ -159,7 +166,8 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         const cache = await caches.open(SHELL_CACHE);
         try {
-          const fresh = await fetchWithTimeout(req);
+          const navReq = new Request(req, { cache: 'no-cache' });
+          const fresh = await fetchWithTimeout(navReq);
           const ct = (fresh.headers.get('content-type') || '').toLowerCase();
           if (isCacheableBasicOk(fresh) && isAppIndexPath(url.pathname) && ct.includes('text/html')) {
             cache.put('./index.html', fresh.clone()).catch(() => {});
@@ -188,7 +196,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(MEDIA_CACHE);
-        const canonicalKey = url.pathname + (url.search === '?v15' ? '?v15' : '');
+        const canonicalKey = url.pathname + (url.search === '?v16' ? '?v16' : '');
         const exactCached =
           (await cache.match(req, { ignoreSearch: false })) ||
           (await cache.match(canonicalKey, { ignoreSearch: false }));
