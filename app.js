@@ -369,7 +369,7 @@ const SURFACE_KEY = 'open_climb_surface_v1';
 const PREFS_KEY   = 'open_climb_prefs_v10';
 const LAST_WALL_KEY = 'open_climb_last_wall_v10';
 const DRAFT_KEY   = 'open_climb_setter_draft_v10';
-const ASSET_VER   = 'v16';
+const ASSET_VER   = 'v19';
 
 const isCoarsePointer = () => window.matchMedia('(pointer: coarse)').matches;
 const isDesktopLayout = () => window.matchMedia('(min-width: 960px)').matches;
@@ -525,6 +525,9 @@ let webglContextLost = false;
 let floorMatTex = null;
 const failedTexturePanels = new Set();
 const panelRuntime = {};
+const volumeRuntime = {};
+const volumeHoldIndex = new Map();
+const failedTextureVolumes = new Set();
 const backingMeshes = [];
 let shellMaterials = {};
 let camTween = null;
@@ -1962,12 +1965,38 @@ function buildAllPanelGeometries(panelsData) {
   return geoms;
 }
 
-/** Exact barycentric UV -> 3D world position + verified inward normal (zero heuristic flip!) */
-function samplePanelWorldPos(pid, nx, ny) {
-  const rt = panelRuntime[pid];
-  if (!rt || !rt.geom) return null;
-  const posAttr = rt.geom.getAttribute('position');
-  const uvAttr = rt.geom.getAttribute('uv');
+/** Exact 3D protrusion volume geometry builder (unshared per-face UVs, verified outward-CCW FrontSide normals) */
+function buildVolumeGeometry(vmeta) {
+  const verts3D = vmeta?.verts3D || [];
+  const tris = vmeta?.tris || [];
+  const triUvs = vmeta?.tri_uvs_norm || [];
+  const positions = [];
+  const uvs = [];
+  for (let f = 0; f < tris.length; f++) {
+    const tri = tris[f];
+    const uvTri = triUvs[f];
+    if (!tri || tri.length !== 3 || !uvTri || uvTri.length !== 3) continue;
+    for (let k = 0; k < 3; k++) {
+      const v = verts3D[tri[k]];
+      const uv = uvTri[k];
+      if (!v || !uv) continue;
+      positions.push(v[0], v[1], v[2]);
+      uvs.push(...uvFromNorm(uv[0], uv[1]));
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.computeVertexNormals();
+  return geom;
+}
+
+/** Exact barycentric UV -> 3D world position + verified outward/inward normal on any UV-mapped BufferGeometry */
+function sampleGeometryWorldPos(geom, nx, ny) {
+  if (!geom) return null;
+  const posAttr = geom.getAttribute('position');
+  const uvAttr = geom.getAttribute('uv');
+  if (!posAttr || !uvAttr) return null;
   const u = nx;
   const v = 1.0 - ny;
 
@@ -2010,6 +2039,48 @@ function samplePanelWorldPos(pid, nx, ny) {
     }
   }
   return bestPos ? { pos: bestPos, normal: bestNorm } : null;
+}
+
+/** Exact barycentric UV -> 3D world position + verified inward normal (zero heuristic flip!) */
+function samplePanelWorldPos(pid, nx, ny) {
+  const rt = panelRuntime[pid];
+  return rt?.geom ? sampleGeometryWorldPos(rt.geom, nx, ny) : null;
+}
+
+/** Exact barycentric UV -> 3D world position + outward face normal on a 3D protrusion volume */
+function sampleVolumeWorldPos(vid, nx, ny) {
+  const vrt = volumeRuntime[vid];
+  return vrt?.geom ? sampleGeometryWorldPos(vrt.geom, nx, ny) : null;
+}
+
+/** Unified hold world position sampler: automatically routes 3D-volume holds onto their protruding 3D face! */
+function sampleHoldWorldPos(pid, hold) {
+  if (!hold) return null;
+  const vh = volumeHoldIndex.get(hold.id);
+  if (vh && volumeRuntime[vh.vid]?.geom && vh.hold?.centroid) {
+    const res = sampleVolumeWorldPos(vh.vid, vh.hold.centroid[0], vh.hold.centroid[1]);
+    if (res) return res;
+  }
+  return samplePanelWorldPos(pid, hold.centroid[0], hold.centroid[1]);
+}
+
+/** Unified hold polygon 3D vertex sampler (used by Share Card 3D hero captures) */
+function sampleHoldPolygonWorldPos(pid, hold) {
+  const poly3 = [];
+  if (!hold) return poly3;
+  const vh = volumeHoldIndex.get(hold.id);
+  if (vh && volumeRuntime[vh.vid]?.geom && vh.hold?.polygon_norm?.length) {
+    for (const [nx, ny] of vh.hold.polygon_norm) {
+      const sp = sampleVolumeWorldPos(vh.vid, nx, ny);
+      if (sp) poly3.push(sp.pos);
+    }
+    if (poly3.length) return poly3;
+  }
+  for (const [nx, ny] of hold.polygon_norm || []) {
+    const sp = samplePanelWorldPos(pid, nx, ny);
+    if (sp) poly3.push(sp.pos);
+  }
+  return poly3;
 }
 
 /**
@@ -2316,6 +2387,7 @@ function redrawPanelCanvas(pid, { force = false } = {}) {
   if (showOutlines || showHeatmap) {
     ctx.save();
     for (const h of holds) {
+      if (volumeHoldIndex.has(h.id)) continue;
       if (state.selected[h.id]) continue;
       const pts = h.polygon_norm;
       if (!pts || pts.length < 3) continue;
@@ -2352,7 +2424,7 @@ function redrawPanelCanvas(pid, { force = false } = {}) {
   }
 
   // Highlight Reverse Hold Lookup selection (IDEA-1)
-  if (lookupActive) {
+  if (lookupActive && !volumeHoldIndex.has(lookupActive)) {
     const lh = holds.find((x) => x.id === lookupActive);
     if (lh && lh.polygon_norm?.length >= 3) {
       const pts = lh.polygon_norm;
@@ -2376,6 +2448,7 @@ function redrawPanelCanvas(pid, { force = false } = {}) {
 
   const brightSrc = brightCanvas || img;
   for (const h of holds) {
+    if (volumeHoldIndex.has(h.id)) continue;
     const roleKey = state.selected[h.id];
     if (!roleKey || typeof roleKey !== 'string') continue;
     if (state.visibleMask && !state.visibleMask.has(h.id)) continue;
@@ -2429,6 +2502,163 @@ function redrawPanelCanvas(pid, { force = false } = {}) {
     tex.needsUpdate = true;
     requestRender();
   }
+  // Sync any protruding 3D volumes mounted onto this parent panel!
+  for (const [vid, vrt] of Object.entries(volumeRuntime)) {
+    if (vrt.parentPanel === pid) redrawVolumeCanvas(vid, { force });
+  }
+}
+
+function redrawVolumeCanvas(vid, { force = false } = {}) {
+  const vrt = volumeRuntime[vid];
+  if (!vrt || !vrt.canvas || !vrt.ctx || (!vrt.brightCanvas && !vrt.img)) return;
+  const { canvas, ctx, img, brightCanvas, dimCanvas, holds, tex, parentPanel } = vrt;
+  const W = canvas.width;
+  const H = canvas.height;
+
+  const selectedIds = Object.keys(state.selected);
+  const dimAlpha = getEffectiveWallDimAlpha(selectedIds.length > 0);
+  const useSpot = dimAlpha > 0.004;
+  const dimKey = Math.round(dimAlpha * 100);
+  const showHeatmap = state.settingMode && state.setterHeatmap && holds.length > 0;
+  const showOutlines = (state.settingMode || (state.prefs.browseOutlines && !useSpot)) && holds.length > 0;
+  const lookupActive = (state.lookupHoldId && state.lookupPanelId === parentPanel && !state.settingMode && state.appMode !== 'climb')
+    ? state.lookupHoldId
+    : '';
+
+  let selSig = '';
+  for (const h of holds) {
+    const rk = state.selected[h.id];
+    if (!rk || typeof rk !== 'string') continue;
+    if (state.visibleMask && !state.visibleMask.has(h.id)) continue;
+    selSig += `${h.id}:${rk};`;
+  }
+  const drawKey = `${dimKey}|${showHeatmap ? 1 : 0}|${showOutlines ? 1 : 0}|${lookupActive}|${selSig}`;
+  if (!force && vrt._lastDrawKey === drawKey) return;
+  vrt._lastDrawKey = drawKey;
+
+  ctx.clearRect(0, 0, W, H);
+  const brightBase = brightCanvas || img;
+  ctx.drawImage(brightBase, 0, 0, W, H);
+  if (useSpot && dimCanvas) {
+    ctx.save();
+    ctx.globalAlpha = dimAlpha;
+    ctx.drawImage(dimCanvas, 0, 0, W, H);
+    ctx.restore();
+  }
+
+  if (showOutlines || showHeatmap) {
+    ctx.save();
+    for (const h of holds) {
+      if (state.selected[h.id]) continue;
+      const pts = h.polygon_norm;
+      if (!pts || pts.length < 3) continue;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
+      ctx.closePath();
+
+      if (showHeatmap) {
+        const cnt = state.holdUsageMap.get(h.id) || 0;
+        if (cnt === 0) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+        } else if (cnt <= 2) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+        } else {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.30)';
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.88)';
+        }
+        ctx.fill();
+        ctx.lineWidth = Math.max(4.5, W * 0.005);
+        ctx.stroke();
+      } else {
+        const alphaScale = state.settingMode ? 1 : 0.56;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.40 * alphaScale).toFixed(2)})`;
+        ctx.lineWidth = Math.max(3.6, W * 0.0042);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  if (lookupActive) {
+    const lh = holds.find((x) => x.id === lookupActive);
+    if (lh && lh.polygon_norm?.length >= 3) {
+      const pts = lh.polygon_norm;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(77, 163, 255, 0.24)';
+      ctx.fill();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(17, 17, 16, 0.92)';
+      ctx.lineWidth = Math.max(14, W * 0.015);
+      ctx.stroke();
+      ctx.strokeStyle = '#4DA3FF';
+      ctx.lineWidth = Math.max(7.5, W * 0.0082);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  const brightSrc = brightCanvas || img;
+  for (const h of holds) {
+    const roleKey = state.selected[h.id];
+    if (!roleKey || typeof roleKey !== 'string') continue;
+    if (state.visibleMask && !state.visibleMask.has(h.id)) continue;
+    const roleInfo = Object.hasOwn(HOLD_ROLES, roleKey) ? HOLD_ROLES[roleKey] : HOLD_ROLES.hold;
+    const pts = h.polygon_norm;
+    if (!pts || pts.length < 3) continue;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
+    ctx.closePath();
+
+    if (useSpot && brightSrc) {
+      if (!h._bboxNorm) {
+        let minX = 1, minY = 1, maxX = 0, maxY = 0;
+        for (const pt of pts) {
+          if (pt[0] < minX) minX = pt[0];
+          if (pt[1] < minY) minY = pt[1];
+          if (pt[0] > maxX) maxX = pt[0];
+          if (pt[1] > maxY) maxY = pt[1];
+        }
+        h._bboxNorm = [minX, minY, maxX, maxY];
+      }
+      const [nx0, ny0, nx1, ny1] = h._bboxNorm;
+      const bx = Math.max(0, Math.floor(nx0 * W) - 2);
+      const by = Math.max(0, Math.floor(ny0 * H) - 2);
+      const bw = Math.min(W - bx, Math.ceil((nx1 - nx0) * W) + 4);
+      const bh = Math.min(H - by, Math.ceil((ny1 - ny0) * H) + 4);
+      ctx.save();
+      ctx.clip();
+      ctx.drawImage(brightSrc, bx, by, bw, bh, bx, by, bw, bh);
+      ctx.restore();
+    }
+
+    ctx.fillStyle = roleInfo.color + '20';
+    ctx.fill();
+
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(17, 17, 16, 0.92)';
+    ctx.lineWidth = Math.max(15, W * 0.016);
+    ctx.stroke();
+
+    ctx.strokeStyle = roleInfo.color;
+    ctx.lineWidth = Math.max(8, W * 0.0086);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (tex) {
+    tex.needsUpdate = true;
+    requestRender();
+  }
 }
 
 function redrawAllPanels() {
@@ -2466,7 +2696,7 @@ function rebuildSpatialPinElements() {
     if (!rt) continue;
     const hold = rt.holds.find((h) => h.id === hid);
     if (!hold) continue;
-    const sampled = samplePanelWorldPos(pid, hold.centroid[0], hold.centroid[1]);
+    const sampled = sampleHoldWorldPos(pid, hold);
     if (!sampled) continue;
 
     if (!info.pin) {
@@ -2605,7 +2835,7 @@ function fireHoldShockwave(holdId, colorHex, doubleEcho = false) {
   const rt = panelRuntime[pid];
   const hold = rt?.holds?.find((h) => h.id === holdId);
   if (!hold) return;
-  const sampled = samplePanelWorldPos(pid, hold.centroid[0], hold.centroid[1]);
+  const sampled = sampleHoldWorldPos(pid, hold);
   if (!sampled) return;
   const v = sampled.pos.clone().project(camera);
   if (v.z >= 1 || v.z <= -1) return;
@@ -2923,7 +3153,7 @@ function clampCameraToGym() {
   controls.target.x = Math.max(XB0, Math.min(XE1, controls.target.x));
   controls.target.y = Math.max(0.35, Math.min(4.15, controls.target.y));
   controls.target.z = Math.max(0.0, Math.min(Z_FRONT - 0.10, controls.target.z));
-  if (camera.position.y < 0.45) camera.position.y = 0.45;
+  if (camera.position.y < 0.35) camera.position.y = 0.35;
 }
 
 function startCameraArc(endPos, endTgt, duration = 560) {
@@ -2978,7 +3208,7 @@ function flyCameraToRoute(route) {
     const rt = panelRuntime[pid];
     const h = rt?.holds?.find((x) => x.id === hid);
     if (!h) continue;
-    const sampled = samplePanelWorldPos(pid, h.centroid[0], h.centroid[1]);
+    const sampled = sampleHoldWorldPos(pid, h);
     if (sampled) pts.push(sampled.pos);
   }
 
@@ -3027,9 +3257,11 @@ function flyToPoint(hit) {
   if (!hit || !hit.face) return;
   const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
   if (normal.dot(camera.position.clone().sub(hit.point)) < 0) normal.negate();
+  const isVol = Boolean(hit.object?.userData?.volumeId);
   const endTgt = hit.point.clone();
-  const endPos = hit.point.clone().addScaledVector(normal, isCoarsePointer() ? 3.2 : 2.8);
-  endPos.y = Math.max(0.9, endPos.y);
+  const dist = isVol ? (isCoarsePointer() ? 1.85 : 1.65) : (isCoarsePointer() ? 3.2 : 2.8);
+  const endPos = hit.point.clone().addScaledVector(normal, dist);
+  endPos.y = Math.max(isVol ? 0.45 : 0.9, endPos.y);
   startCameraArc(endPos, endTgt, 440);
 }
 
@@ -3051,6 +3283,23 @@ function pointInPoly(px, py, poly) {
     if (intersect) inside = !inside;
   }
   return inside;
+}
+
+function findVolumeHoldAtNorm(vid, nx, ny, pointerType = 'mouse') {
+  const vrt = volumeRuntime[vid];
+  if (!vrt || !vrt.holds.length) return null;
+  for (let i = vrt.holds.length - 1; i >= 0; i--) {
+    const h = vrt.holds[i];
+    if (pointInPoly(nx, ny, h.polygon_norm)) return { ...h, panel: vrt.parentPanel };
+  }
+  let best = null;
+  let bestD = pointerType === 'touch' ? 0.065 : 0.042;
+  for (let i = vrt.holds.length - 1; i >= 0; i--) {
+    const h = vrt.holds[i];
+    const d = Math.hypot(h.centroid[0] - nx, h.centroid[1] - ny);
+    if (d < bestD) { bestD = d; best = h; }
+  }
+  return best ? { ...best, panel: vrt.parentPanel } : null;
 }
 
 function findHoldAtNorm(pid, nx, ny, pointerType = 'mouse') {
@@ -3110,6 +3359,11 @@ function initThree() {
       if (rt) rt._lastDrawKey = '';
       if (rt?.tex) rt.tex.needsUpdate = true;
     }
+    for (const vid of Object.keys(volumeRuntime)) {
+      const vrt = volumeRuntime[vid];
+      if (vrt) vrt._lastDrawKey = '';
+      if (vrt?.tex) vrt.tex.needsUpdate = true;
+    }
     syncThreeTheme();
     redrawAllPanels();
     requestRender();
@@ -3128,9 +3382,9 @@ function initThree() {
   controls.zoomSpeed = 1.15;
   controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
   controls.target.set(XE1 * 0.5, 1.98, 2.00);
-  controls.maxPolarAngle = Math.PI * 0.51;
+  controls.maxPolarAngle = Math.PI * 0.72;
   controls.minPolarAngle = Math.PI * 0.12;
-  controls.minDistance = 1.4;
+  controls.minDistance = 0.85;
   controls.maxDistance = 28;
   controls.update();
   controls.addEventListener('start', () => { controlsInteracting = true; requestRender(); });
@@ -3172,8 +3426,9 @@ function initThree() {
     pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
+    const volMeshes = Object.values(volumeRuntime).filter((vrt) => vrt.mesh).map((vrt) => vrt.mesh);
     const holdMeshes = Object.values(panelRuntime).filter((rt) => rt.holds.length > 0 && rt.mesh).map((rt) => rt.mesh);
-    const hits = raycaster.intersectObjects([...holdMeshes, ...backingMeshes], false);
+    const hits = raycaster.intersectObjects([...volMeshes, ...holdMeshes, ...backingMeshes], false);
     if (!hits.length || hits[0].object.userData.isBacking) return [];
     return hits;
   }
@@ -3281,8 +3536,11 @@ function initThree() {
     }
     lastTap = { time: now, x: e.clientX, y: e.clientY };
 
-    const pid = hits[0].object.userData.panelId;
-    const hold = findHoldAtNorm(pid, hits[0].uv.x, 1.0 - hits[0].uv.y, pType);
+    const vid = hits[0].object.userData.volumeId;
+    const pid = vid ? volumeRuntime[vid]?.parentPanel : hits[0].object.userData.panelId;
+    const hold = vid
+      ? findVolumeHoldAtNorm(vid, hits[0].uv.x, 1.0 - hits[0].uv.y, pType)
+      : findHoldAtNorm(pid, hits[0].uv.x, 1.0 - hits[0].uv.y, pType);
     if (state.settingMode) {
       if (hold) applyHoldTap(hold);
     } else if (state.appMode === 'spatial' || state.appMode === 'browse') {
@@ -3682,19 +3940,62 @@ async function applyPanelTextureFromDisk(pid, pmeta, maxAniso) {
   hydrateSpotlightThumbsForPanel(pid);
 }
 
+async function applyVolumeTextureFromDisk(vid, vmeta, maxAniso) {
+  const img = await loadImage('./' + vmeta.texture + '?' + ASSET_VER);
+  const { brightCanvas, dimCanvas, width, height } = bakeWallVariants(img);
+  const vrt = volumeRuntime[vid];
+  if (!vrt) return;
+  if (!renderer || !vrt.mesh) {
+    vrt.brightCanvas = brightCanvas;
+    vrt.dimCanvas = dimCanvas;
+    failedTextureVolumes.delete(vid);
+    return;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+
+  vrt.img = null;
+  vrt.brightCanvas = brightCanvas;
+  vrt.dimCanvas = dimCanvas;
+  vrt.canvas = canvas;
+  vrt.ctx = ctx;
+  if (vrt.tex) vrt.tex.dispose();
+  vrt.tex = tex;
+  vrt.mesh.material.dispose();
+  vrt.mesh.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide });
+  vrt._lastDrawKey = '';
+  failedTextureVolumes.delete(vid);
+  redrawVolumeCanvas(vid, { force: true });
+}
+
 async function retryFailedPanelTextures() {
-  if (!failedTexturePanels.size) return;
+  if (!failedTexturePanels.size && !failedTextureVolumes.size) return;
   const maxAniso = renderer ? Math.min(16, renderer.capabilities.getMaxAnisotropy()) : 1;
   const pids = [...failedTexturePanels];
-  await Promise.all(
-    pids.map(async (pid) => {
+  const vids = [...failedTextureVolumes];
+  await Promise.all([
+    ...pids.map(async (pid) => {
       const rt = panelRuntime[pid];
       if (!rt?.meta) return;
       try {
         await applyPanelTextureFromDisk(pid, rt.meta, maxAniso);
       } catch (_) {}
-    })
-  );
+    }),
+    ...vids.map(async (vid) => {
+      const vrt = volumeRuntime[vid];
+      if (!vrt?.meta) return;
+      try {
+        await applyVolumeTextureFromDisk(vid, vrt.meta, maxAniso);
+      } catch (_) {}
+    }),
+  ]);
   if (state.viewMode === 'flat') renderFlatStrip();
 }
 
@@ -3733,6 +4034,32 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
     };
   }
 
+  // Register any true 3D protruding volumes attached onto panels (e.g. Wall D pentagonal pyramid)
+  const volEntries = Object.entries(data.volumes3d || {});
+  volumeHoldIndex.clear();
+  for (const [vid, vmeta] of volEntries) {
+    const geom = buildVolumeGeometry(vmeta);
+    let mesh = null;
+    if (renderer && scene) {
+      const frontMat = new THREE.MeshBasicMaterial({ color: 0x6F5B48, side: THREE.FrontSide });
+      mesh = new THREE.Mesh(geom, frontMat);
+      mesh.userData.volumeId = vid;
+      mesh.userData.panelId = vmeta.parent_panel;
+      scene.add(mesh);
+    }
+    const vHolds = vmeta.holds || [];
+    volumeRuntime[vid] = {
+      id: vid,
+      parentPanel: vmeta.parent_panel,
+      img: null, brightCanvas: null, dimCanvas: null, canvas: null, ctx: null, tex: null,
+      mesh, geom, holds: vHolds, meta: vmeta, _lastDrawKey: '',
+    };
+    for (const vh of vHolds) {
+      volumeHoldIndex.set(vh.id, { vid, parentPanel: vmeta.parent_panel, hold: vh });
+    }
+  }
+  _shareOccluderTris = null;
+
   // If WebGL is unavailable, render the 2D unfolded strip immediately without blocking
   if (!renderer) {
     renderFlatStrip();
@@ -3743,8 +4070,8 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
   setVisible(pill, Boolean(renderer));
   let loaded = 0;
 
-  return Promise.all(
-    entries.map(async ([pid, pmeta]) => {
+  return Promise.all([
+    ...entries.map(async ([pid, pmeta]) => {
       try {
         await applyPanelTextureFromDisk(pid, pmeta, maxAniso);
       } catch (err) {
@@ -3774,8 +4101,34 @@ function loadGymInto3DProgressive(data, priorityWall = 'overview') {
         if (statusEl) statusEl.textContent = t('stream.progress', { loaded, total: entries.length });
         if (loaded >= entries.length) setVisible(pill, false);
       }
-    })
-  );
+    }),
+    ...volEntries.map(async ([vid, vmeta]) => {
+      try {
+        await applyVolumeTextureFromDisk(vid, vmeta, maxAniso);
+      } catch (err) {
+        console.warn('3D Volume texture load warning:', vid, err);
+        failedTextureVolumes.add(vid);
+        const vrt = volumeRuntime[vid];
+        if (vrt && renderer && vrt.mesh && !vrt.canvas) {
+          const { brightCanvas, dimCanvas, width, height } = createFallbackPanelCanvas(vmeta);
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          vrt.brightCanvas = brightCanvas;
+          vrt.dimCanvas = dimCanvas;
+          vrt.canvas = canvas;
+          vrt.ctx = ctx;
+          vrt.tex = tex;
+          vrt.mesh.material.dispose();
+          vrt.mesh.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide });
+          redrawVolumeCanvas(vid, { force: true });
+        }
+      }
+    }),
+  ]);
 }
 
 // ============================================================================
@@ -5693,6 +6046,19 @@ function getShareOccluderTris() {
       tris.push({ pid, a, e1, e2, n, frontSideOnly });
     }
   }
+  for (const [vid, vrt] of Object.entries(volumeRuntime)) {
+    const pos = vrt?.geom?.getAttribute('position');
+    if (!pos || pos.count < 3) continue;
+    for (let i = 0; i < pos.count; i += 3) {
+      const a = new THREE.Vector3().fromBufferAttribute(pos, i);
+      const b = new THREE.Vector3().fromBufferAttribute(pos, i + 1);
+      const c = new THREE.Vector3().fromBufferAttribute(pos, i + 2);
+      const e1 = new THREE.Vector3().subVectors(b, a);
+      const e2 = new THREE.Vector3().subVectors(c, a);
+      const n = new THREE.Vector3().crossVectors(e1, e2).normalize();
+      tris.push({ pid: vrt.parentPanel || vid, a, e1, e2, n, frontSideOnly: false });
+    }
+  }
   if (tris.length > 0) _shareOccluderTris = tris;
   return tris;
 }
@@ -5914,13 +6280,9 @@ function captureShareCard3DHero(route, spec, { cameraMode = 'auto', fullRes = fa
     for (const h of rt.holds) {
       const role = route.holds[h.id];
       if (!role || typeof role !== 'string' || !h.polygon_norm?.length) continue;
-      const sampled = samplePanelWorldPos(pid, h.centroid[0], h.centroid[1]);
+      const sampled = sampleHoldWorldPos(pid, h);
       if (!sampled) continue;
-      const poly3 = [];
-      for (const [nx, ny] of h.polygon_norm) {
-        const sp = samplePanelWorldPos(pid, nx, ny);
-        if (sp) poly3.push(sp.pos);
-      }
+      const poly3 = sampleHoldPolygonWorldPos(pid, h);
       entries.push({ h, pid, role, pos3: sampled.pos, normal: sampled.normal, poly3 });
     }
   }
@@ -5963,6 +6325,7 @@ function captureShareCard3DHero(route, spec, { cameraMode = 'auto', fullRes = fa
   renderer.getClearColor(prevClearCol);
   const prevClearAlpha = renderer.getClearAlpha();
   const modifiedPanels = [];
+  const modifiedVolumes = [];
 
   let outCanvas = null;
   try {
@@ -5979,6 +6342,7 @@ function captureShareCard3DHero(route, spec, { cameraMode = 'auto', fullRes = fa
       pctx.fillRect(0, 0, pw, ph);
 
       for (const h of rt.holds || []) {
+        if (volumeHoldIndex.has(h.id)) continue;
         const role = route.holds[h.id];
         if (!role || typeof role !== 'string' || !h.polygon_norm?.length) continue;
         pctx.save();
@@ -5994,6 +6358,34 @@ function captureShareCard3DHero(route, spec, { cameraMode = 'auto', fullRes = fa
       }
       if (rt.tex) rt.tex.needsUpdate = true;
       modifiedPanels.push(pid);
+    }
+
+    for (const [vid, vrt] of Object.entries(volumeRuntime)) {
+      const baseSrc = vrt?.brightCanvas || vrt?.img;
+      if (!vrt?.canvas || !vrt.ctx || !baseSrc) continue;
+      const vctx = vrt.ctx;
+      const vw = vrt.canvas.width;
+      const vh = vrt.canvas.height;
+      vctx.clearRect(0, 0, vw, vh);
+      vctx.drawImage(baseSrc, 0, 0, vw, vh);
+      vctx.fillStyle = `rgba(10,12,17,${dimAlpha})`;
+      vctx.fillRect(0, 0, vw, vh);
+      for (const h of vrt.holds || []) {
+        const role = route.holds[h.id];
+        if (!role || typeof role !== 'string' || !h.polygon_norm?.length) continue;
+        vctx.save();
+        vctx.beginPath();
+        vctx.moveTo(h.polygon_norm[0][0] * vw, h.polygon_norm[0][1] * vh);
+        for (let i = 1; i < h.polygon_norm.length; i++) {
+          vctx.lineTo(h.polygon_norm[i][0] * vw, h.polygon_norm[i][1] * vh);
+        }
+        vctx.closePath();
+        vctx.clip();
+        vctx.drawImage(baseSrc, 0, 0, vw, vh);
+        vctx.restore();
+      }
+      if (vrt.tex) vrt.tex.needsUpdate = true;
+      modifiedVolumes.push(vid);
     }
 
     renderer.setPixelRatio(1);
@@ -6015,6 +6407,9 @@ function captureShareCard3DHero(route, spec, { cameraMode = 'auto', fullRes = fa
     renderer.setClearColor(prevClearCol, prevClearAlpha);
     for (const pid of modifiedPanels) {
       redrawPanelCanvas(pid, { force: true });
+    }
+    for (const vid of modifiedVolumes) {
+      redrawVolumeCanvas(vid, { force: true });
     }
     if (camera) renderer.render(scene, camera);
   }

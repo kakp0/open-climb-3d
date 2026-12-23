@@ -14,7 +14,7 @@
  *    Firebase / Google Auth endpoints.
  */
 
-const CACHE_VERSION = 'b-river-v52-gm-sticker-fix';
+const CACHE_VERSION = 'b-river-v55-vol-d-penta-v3';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 const NET_TIMEOUT_MS = 3500;
@@ -24,7 +24,7 @@ const SHELL_URLS = [
   './index.html',
   './init-theme.js?v=32',
   './styles.css?v=50',
-  './app.js?v=65',
+  './app.js?v=68',
   './share-cards.js?v=7',
   './icons.js?v=31',
   './i18n.js?v=44',
@@ -35,7 +35,7 @@ const SHELL_URLS = [
 ];
 
 const MEDIA_URLS = [
-  './gym_data.json?v16',
+  './gym_data.json?v19',
   './vendor/three/three.module.js',
   './vendor/three/three.core.js',
   './vendor/three/OrbitControls.js',
@@ -44,17 +44,18 @@ const MEDIA_URLS = [
   './icon-512.png',
   './icon-maskable-512.png',
   './apple-touch-icon.png?v=23',
-  './textures/wall_A.webp?v16',
-  './textures/wall_B.webp?v16',
-  './textures/wall_C.webp?v16',
-  './textures/wall_C_left.webp?v16',
-  './textures/wall_D_left.webp?v16',
-  './textures/wall_D_lower.webp?v16',
-  './textures/wall_D_upper.webp?v16',
-  './textures/wall_D_right.webp?v16',
-  './textures/wall_E.webp?v16',
-  './textures/wall_F.webp?v16',
-  './textures/campus.webp?v16',
+  './textures/wall_A.webp?v19',
+  './textures/wall_B.webp?v19',
+  './textures/wall_C.webp?v19',
+  './textures/wall_C_left.webp?v19',
+  './textures/wall_D_left.webp?v19',
+  './textures/wall_D_lower.webp?v19',
+  './textures/wall_D_upper.webp?v19',
+  './textures/wall_D_right.webp?v19',
+  './textures/wall_E.webp?v19',
+  './textures/wall_F.webp?v19',
+  './textures/campus.webp?v19',
+  './textures/vol_D_penta.webp?v19',
 ];
 
 const BYPASS_HOSTS = [
